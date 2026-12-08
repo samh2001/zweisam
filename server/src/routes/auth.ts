@@ -72,6 +72,7 @@ const zProfile = z.object({
   icon: zIcon.optional(),
   emoji: z.string().max(16).nullable().optional(),
   avatar: z.string().max(64).nullable().optional(),
+  glyphs: z.enum(['icons', 'hybrid', 'emoji']).optional(),
 });
 
 export function buildMe(req: FastifyRequest): Me {
@@ -247,7 +248,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (b.avatar) assertFile(b.avatar);
     const cur = db().prepare('SELECT * FROM users WHERE id = ?').get(uid) as Record<string, string | null>;
     db()
-      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, updated_at = ? WHERE id = ?')
+      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, glyphs = ?, updated_at = ? WHERE id = ?')
       .run(
         b.name ?? cur.name,
         b.color ?? cur.color,
@@ -255,6 +256,7 @@ export async function authRoutes(app: FastifyInstance) {
         b.icon ?? cur.icon,
         b.emoji !== undefined ? b.emoji : cur.emoji,
         b.avatar !== undefined ? b.avatar : cur.avatar_file,
+        b.glyphs ?? cur.glyphs ?? 'hybrid',
         nowIso(),
         uid,
       );

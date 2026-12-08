@@ -131,6 +131,7 @@ interface UserRow {
   role: 'owner' | 'member';
   pin_hash: string | null;
   disabled: number;
+  glyphs?: string;
 }
 
 export function personDto(u: UserRow): Person {
@@ -145,6 +146,7 @@ export function personDto(u: UserRow): Person {
     avatar: u.avatar_file,
     role: u.role,
     hasPin: !!u.pin_hash,
+    glyphs: u.glyphs === 'icons' || u.glyphs === 'emoji' ? u.glyphs : 'hybrid',
   };
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties,
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { MODULES, MODULE_LOOK, MODULE_ORDER, type ModuleKey } from '@shared/settings';
 import { Mascot } from '../ui/Mascot';
+import { Glyph, GlyphsAttr } from '../ui/Glyph';
 import { inWindow, nowIn } from '@shared/dates';
 import { useSession } from '../lib/session';
 import { useApi } from '../lib/query';
@@ -14,6 +15,9 @@ import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
 import { useCertProblem } from '../lib/cert';
+import { isStandalone, subscribePush } from '../lib/push';
+import { api, errorText } from '../lib/api';
+import { toast, toastError } from '../lib/toast';
 
 export function useOutbox() {
   return useSyncExternalStore(subscribeOutbox, outboxEntries);
@@ -50,6 +54,8 @@ export function Shell() {
       <BottomNav modules={modules} unread={unread.data?.unread ?? 0} />
       <StatusStrip />
       <CertBanner />
+      {!isWall && me.user && <PushPrompt />}
+      <GlyphsAttr />
       <Toasts />
       <ConfirmHost />
       <ScanHost />
@@ -63,19 +69,18 @@ export function Shell() {
 /** Symbol des Bereichs in seiner Farbe (aktiv: gefüllt) */
 function ModIcon({ k, size, className = '' }: { k: ModuleKey; size: number; className?: string }) {
   return (
-    <span className={`nico ${className}`} style={{ '--mod': MODULE_LOOK[k].hue } as CSSProperties}>
-      <Icon name={MODULES[k].icon} size={size} />
+    <span className={`nico ${className}`}>
+      <Glyph emoji={MODULE_LOOK[k].emoji} icon={MODULES[k].icon} size={size} level="nav" />
     </span>
   );
 }
 
 /** Farbe + Emoji des Bereichs, in dem man gerade ist (für die Titelmarke) */
-function useHere(): { hue: string; emoji: string } | null {
+function useHere(): { emoji: string; icon: string } | null {
   const { pathname } = useLocation();
-  if (pathname.startsWith('/benachrichtigungen')) return { hue: '#e0558a', emoji: '🔔' };
-  if (pathname === '/') return MODULE_LOOK.dashboard;
-  const k = MODULE_ORDER.find((m) => m !== 'dashboard' && pathname.startsWith(MODULES[m].path));
-  return k ? MODULE_LOOK[k] : null;
+  if (pathname.startsWith('/benachrichtigungen')) return { emoji: '🔔', icon: 'bell' };
+  const k = pathname === '/' ? 'dashboard' : MODULE_ORDER.find((m) => m !== 'dashboard' && pathname.startsWith(MODULES[m].path));
+  return k ? { emoji: MODULE_LOOK[k].emoji, icon: MODULES[k].icon } : null;
 }
 
 function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
@@ -149,8 +154,8 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
           ))}
           {me.kind === 'user' && (
             <NavLink to="/benachrichtigungen" style={{ position: 'relative' }}>
-              <span className="ico">
-                <Icon name="bell" size={22} />
+              <span className="nico ico">
+                <Glyph emoji="🔔" icon="bell" size={22} level="nav" />
               </span>
               Hinweise
               {unread > 0 && (
@@ -292,6 +297,51 @@ function CertBanner() {
           setHidden(true);
         }}
       />
+    </div>
+  );
+}
+
+/** Nach der Installation einmal fragen: Benachrichtigungen mit Ton und Vibration einschalten */
+function PushPrompt() {
+  const can = typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+  const ask = can && isStandalone() && Notification.permission === 'default' && localStorage.getItem('zw.pushAsk') !== '1';
+  const ch = useApi<{ push: { available: boolean; publicKey: string | null } }>(['notify', 'channels'], ask ? '/api/notify/channels' : null);
+  const [hidden, setHidden] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const key = ch.data?.push?.available ? ch.data.push.publicKey : null;
+  if (!ask || hidden || !key) return null;
+  const done = () => {
+    localStorage.setItem('zw.pushAsk', '1');
+    setHidden(true);
+  };
+  return (
+    <div className="cert-banner push-ask" role="dialog" aria-label="Benachrichtigungen">
+      <Icon name="bell" size={18} />
+      <div className="grow">
+        <div className="strong">Benachrichtigungen einschalten?</div>
+        <div className="small">Mit Ton und Vibration – z. B. für Müll, Termine und Sterne.</div>
+      </div>
+      <Button
+        size="small"
+        variant="primary"
+        loading={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await subscribePush(key);
+            toast('Push aktiv – gleich kommt eine Test-Benachrichtigung');
+            void api('POST', '/api/notify/test', { channel: 'push' }).catch(() => undefined);
+          } catch (e) {
+            toastError(errorText(e));
+          } finally {
+            setBusy(false);
+            done();
+          }
+        }}
+      >
+        Einschalten
+      </Button>
+      <IconButton icon="x" label="Später" size="small" onClick={done} />
     </div>
   );
 }
@@ -443,8 +493,8 @@ export function PageHead({ title, back, actions, sub, tabs }: { title: ReactNode
       <div className="ph-row">
         {back && <IconButton icon="arrow-left" label="Zurück" onClick={() => (back === true ? nav(-1) : nav(back))} />}
         {!back && here && (
-          <span className="ph-bubble" style={{ '--mod': here.hue } as CSSProperties} aria-hidden="true">
-            {here.emoji}
+          <span className="ph-bubble" aria-hidden="true">
+            <Glyph emoji={here.emoji} icon={here.icon} size={21} />
           </span>
         )}
         <div className="ph-title">

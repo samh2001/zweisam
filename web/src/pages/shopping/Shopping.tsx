@@ -13,7 +13,7 @@ import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScan
 import { PageHead, useOutbox } from '../../shell/Shell';
 import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../../shell/ScanHost';
 import { Icon } from '../../ui/icons';
-import { Button, Empty, Field, IconButton, Menu, Sheet, Skeleton, confirmDialog } from '../../ui/kit';
+import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { toast } from '../../lib/toast';
 
@@ -25,6 +25,7 @@ export default function Shopping() {
   const frequent = useApi<Product[]>(['products', 'frequent'], '/api/products/frequent');
   const unknown = useApi<UnknownScan[]>(['scans', 'unknown'], '/api/scan/unknown');
   const [edit, setEdit] = useState<ShoppingItem | null>(null);
+  const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [assign, setAssign] = useState<{ scanId: string; barcode: string } | null>(null);
   const [productsOpen, setProductsOpen] = useState(false);
@@ -39,6 +40,7 @@ export default function Shopping() {
 
   const open = (q.data ?? []).filter((i) => i.status === 'open');
   const done = (q.data ?? []).filter((i) => i.status === 'done').sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
+  const menuItem = menu ? (q.data ?? []).find((i) => i.id === menu.id) : undefined;
   const grouped = useMemo(() => {
     const m = new Map<string, ShoppingItem[]>();
     for (const i of open) {
@@ -143,12 +145,13 @@ export default function Shopping() {
             <div className="card" style={{ padding: '2px 12px' }}>
               <div className="list">
                 {items.map((i) => (
-                  <ItemRow key={i.id} i={i} pending={queue.some((e) => e.url.includes(i.id) || JSON.stringify(e.body ?? '').includes(i.id))} onCheck={() => void check(i, true)} onOpen={() => setEdit(i)} />
+                  <ItemRow key={i.id} i={i} pending={queue.some((e) => e.url.includes(i.id) || JSON.stringify(e.body ?? '').includes(i.id))} onCheck={() => void check(i, true)} onOpen={() => setEdit(i)} onMenu={(el) => setMenu({ id: i.id, el })} />
                 ))}
               </div>
             </div>
           </div>
         ))}
+        {open.length > 0 && !isWall && <p className="tiny muted shop-hint">Tipp: Lange drücken für Menge, Abhaken oder Entfernen</p>}
         {done.length > 0 && (
           <details className="more" open={open.length === 0}>
             <summary>
@@ -157,7 +160,7 @@ export default function Shopping() {
             <div className="card" style={{ padding: '2px 12px' }}>
               <div className="list">
                 {done.map((i) => (
-                  <ItemRow key={i.id} i={i} pending={false} onCheck={() => void check(i, false)} onOpen={() => setEdit(i)} />
+                  <ItemRow key={i.id} i={i} pending={false} onCheck={() => void check(i, false)} onOpen={() => setEdit(i)} onMenu={(el) => setMenu({ id: i.id, el })} />
                 ))}
               </div>
             </div>
@@ -165,6 +168,15 @@ export default function Shopping() {
         )}
       </div>
       {edit && <ItemSheet item={edit} categories={cats} onClose={() => setEdit(null)} />}
+      {menuItem && menu && (
+        <ItemMenu
+          item={menuItem}
+          anchor={menu.el}
+          onClose={() => setMenu(null)}
+          onEdit={() => (setMenu(null), setEdit(menuItem))}
+          onCheck={() => (setMenu(null), void check(menuItem, menuItem.status !== 'done'))}
+        />
+      )}
       {scanOpen && <CameraSheet onClose={() => setScanOpen(false)} />}
       {assign && <AssignSheet scan={assign} onClose={() => setAssign(null)} />}
       {productsOpen && <ProductsSheet onClose={() => setProductsOpen(false)} categories={cats} />}
@@ -177,10 +189,11 @@ function newItem(id: string, name: string, qty: number | null, unit: string | nu
   return { id, name, qty, unit, category, brand: null, note: null, image: null, productId: null, status: 'open', doneAt: null, doneBy: null, addedBy: by, via: 'manual', createdAt: now, updatedAt: now, version: 0 };
 }
 
-function ItemRow({ i, pending, onCheck, onOpen }: { i: ShoppingItem; pending: boolean; onCheck: () => void; onOpen: () => void }) {
+function ItemRow({ i, pending, onCheck, onOpen, onMenu }: { i: ShoppingItem; pending: boolean; onCheck: () => void; onOpen: () => void; onMenu: (el: HTMLElement) => void }) {
   const qty = formatQty(i.qty, i.unit);
+  const lp = useLongPress(onMenu);
   return (
-    <div className="list-item click" onClick={onOpen}>
+    <div className="list-item click shop-row" onClick={onOpen} {...lp}>
       <button
         type="button"
         className="check"
@@ -210,6 +223,61 @@ function ItemRow({ i, pending, onCheck, onOpen }: { i: ShoppingItem; pending: bo
       {i.via === 'scan' && <Icon name="scan" size={15} className="muted" />}
       {i.via === 'meal' && <Icon name="utensils" size={15} className="muted" />}
     </div>
+  );
+}
+
+/** Schrittweite für die Menge je Einheit */
+function qtyStep(unit: string | null): number {
+  if (unit === 'g' || unit === 'ml') return 50;
+  if (unit === 'kg' || unit === 'l') return 0.5;
+  return 1;
+}
+
+/** Kleines Menü nach langem Drücken: Menge, Abhaken, Bearbeiten, Entfernen */
+function ItemMenu({ item, anchor, onClose, onEdit, onCheck }: { item: ShoppingItem; anchor: HTMLElement; onClose: () => void; onEdit: () => void; onCheck: () => void }) {
+  const step = qtyStep(item.unit);
+  const cur = item.qty ?? 1;
+  const setQty = (q: number) => {
+    const qty = Math.max(step, Math.round(q * 100) / 100);
+    patchInList<ShoppingItem>(KEY, item.id, { qty });
+    buzz(6);
+    void act('PATCH', `/api/shopping/${item.id}`, { qty }, { topics: ['shopping'], label: `Menge „${item.name}“`, queue: true, silent: true });
+  };
+  const remove = () => {
+    onClose();
+    removeFromList<ShoppingItem>(KEY, item.id);
+    void act('DELETE', `/api/shopping/${item.id}`, undefined, {
+      topics: ['shopping'],
+      label: `„${item.name}“ entfernen`,
+      queue: true,
+      ok: `„${item.name}“ entfernt`,
+      undo: () => void act('POST', '/api/shopping/restore', { ids: [item.id] }, { topics: ['shopping'], label: 'Wiederherstellen' }),
+    });
+  };
+  return (
+    <Popover anchor={anchor} open onClose={onClose} width={250}>
+      <div className="item-menu" role="menu" aria-label={item.name}>
+        <div className="item-menu-head strong ellipsis">{item.name}</div>
+        <div className="qty-step" role="group" aria-label="Menge">
+          <button type="button" className="icon-btn" aria-label="Weniger" disabled={cur <= step} onClick={() => setQty(cur - step)}>
+            <Icon name="minus" size={18} />
+          </button>
+          <span className="num strong">{formatQty(cur, item.unit) || `${cur}×`}</span>
+          <button type="button" className="icon-btn" aria-label="Mehr" onClick={() => setQty(cur + step)}>
+            <Icon name="plus" size={18} />
+          </button>
+        </div>
+        <button type="button" role="menuitem" className="menu-item" onClick={onCheck}>
+          <Icon name={item.status === 'done' ? 'undo' : 'check'} size={18} /> {item.status === 'done' ? 'Zurück auf die Liste' : 'Abhaken'}
+        </button>
+        <button type="button" role="menuitem" className="menu-item" onClick={onEdit}>
+          <Icon name="pencil" size={18} /> Bearbeiten
+        </button>
+        <button type="button" role="menuitem" className="menu-item danger" onClick={remove}>
+          <Icon name="trash-2" size={18} /> Entfernen
+        </button>
+      </div>
+    </Popover>
   );
 }
 

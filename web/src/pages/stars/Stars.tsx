@@ -131,7 +131,7 @@ export default function Stars() {
                 <button type="button" className="nb-name" disabled={!canGive || (!isWall && acting === m.id)} onClick={() => setGive(m)} aria-label={`Stern für ${m.name}`}>
                   <Avatar person={m} />
                   <span className="nb-n">{m.name.split(' ')[0]}</span>
-                  {goal ? <span className="nb-goal">Ziel 🎉</span> : null}
+                  {goal ? <span className="nb-goal">Ziel erreicht</span> : null}
                 </button>
                 <div className="nb-stars" aria-label={`Sterne für ${m.name}`}>
                   {!mine.length && <span className="nb-empty">noch keine Sterne</span>}

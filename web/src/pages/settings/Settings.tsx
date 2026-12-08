@@ -2,13 +2,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import type { DesignSettings, HouseholdSettings, ModuleKey } from '@shared/settings';
-import { MODULES, MODULE_ORDER, PALETTES, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
+import { MODULES, MODULE_ORDER, PALETTES, PASTEL_PALETTES, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
 import { STATES } from '@shared/holidays';
 import { act } from '../../lib/actions';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/session';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
+import { Glyph } from '../../ui/Glyph';
+import type { Glyphs } from '@shared/types';
 import { Avatar, Button, Chips, Field, IconButton, Segmented, Sheet, ToggleRow, confirmDialog } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { ProfileFields, type ProfileDraft } from '../auth/ProfileFields';
@@ -31,7 +33,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Passwort, PIN', user: true },
   { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
-  { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Hell/Dunkel, Farben, Schrift' },
+  { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' },
   { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
   { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Gute Nudel Board, Finanzen …' },
   { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' },
@@ -252,6 +254,36 @@ function PinSheet({ has, onClose }: { has: boolean; onClose: () => void }) {
 
 // ---------------------------------------------------------------- Aussehen
 
+/** Persönlich: Icons, gemischt oder Emojis – jede Person stellt das für sich ein */
+function GlyphSetting() {
+  const { me } = useSession();
+  const u = me.user;
+  if (!u) return null;
+  const g = u.glyphs ?? 'hybrid';
+  return (
+    <div className="card col" style={{ gap: 12 }}>
+      <Field label="Symbole – nur für dich" help="Icons: schlichte Linien-Symbole. Gemischt: Icons in Menüs, Emojis nur bei Akzenten. Emojis: überall bunte Emojis.">
+        <Segmented<Glyphs>
+          value={g}
+          onChange={(glyphs) => void act('PATCH', '/api/me/profile', { glyphs }, { topics: ['users', 'me'], label: 'Symbole', ok: 'Gespeichert' })}
+          options={[
+            { value: 'icons', label: 'Icons' },
+            { value: 'hybrid', label: 'Gemischt' },
+            { value: 'emoji', label: 'Emojis' },
+          ]}
+        />
+      </Field>
+      <div className="glyph-demo" aria-hidden>
+        <Glyph emoji="🛒" icon="shopping-cart" size={22} level="nav" />
+        <Glyph emoji="🗑️" icon="trash-2" size={22} level="nav" />
+        <Glyph emoji="🍝" icon="utensils" size={22} level="nav" />
+        <Glyph emoji="⭐" icon="star" size={22} level="mark" />
+        <Glyph emoji="🎉" icon="party-popper" size={22} level="mark" />
+      </div>
+    </div>
+  );
+}
+
 function Design() {
   const { me } = useSession();
   const [d, setD] = useState<DesignSettings>(me.household.design);
@@ -263,6 +295,7 @@ function Design() {
   };
   return (
     <div className="col" style={{ gap: 16 }}>
+      <GlyphSetting />
       <div className="card col" style={{ gap: 12 }}>
         <Field label="Hell oder dunkel">
           <Segmented<DesignSettings['theme']>
@@ -288,13 +321,23 @@ function Design() {
         )}
       </div>
       <div className="card col" style={{ gap: 12 }}>
-        <Field label="Farbwelt">
-          <div className="palette-grid">
-            {(Object.keys(PALETTES) as Array<keyof typeof PALETTES>).map((k) => (
-              <button key={k} type="button" className="palette-pick" aria-pressed={d.palette === k && !d.accent} onClick={() => set({ palette: k, accent: null })}>
-                <span className="palette-dot" style={{ background: PALETTES[k].accent }} />
-                {PALETTES[k].name}
-              </button>
+        <Field label="Farbwelt" help="Die App nutzt nur diese eine Farbe als Akzent. Pastell wirkt sanfter.">
+          <div className="col" style={{ gap: 6 }}>
+            {[
+              { title: 'Kräftig', keys: (Object.keys(PALETTES) as Array<keyof typeof PALETTES>).filter((k) => !PASTEL_PALETTES.includes(k)) },
+              { title: 'Pastell', keys: PASTEL_PALETTES },
+            ].map((g) => (
+              <div key={g.title}>
+                <div className="palette-sub">{g.title}</div>
+                <div className="palette-grid">
+                  {g.keys.map((k) => (
+                    <button key={k} type="button" className="palette-pick" aria-pressed={d.palette === k && !d.accent} onClick={() => set({ palette: k, accent: null })}>
+                      <span className="palette-dot" style={{ background: PALETTES[k].accent }} />
+                      {PALETTES[k].name}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </Field>

@@ -77,7 +77,7 @@ export function RuleEditor({ value, onChange, start }: { value: Rule | null; onC
                   { value: 'count', label: 'Nach' },
                 ]}
               />
-              {endMode === 'until' && <input className="input" type="date" value={r.until ?? ''} min={start} style={{ width: 170 }} onChange={(e) => set({ until: e.target.value || null })} />}
+              {endMode === 'until' && <input className="input" type="date" value={r.until ?? ''} min={start} style={{ width: 180 }} onChange={(e) => set({ until: e.target.value || null })} />}
               {endMode === 'count' && (
                 <div className="row">
                   <input className="input" type="number" min={1} max={999} value={r.count ?? 10} style={{ width: 90 }} onChange={(e) => set({ count: Math.max(1, Number(e.target.value) || 1) })} />

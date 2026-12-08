@@ -60,7 +60,7 @@ export async function shot(page, name) {
 /** Sammelt Konsolenfehler und fehlgeschlagene Anfragen (außer erwarteten 4xx). */
 export function watch(page, label) {
   const errors = [];
-  page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message}`));
+  page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message} @ ${(e.stack || '').split('\n').slice(1, 3).join(' | ')}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/Failed to load resource|status of 4\d\d|net::ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/.test(m.text())) errors.push(`${label} console: ${m.text()}`);
   });

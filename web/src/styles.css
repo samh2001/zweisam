@@ -6,6 +6,7 @@
   --fs: 1;
   --accent: #2f7d68;
   --accent-ink: #ffffff;
+  --accent-text: #2f7d68;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-line: color-mix(in srgb, var(--accent) 35%, transparent);
   --bg: #f3f5f1;
@@ -122,7 +123,7 @@ img {
   display: block;
 }
 a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 h1,
 h2,
@@ -335,7 +336,7 @@ p {
 }
 .btn.soft {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 :root[data-theme='dark'] .btn.soft {
   color: color-mix(in srgb, var(--accent) 60%, white);
@@ -659,7 +660,7 @@ p {
 }
 .badge.accent {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .badge.ok {
   background: var(--ok-soft);
@@ -696,7 +697,7 @@ p {
   place-items: center;
   flex: none;
   background: color-mix(in srgb, var(--pc) 18%, var(--surface));
-  color: var(--pc);
+  color: var(--pct, var(--pc));
   font-weight: 800;
   font-size: 0.9rem;
   border: 2px solid color-mix(in srgb, var(--pc) 55%, transparent);
@@ -811,7 +812,7 @@ p {
   display: grid;
   place-items: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ---------------------------------------------------------------- Rahmen (Shell) */
@@ -933,7 +934,7 @@ p {
   position: relative;
 }
 .bottom-nav .active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .bottom-nav .active svg {
   transform: translateY(-1px);
@@ -1003,7 +1004,7 @@ p {
   color: var(--text);
 }
 .rail a.active svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .rail a .count-dot {
   margin-left: auto;
@@ -1583,7 +1584,7 @@ p {
   font-weight: 700;
 }
 .tl-head.today {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tl-allday {
   border-bottom: 1px solid var(--line);
@@ -1834,7 +1835,7 @@ p {
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--fc, var(--accent)) 16%, var(--surface));
-  color: var(--fc, var(--accent));
+  color: var(--fc, var(--accent-text));
   flex: none;
 }
 .stamp {
@@ -2036,7 +2037,7 @@ p {
 .icon-pick button[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Einstellungen */
@@ -2064,7 +2065,7 @@ p {
   display: grid;
   place-items: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   flex: none;
 }
 details.more {
@@ -2366,7 +2367,7 @@ details.more[open] > summary svg {
   display: grid;
   place-items: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .celebrate-pop {
   position: fixed;
@@ -2479,7 +2480,7 @@ details.more[open] > summary svg {
   color: var(--text);
 }
 .form-tile:hover {
-  border-color: var(--fc, var(--accent));
+  border-color: var(--fc, var(--accent-text));
 }
 .case-card:focus-visible {
   outline: 3px solid var(--accent-line);
@@ -2524,7 +2525,7 @@ nav.segmented a.seg-on {
   line-height: 1;
   letter-spacing: -0.03em;
   margin-top: 8px;
-  color: var(--pc);
+  color: var(--pct, var(--pc));
 }
 
 /* ---------------------------------------------------------------- Hinweisleisten, Kleinkram */
@@ -2645,7 +2646,7 @@ nav.segmented a.seg-on {
   display: grid;
   place-items: center;
   flex: none;
-  color: var(--pc, var(--accent));
+  color: var(--pct, var(--pc, var(--accent-text)));
   background: color-mix(in srgb, var(--pc, var(--accent)) 14%, transparent);
 }
 .tx-amt {
@@ -3004,7 +3005,7 @@ nav.segmented a.seg-on {
   border-color: var(--accent);
 }
 .widget-pick > svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Benachrichtigungszentrale */
@@ -3035,7 +3036,7 @@ nav.segmented a.seg-on {
   place-items: center;
   flex: none;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .unread-dot {
   width: 9px;
@@ -3103,7 +3104,7 @@ nav.segmented a.seg-on {
   display: grid;
   place-items: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   flex: none;
 }
 .settings-item.done .settings-ico {
@@ -3180,7 +3181,7 @@ nav.segmented.scroll {
   display: grid;
   place-items: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   margin-bottom: 6px;
 }
 
@@ -3219,7 +3220,7 @@ nav.segmented.scroll {
   height: 104px;
   border-radius: 58% 42% 55% 45% / 52% 55% 45% 48%;
   background: color-mix(in srgb, var(--accent) 11%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .empty .ill .mascot { position: relative; z-index: 1; }
 .empty .ill-badge {
@@ -3248,7 +3249,7 @@ nav.segmented.scroll {
   height: 34px;
   border-radius: 12px 14px 12px 14px;
   background: color-mix(in srgb, var(--mod) 15%, transparent);
-  color: var(--mod);
+  color: var(--accent-text);
   transition: background 0.15s, color 0.15s, transform 0.2s var(--spring);
 }
 .rail a .nico svg, .bottom-nav a .nico svg, .more-grid a .nico svg { color: inherit !important; }
@@ -3273,7 +3274,7 @@ nav.segmented.scroll {
   height: 48px;
   border-radius: 16px 18px 15px 18px;
   background: color-mix(in srgb, var(--mod) 16%, transparent);
-  color: var(--mod);
+  color: var(--accent-text);
 }
 .more-grid a:active .nico.ico { transform: scale(0.92) rotate(4deg); }
 
@@ -3304,7 +3305,7 @@ nav.segmented.scroll {
 .progress { height: 10px; }
 .progress > i {
   background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.28) 0 6px, transparent 6px 12px);
-  background-color: var(--pc, var(--accent));
+  background-color: var(--pct, var(--pc, var(--accent-text)));
 }
 .card { border-radius: 22px; }
 .toast { animation: toast-in 0.4s var(--spring); }
@@ -3333,14 +3334,11 @@ nav.segmented.scroll {
   transform: rotate(-4deg);
 }
 .card-head h3 { font-size: 1.02rem; }
-.clock-w {
-  margin: calc(-1 * var(--pad));
-  padding: var(--pad);
-  height: calc(100% + 2 * var(--pad));
-  border-radius: 22px;
+.clock-w { background: none; }
+.w.card:has(.clock-w) {
   background:
-    radial-gradient(180px 130px at 100% 0%, color-mix(in srgb, #f2b01e 24%, transparent), transparent 72%),
-    radial-gradient(150px 110px at 0% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    var(--surface);
 }
 
 /* ================================================================ UI-Feinschliff (Handy zuerst) */
@@ -3645,7 +3643,7 @@ nav.segmented.scroll {
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   border-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.banner.click > svg:first-child { color: var(--accent); }
+.banner.click > svg:first-child { color: var(--accent-text); }
 
 /* „Neu“-Kachel als erstes Element in Rastern (Notizen, Countdowns) */
 .add-tile {
@@ -3657,7 +3655,7 @@ nav.segmented.scroll {
   border: 2px dashed color-mix(in srgb, var(--accent) 40%, var(--line-strong));
   border-radius: 18px;
   background: color-mix(in srgb, var(--accent) 5%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-weight: 700;
   font-size: 0.9rem;
@@ -3771,7 +3769,7 @@ nav.segmented.scroll {
     letter-spacing: -0.01em;
   }
   .meal-day > .meal-head .badge { display: none; }
-  .meal-day.tinted > .meal-head .strong { color: var(--accent); }
+  .meal-day.tinted > .meal-head .strong { color: var(--accent-text); }
 }
 
 /* Übersicht am Handy: Kacheln so hoch wie ihr Inhalt – keine leeren Flächen */
@@ -3779,3 +3777,124 @@ nav.segmented.scroll {
   .dash:not(.editing) .w { grid-row: span 1; }
   .dash { grid-auto-rows: minmax(110px, auto); }
 }
+
+/* ---------------------------------------------------------------- Runde 2: Pastell, Glyphen */
+[data-theme='dark'] .avatar { color: var(--pc); }
+.glyph-emoji {
+  display: inline-block;
+  line-height: 1;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  font-style: normal;
+}
+.palette-sub {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 6px 2px 2px;
+}
+.glyph-demo {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Mehrfachschalter: immer alle Optionen sichtbar – lieber zweizeilig als abgeschnitten */
+.segmented { overflow: visible; min-width: 0; flex-shrink: 1; }
+.segmented > button {
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: normal;
+  text-align: center;
+  justify-content: center;
+  line-height: 1.15;
+  padding: 4px 14px;
+}
+.field .segmented, .segmented.full { display: flex; width: 100%; }
+.field .segmented > button, .segmented.full > button { flex: 1 1 auto; padding: 4px 8px; }
+.ph-tabs > .segmented > button, .ph-tabs > .segmented > a { min-width: 0; }
+@media (max-width: 480px) {
+  .field .segmented:has(> :nth-child(4)) > button { font-size: 0.82rem; padding: 4px 5px; gap: 4px; }
+  .field .segmented:has(> :nth-child(4)) > button svg { display: none; }
+}
+
+/* Datum/Uhrzeit: Wert immer vollständig sichtbar, sauber linksbündig (auch iOS) */
+input.input[type='date'],
+input.input[type='time'],
+input.input[type='datetime-local'],
+input.input[type='month'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding-left: 12px;
+  padding-right: 8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+input.input::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.25em; }
+input.input::-webkit-datetime-edit { padding: 0; overflow: visible; }
+input.input::-webkit-calendar-picker-indicator { margin-left: 2px; padding: 2px; opacity: 0.55; cursor: pointer; }
+.dt-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+
+/* Übersicht bearbeiten: nichts markieren, Greifpunkt fürs Verschieben (auch iPhone) */
+.dash.editing .w { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.w-grip { touch-action: none; cursor: grab; }
+.w-grip:active { cursor: grabbing; }
+.dash .w.lifted {
+  position: relative;
+  z-index: 30;
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.35);
+  opacity: 0.96;
+  transition: none !important;
+  animation: none !important;
+  will-change: transform;
+}
+.dash .w.drop-target { outline: 2.5px dashed var(--accent); outline-offset: 3px; }
+
+/* iPhone/Touch: keine Textmarkierung/Callouts auf Bedienelementen, kein Zoom in Feldern, kein Gummiband-Glitschen */
+button, .btn, .icon-btn, .chip, nav a, .bottom-nav, .segmented, .settings-item, .list-row, .tab-bar {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html { overscroll-behavior: none; }
+body { overflow-x: clip; }
+@media (pointer: coarse) {
+  .input, .select, .textarea, input, select, textarea { font-size: max(16px, 1rem); }
+}
+/* iOS Safari: feste Hintergründe ruckeln beim Scrollen → dort normal mitscrollen */
+@supports (-webkit-touch-callout: none) {
+  :root[data-bg] body { background-attachment: scroll; }
+}
+.overlay, .sheet-body, .sheet { overscroll-behavior: contain; }
+
+/* Einkaufsliste: lange drücken → kleines Menü */
+.shop-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.item-menu { padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.item-menu-head { padding: 6px 12px 4px; font-size: 0.95rem; }
+.qty-step {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 6px 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.qty-step .num { text-align: center; font-size: 1.1rem; color: var(--accent-text); }
+.qty-step .icon-btn { background: var(--surface); width: 44px; height: 40px; border-radius: 11px; }
+.shop-hint { text-align: center; margin: 14px 0 4px; }
+/* Bearbeiten: Knöpfe und Größe in eigener Leiste oben, nichts verdeckt den Inhalt */
+.dash.editing .w { padding-top: 52px; }
+.dash.editing .w-size { top: 14px; bottom: auto; left: 12px; }
+.dash.editing .w.dragging.lifted { opacity: 0.94; }

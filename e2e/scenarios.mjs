@@ -134,6 +134,38 @@ export async function runScenarios(c) {
     await shot(W, 'wand-einkauf');
   });
 
+  await check('Einkauf: lange drücken → Menge, entfernen, rückgängig', async () => {
+    await go(B, '/einkauf');
+    await B.getByLabel('Produkt hinzufügen').fill('Butter');
+    await B.getByLabel('Produkt hinzufügen').press('Enter');
+    const row = B.locator('.list-item', { hasText: 'Butter' }).first();
+    await row.waitFor();
+    await B.waitForTimeout(400);
+    // echter Finger: ~0,6 s halten (Touch über CDP)
+    const cdp = await B.context().newCDPSession(B);
+    const bb = await row.locator('.grow').boundingBox();
+    const pt = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt] });
+    await B.waitForTimeout(650);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    const menu = B.locator('.item-menu');
+    await menu.waitFor({ timeout: 3000 });
+    assert((await B.locator('.sheet').count()) === 0, 'langes Drücken hat zusätzlich das Bearbeiten-Blatt geöffnet');
+    await menu.getByRole('button', { name: 'Mehr' }).click();
+    await menu.getByRole('button', { name: 'Mehr' }).click();
+    await waitFor(async () => (await shoppingItems(B)).find((i) => i.name === 'Butter')?.qty === 3, { timeout: 5000, msg: 'Menge nicht 3' });
+    await shot(B, 'handy-einkauf-menue');
+    await menu.getByRole('menuitem', { name: 'Entfernen' }).click();
+    await waitFor(async () => !(await shoppingItems(B)).some((i) => i.name === 'Butter'), { timeout: 5000, msg: 'Butter noch auf der Liste' });
+    await B.getByRole('button', { name: 'Rückgängig' }).first().click();
+    await waitFor(async () => (await shoppingItems(B)).some((i) => i.name === 'Butter'), { timeout: 5000, msg: 'Rückgängig hat nicht geklappt' });
+    // Rechtsklick (PC) öffnet dasselbe Menü
+    await B.locator('.list-item', { hasText: 'Butter' }).first().click({ button: 'right' });
+    await menu.waitFor({ timeout: 3000 });
+    await B.keyboard.press('Escape');
+  });
+
   console.log('\nAufgaben');
   await check('Wiederkehrende Aufgabe zuweisen, abhaken, neu bereitstellen', async () => {
     await go(A, '/aufgaben');
@@ -503,6 +535,25 @@ export async function runScenarios(c) {
     const after = (await shoppingItems(A)).length;
     assert(after === before, `Einkaufsliste ${before} → ${after}`);
     await shot(A, 'handy-dashboard-ohne-einkauf');
+  });
+
+  await check('Symbole je Person: Icons / Gemischt / Emojis', async () => {
+    await go(A, '/einstellungen/design');
+    await A.getByRole('button', { name: 'Icons', exact: true }).click();
+    await waitFor(async () => (await A.evaluate(() => document.documentElement.dataset.glyphs)) === 'icons', { timeout: 5000, msg: 'Icons nicht übernommen' });
+    await go(A, '/');
+    assert((await A.locator('.bottom-nav .glyph-emoji, .ph-bubble .glyph-emoji').count()) === 0, 'Emojis trotz Icon-Ansicht');
+    await shot(A, 'handy-dashboard-icons');
+    await go(B, '/');
+    assert((await B.evaluate(() => document.documentElement.dataset.glyphs)) !== 'icons', 'Einstellung gilt fälschlich auch für die andere Person');
+    await go(A, '/einstellungen/design');
+    await A.getByRole('button', { name: 'Emojis', exact: true }).click();
+    await waitFor(async () => (await A.evaluate(() => document.documentElement.dataset.glyphs)) === 'emoji', { timeout: 5000, msg: 'Emojis nicht übernommen' });
+    await A.getByRole('button', { name: 'Rosé' }).click();
+    await A.waitForTimeout(500);
+    await shot(A, 'handy-aussehen-pastell');
+    await A.getByRole('button', { name: 'Salbei' }).click();
+    await A.getByRole('button', { name: 'Gemischt', exact: true }).click();
   });
 
   console.log('\nRobustheit');

@@ -21,7 +21,11 @@ export interface Person {
   avatar: string | null;
   role: 'owner' | 'member';
   hasPin: boolean;
+  /** Darstellung nur für diese Person: nur Icons, gemischt oder Emojis */
+  glyphs: Glyphs;
 }
+
+export type Glyphs = 'icons' | 'hybrid' | 'emoji';
 
 export interface Features {
   google: boolean;

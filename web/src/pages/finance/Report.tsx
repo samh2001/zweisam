@@ -60,7 +60,7 @@ export function Report() {
 
   return (
     <div className="col" style={{ gap: 16 }}>
-      <div className="row">
+      <div className="row wrap">
         <IconButton icon="chevron-left" label="Voriges Jahr" onClick={() => setYear(year - 1)} />
         <div className="strong" style={{ minWidth: 60, textAlign: 'center' }}>
           {year}

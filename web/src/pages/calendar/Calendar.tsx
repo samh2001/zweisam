@@ -876,17 +876,17 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
         </Field>
       )}
       <ToggleRow label="Ganztägig" checked={f.allDay} onChange={(v) => set('allDay', v)} />
-      <div className="grid-2">
+      <div className="col" style={{ gap: 10 }}>
         <Field label="Beginn">
-          <div className="row" style={{ gap: 6 }}>
+          <div className={f.allDay ? undefined : 'dt-row'}>
             <input className="input" type="date" value={f.startDate} onChange={(e) => e.target.value && changeStart(e.target.value, f.startTime)} />
-            {!f.allDay && <input className="input" type="time" value={f.startTime} onChange={(e) => e.target.value && changeStart(f.startDate, e.target.value)} style={{ maxWidth: 120 }} />}
+            {!f.allDay && <input className="input" type="time" value={f.startTime} onChange={(e) => e.target.value && changeStart(f.startDate, e.target.value)} />}
           </div>
         </Field>
         <Field label="Ende">
-          <div className="row" style={{ gap: 6 }}>
+          <div className={f.allDay ? undefined : 'dt-row'}>
             <input className="input" type="date" value={f.endDate} min={f.startDate} onChange={(e) => e.target.value && set('endDate', e.target.value)} />
-            {!f.allDay && <input className="input" type="time" value={f.endTime} onChange={(e) => e.target.value && set('endTime', e.target.value)} style={{ maxWidth: 120 }} />}
+            {!f.allDay && <input className="input" type="time" value={f.endTime} onChange={(e) => e.target.value && set('endTime', e.target.value)} />}
           </div>
         </Field>
       </div>

@@ -426,7 +426,7 @@ function GoalDetail({ goal, onClose, onEdit }: { goal: Goal; onClose: () => void
         <div style={{ fontSize: '2rem', fontWeight: 800 }}>{money(live.saved)}</div>
         <div className="small muted">
           von {money(live.target)}
-          {left > 0 ? ` · noch ${money(left)}` : ' · erreicht! 🎉'}
+          {left > 0 ? ` · noch ${money(left)}` : ' · erreicht!'}
         </div>
       </div>
       <Progress value={live.saved} max={live.target} color={live.color} />

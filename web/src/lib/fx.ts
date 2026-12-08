@@ -159,7 +159,7 @@ function pointOf(at?: Point | Element | null): Point {
 
 const KINDS = {
   sparkle: { glyphs: ['✦', '✧', '•', '✦'], colors: ['var(--accent)', '#f6c343', '#ff8fb1', '#7cc6ff'], size: [10, 18], dist: [28, 64], up: 0 },
-  hearts: { glyphs: ['❤', '💗', '💕', '❤'], colors: ['#ff5d8f', '#ff8fb1', '#e0558a'], size: [14, 24], dist: [30, 80], up: 40 },
+  hearts: { glyphs: ['\u2764\uFE0E', '\u2665', '\u2764\uFE0E', '\u2665'], colors: ['#ff5d8f', '#ff8fb1', '#e0558a'], size: [14, 24], dist: [30, 80], up: 40 },
   stars: { glyphs: ['★', '✦', '★'], colors: ['#f6c343', '#ffd86b', '#f2b01e'], size: [12, 22], dist: [34, 80], up: 10 },
   crumbs: { glyphs: ['●', '■', '▲', '●'], colors: ['#f6c343', '#d49a12', '#b98a50', '#e9c98f'], size: [4, 9], dist: [20, 56], up: -40 },
   food: { glyphs: ['🍝', '🥗', '🍕', '🥨', '🍜'], colors: ['#000'], size: [16, 24], dist: [30, 70], up: 30 },
@@ -170,6 +170,8 @@ export type BurstKind = keyof typeof KINDS;
 /** Kleiner Funkenregen an einer Stelle (Standard: dort, wo zuletzt getippt wurde) */
 export function burst(kind: BurstKind = 'sparkle', at?: Point | Element | null, count = 10) {
   if (!motionAllowed()) return;
+  // Wer keine Emojis mag, bekommt Funken statt Essens-/Party-Emojis
+  if (document.documentElement.dataset.glyphs === 'icons' && (kind === 'food' || kind === 'party')) kind = 'sparkle';
   const k = KINDS[kind];
   const p = pointOf(at);
   const layer = document.createElement('div');
@@ -208,7 +210,7 @@ export function heartRain(count = 18) {
   for (let i = 0; i < count; i++) {
     const el = document.createElement('span');
     el.className = 'fx-p';
-    el.textContent = ['❤', '💗', '💕', '💖'][i % 4];
+    el.textContent = ['\u2764\uFE0E', '\u2665'][i % 2];
     const x = 8 + Math.random() * 84;
     el.style.cssText = `left:${x}vw;top:105vh;font-size:${18 + Math.random() * 22}px;color:#ff5d8f`;
     layer.appendChild(el);

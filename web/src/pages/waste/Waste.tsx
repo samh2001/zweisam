@@ -31,7 +31,7 @@ export async function markWaste(p: Pick, done: boolean) {
     burst('sparkle');
     sounds.done();
   }
-  await act('POST', '/api/waste/done', { typeId: p.typeId, date: p.date, done }, { topics: ['waste', 'tasks'], label: 'Müll rausgestellt', queue: true, ok: done ? 'Rausgestellt ✓' : undefined });
+  await act('POST', '/api/waste/done', { typeId: p.typeId, date: p.date, done }, { topics: ['waste', 'tasks'], label: 'Müll rausgestellt', queue: true, ok: done ? 'Rausgestellt' : undefined });
 }
 
 export function Bin({ t, small, done }: { t?: { color: string; icon: string; name: string }; small?: boolean; done?: boolean }) {
@@ -173,7 +173,7 @@ function ExceptionSheet({ p, type, onClose }: { p: Pick; type?: WasteTypeFull; o
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. laut Amtsblatt" />
       </Field>
       <div className="row wrap">
-        <Field label="Verlegen auf">
+        <Field label="Verlegen auf" className="grow">
           <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Button onClick={() => void exc('move')} style={{ alignSelf: 'flex-end' }}>

@@ -1,6 +1,5 @@
 /** Web-Push (VAPID). Schlüssel werden beim ersten Start erzeugt und in der Datenbank gehalten. */
 import * as webpush from 'web-push';
-import { config } from '../config';
 import { db, nowIso } from '../db/db';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
 import { getMeta, setMeta } from '../lib/settings';
@@ -23,7 +22,8 @@ function keys(): { publicKey: string; privateKey: string } {
 function init() {
   if (ready) return;
   const k = keys();
-  const subject = config.publicUrl.startsWith('https://') ? config.publicUrl : 'mailto:haushalt@zweisam.invalid';
+  // Apple (iPhone) lehnt lokale/ungültige Absender ab → standardmäßig eine neutrale mailto-Adresse
+  const subject = process.env.VAPID_SUBJECT || 'mailto:zweisam@example.com';
   webpush.setVapidDetails(subject, k.publicKey, k.privateKey);
   ready = true;
 }
@@ -75,7 +75,8 @@ export async function sendPush(
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
         TTL: 6 * 3600,
         timeout: 10000,
-        urgency: 'normal',
+        // sofort zustellen (Android-Energiesparen, iPhone) – sonst kommen Hinweise erst verspätet
+        urgency: 'high',
       });
       ok++;
       db().prepare('UPDATE push_subs SET last_ok = ?, fails = 0 WHERE endpoint = ?').run(nowIso(), s.endpoint);

@@ -12,6 +12,7 @@ import { ago, bytes, today } from '../../lib/format';
 import { toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Icon, PICKABLE } from '../../ui/icons';
+import { Glyph } from '../../ui/Glyph';
 import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 
@@ -119,7 +120,12 @@ export function PinCard({ p, rot = 0, onOpen, author, forName, compact }: { p: P
           {author ? `${author} · ` : ''}
           {ago(p.createdAt)}
           {p.expiresAt ? ` · bis ${fmtDate(p.expiresAt, { short: true })}` : ''}
-          {p.pinned ? ' · 📌' : ''}
+          {p.pinned && (
+            <>
+              {' · '}
+              <Glyph emoji="📌" icon="pin" size={12} level="mark" />
+            </>
+          )}
         </div>
       )}
     </div>

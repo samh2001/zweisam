@@ -11,21 +11,13 @@ import { when } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, Skeleton, ToggleRow } from '../../ui/kit';
 import { DeliveryChips } from '../notifications/Notifications';
+import { isIos, isStandalone, subscribePush } from '../../lib/push';
 
 interface Channels {
   push: { available: boolean; devices: number; publicKey: string | null };
   whatsapp: { available: boolean; phone: string | null; consent: string | null; verified: string | null };
   recentFailures: Array<{ channel: string; error: string | null; updated_at: string }>;
 }
-
-function urlB64ToUint8(b64: string) {
-  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
-}
-
-const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 export function NotifySettings() {
   const { isWall, acting } = useSession();
@@ -184,14 +176,10 @@ function PushCard({ ch, refetch }: { ch?: Channels; refetch: () => void }) {
     if (!ch?.push.publicKey) return;
     setBusy(true);
     try {
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') throw new Error('Benachrichtigungen wurden im Browser nicht erlaubt');
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(ch.push.publicKey) });
-      const j = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
-      await api('POST', '/api/push/subscribe', { endpoint: j.endpoint, keys: j.keys });
+      await subscribePush(ch.push.publicKey);
       setSubscribed(true);
-      toast('Push auf diesem Gerät aktiv');
+      toast('Push aktiv – gleich kommt eine Test-Benachrichtigung');
+      void api('POST', '/api/notify/test', { channel: 'push' }).catch(() => undefined);
       refetch();
     } catch (e) {
       toastError(errorText(e));
@@ -246,7 +234,18 @@ function PushCard({ ch, refetch }: { ch?: Channels; refetch: () => void }) {
           </Button>
         ))}
       </div>
-      {supported && 'Notification' in window && Notification.permission === 'denied' && <div className="small" style={{ color: 'var(--warn)' }}>Im Browser blockiert – bitte in den Website-Einstellungen erlauben.</div>}
+      {supported && 'Notification' in window && Notification.permission === 'denied' && (
+        <div className="small" style={{ color: 'var(--warn)' }}>
+          {isIos() ? 'Blockiert – iPhone: Einstellungen › Mitteilungen › Zweisam › „Mitteilungen erlauben“, Töne und Banner an.' : 'Blockiert – bitte in den App-/Website-Einstellungen Benachrichtigungen erlauben.'}
+        </div>
+      )}
+      {subscribed && (
+        <div className="tiny muted">
+          {isIos()
+            ? 'Ton & Banner: iPhone-Einstellungen › Mitteilungen › Zweisam. Im Fokus-/Schlafmodus kommen sie leise.'
+            : 'Ton & Vibration: in den Android-Einstellungen › Apps › Zweisam › Benachrichtigungen.'}
+        </div>
+      )}
     </div>
   );
 }

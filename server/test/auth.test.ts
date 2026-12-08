@@ -25,6 +25,14 @@ describe('Konten, Sitzungen, Zugriff', () => {
       expect((await c.get(url)).status, url).toBe(401);
   });
 
+  it('Symbole (Icons/Gemischt/Emojis) gelten je Person', async () => {
+    expect((await h.a.get('/api/me')).body.user.glyphs).toBe('hybrid');
+    expect((await h.a.patch('/api/me/profile', { glyphs: 'icons' })).status).toBe(200);
+    expect((await h.a.patch('/api/me/profile', { glyphs: 'bunt' })).status).toBe(400);
+    expect((await h.a.get('/api/me')).body.user.glyphs).toBe('icons');
+    expect((await h.b.get('/api/me')).body.user.glyphs).toBe('hybrid');
+  });
+
   it('Sitzungs-Cookie ist HttpOnly und SameSite', async () => {
     const c = new Client(h.app);
     const r = await c.post('/api/auth/login', { username: 'anna', password: PW_A });

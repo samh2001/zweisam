@@ -1,9 +1,9 @@
 /** Profil: Name, Farbe, Emoji – gemeinsam für Einrichtung, Einladung und Einstellungen */
 import type { CSSProperties } from 'react';
-import { Field, Swatches } from '../../ui/kit';
+import { Field, PASTELS, Swatches } from '../../ui/kit';
 import { initials } from '../../lib/format';
 
-export const PERSON_COLORS = ['#e8684a', '#3d74c5', '#2f9e6b', '#9b59d0', '#d9468a', '#d08a1c', '#2f9fb8', '#5b6472'];
+export const PERSON_COLORS = ['#e8684a', '#3d74c5', '#2f9e6b', '#9b59d0', '#d9468a', '#d08a1c', '#2f9fb8', '#5b6472', ...PASTELS];
 const EMOJIS = ['', '😊', '😎', '🦊', '🐻', '🐱', '🐶', '🌻', '🌙', '⭐', '🍀', '🎧', '☕', '🚲', '🎨'];
 
 export interface ProfileDraft {

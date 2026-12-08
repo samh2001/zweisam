@@ -9,6 +9,8 @@ import {
   useSyncExternalStore,
   type ButtonHTMLAttributes,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -18,6 +20,7 @@ import type { Person } from '@shared/types';
 import { Icon } from './icons';
 import { Mascot, type Mood } from './Mascot';
 import { initials } from '../lib/format';
+import { textOn } from '../lib/theme';
 import { fileUrl } from '../lib/api';
 import { dismiss, useToasts } from '../lib/toast';
 
@@ -95,7 +98,7 @@ export function Sheet({
     };
     window.addEventListener('keydown', onKey);
     // Fokus in das Blatt (nicht auf Eingabefelder, damit die Tastatur am Handy nicht aufspringt)
-    setTimeout(() => ref.current?.focus(), 30);
+    setTimeout(() => ref.current?.focus({ preventScroll: true }), 30);
     return () => {
       window.removeEventListener('keydown', onKey);
       openSheets--;
@@ -335,6 +338,54 @@ export interface MenuItem {
   onClick: () => void;
   hidden?: boolean;
 }
+/** Lange gedrückt halten (Touch) oder Rechtsklick → Menü. Unterdrückt danach den normalen Klick. */
+export function useLongPress(onLong: (el: HTMLElement) => void, ms = 460) {
+  const st = useRef<{ t: number | null; x: number; y: number; fired: boolean }>({ t: null, x: 0, y: 0, fired: false });
+  const clear = () => {
+    if (st.current.t) window.clearTimeout(st.current.t);
+    st.current.t = null;
+  };
+  const fire = (el: HTMLElement) => {
+    clear();
+    if (st.current.fired) return;
+    st.current.fired = true;
+    try {
+      navigator.vibrate?.(12);
+    } catch {
+      /* egal */
+    }
+    onLong(el);
+  };
+  return {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      st.current.fired = false;
+      if (e.pointerType === 'mouse') return;
+      const el = e.currentTarget;
+      st.current.x = e.clientX;
+      st.current.y = e.clientY;
+      clear();
+      st.current.t = window.setTimeout(() => fire(el), ms);
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      if (st.current.t && Math.hypot(e.clientX - st.current.x, e.clientY - st.current.y) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onPointerLeave: clear,
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      fire(e.currentTarget);
+    },
+    onClickCapture: (e: ReactMouseEvent<HTMLElement>) => {
+      if (st.current.fired) {
+        e.stopPropagation();
+        e.preventDefault();
+        st.current.fired = false;
+      }
+    },
+  };
+}
+
 export function Menu({ items, icon = 'more', label = 'Mehr', size }: { items: MenuItem[]; icon?: string; label?: string; size?: 'small' }) {
   const [el, setEl] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -599,7 +650,7 @@ export function Avatar({ person, size, both, title }: { person?: Person | null; 
       </span>
     );
   return (
-    <span className={`avatar${size ? ` ${size}` : ''}`} style={{ '--pc': person.color } as CSSProperties} title={title ?? person.name}>
+    <span className={`avatar${size ? ` ${size}` : ''}`} style={{ '--pc': person.color, '--pct': textOn(person.color) } as CSSProperties} title={title ?? person.name}>
       {person.avatar ? <img src={fileUrl(person.avatar)} alt="" /> : person.emoji ? <span style={{ fontSize: size === 'big' ? '1.8rem' : size === 'small' ? '0.8rem' : '1.1rem' }}>{person.emoji}</span> : initials(person.name)}
     </span>
   );
@@ -782,7 +833,9 @@ export function Swatches({ value, onChange, colors }: { value: string; onChange:
   );
 }
 
-export const COLORS = ['#e8684a', '#d9468a', '#9b59d0', '#3d74c5', '#2f9fb8', '#2f9e6b', '#7fae3a', '#d9a21c', '#d08a1c', '#7c8581'];
+/** Pastelltöne – zusätzlich zu den kräftigen Farben auswählbar */
+export const PASTELS = ['#efb3c3', '#f6c39f', '#efe0a0', '#b9e3b0', '#9fd9c2', '#a8c8f0', '#c8b8ef', '#d9cfc4'];
+export const COLORS = ['#e8684a', '#d9468a', '#9b59d0', '#3d74c5', '#2f9fb8', '#2f9e6b', '#7fae3a', '#d9a21c', '#d08a1c', '#7c8581', ...PASTELS];
 
 export function IconPick({ value, onChange, icons }: { value: string; onChange: (i: string) => void; icons: string[] }) {
   return (

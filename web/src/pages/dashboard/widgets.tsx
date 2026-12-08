@@ -12,6 +12,7 @@ import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { dayLabel, greeting, greetingEmoji, householdTz, money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
+import { Glyph, useEmojiText } from '../../ui/Glyph';
 import { Avatar, Button, IconButton } from '../../ui/kit';
 import { eventColor, eventTime, useCalendarInfo, useEvents } from '../calendar/Calendar';
 import { completeTask } from '../tasks/Tasks';
@@ -29,9 +30,9 @@ export interface WidgetProps {
   wide: boolean;
 }
 
-const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { hue: string; emoji: string }>> = {
+const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { emoji: string }>> = {
   clock: MODULE_LOOK.dashboard,
-  weather: { hue: '#3d8bf2', emoji: '⛅' },
+  weather: { emoji: '⛅' },
   agenda: MODULE_LOOK.calendar,
   tasks: MODULE_LOOK.tasks,
   waste: MODULE_LOOK.waste,
@@ -40,7 +41,7 @@ const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { hue: string; emoji: st
   stars: MODULE_LOOK.stars,
   office: MODULE_LOOK.office,
   pins: MODULE_LOOK.board,
-  countdowns: { hue: '#e0558a', emoji: '🎉' },
+  countdowns: { emoji: '🎉' },
   finance: MODULE_LOOK.finance,
 };
 
@@ -51,8 +52,8 @@ function Head({ cfg, to, children }: { cfg: WidgetConfig; to?: string; children?
   return (
     <div className="card-head">
       {look ? (
-        <span className="wh-bubble" style={{ '--mod': look.hue } as CSSProperties} aria-hidden="true">
-          {look.emoji}
+        <span className="wh-bubble" aria-hidden="true">
+          <Glyph emoji={look.emoji} icon={meta.icon} size={16} />
         </span>
       ) : (
         <Icon name={meta.icon} size={18} className="muted" />
@@ -105,10 +106,11 @@ export function ClockWidget({ cfg, wide }: WidgetProps) {
   const w = useWeather();
   const { me, acting, person, isWall } = useSession();
   const name = !isWall && acting ? person(acting)?.name.split(' ')[0] : null;
+  const em = useEmojiText();
   return (
     <div className="clock-w">
       <div className="grow" style={{ minWidth: 0 }}>
-        <div className="small muted">{name ? `${greeting()}, ${name} ${greetingEmoji()}` : `${greetingEmoji()} ${me.household.name}`}</div>
+        <div className="small muted">{name ? `${greeting()}, ${name} ${em(greetingEmoji())}`.trim() : `${em(greetingEmoji())} ${me.household.name}`.trim()}</div>
         <div className="big-time">
           {p.time}
           {seconds && <span className="clock-sec">:{String(p.ss).padStart(2, '0')}</span>}

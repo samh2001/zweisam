@@ -23,6 +23,22 @@ export function inkFor(hex: string): string {
   }
 }
 
+/** Mischt eine Farbe mit Schwarz (t = Anteil Schwarz) */
+function shade(hex: string, t: number): string {
+  const [r, g, b] = hexToRgb(hex).map((c) => Math.round(c * (1 - t)));
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+/** Lesbare Textfarbe auf hellem Grund: helle (Pastell-)Farben werden abgedunkelt */
+export function textOn(hex: string): string {
+  try {
+    let c = hex;
+    for (let i = 0; i < 12 && luminance(c) > 0.16; i++) c = shade(c, 0.12);
+    return c;
+  } catch {
+    return hex;
+  }
+}
+
 export function isDarkNow(d: DesignSettings, tz: string): boolean {
   if (d.theme === 'dark') return true;
   if (d.theme === 'light') return false;
@@ -41,6 +57,7 @@ export function applyTheme(d: DesignSettings, tz: string, opts: { wall: boolean 
   root.dataset.theme = dark ? 'dark' : 'light';
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkFor(accent));
+  root.style.setProperty('--accent-text', dark ? accent : textOn(accent));
   root.style.setProperty('--bg', dark ? pal.tintDark : pal.tint);
   root.style.setProperty('--fs', String(Math.min(1.4, Math.max(0.85, d.fontScale || 1))));
   root.dataset.bg = d.background;

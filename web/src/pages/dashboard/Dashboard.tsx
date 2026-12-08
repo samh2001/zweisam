@@ -1,5 +1,5 @@
 /** Übersicht: frei anpassbares Widget-Raster. Getrennte Layouts für Wandtablet und Handy, optional ein persönliches Handy-Layout. */
-import { useEffect, useMemo, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as RPointerEvent } from 'react';
 import type { DashboardLayout, WidgetConfig, WidgetSize, WidgetType } from '@shared/widgets';
 import { SIZES, WIDGETS, normalizeLayout } from '@shared/widgets';
 import type { ModuleKey } from '@shared/settings';
@@ -52,6 +52,8 @@ export default function Dashboard() {
   const [over, setOver] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const kind = isWall ? 'wall' : 'phone';
+  // Touch-Geräte: kein HTML-Drag (iOS markiert sonst Text) – dort nur der Greifpunkt
+  const coarse = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
 
   const entry: LayoutEntry | undefined = q.data ? (isWall ? q.data.wall : scope === 'personal' || (!editing && q.data.personal) ? (q.data.personal ?? q.data.phone) : q.data.phone) : undefined;
   const saved = useMemo(() => normalizeLayout(entry?.layout, kind).widgets, [entry, kind]);
@@ -106,16 +108,54 @@ export default function Dashboard() {
       [l[i], l[j]] = [l[j], l[i]];
       return l;
     });
-  const drop = (target: string) =>
+  const drop = (target: string, src: string | null = drag) =>
     setDraft((d) => {
-      if (!drag || drag === target) return d;
+      if (!src || src === target) return d;
       const l = [...(d ?? [])];
-      const from = l.findIndex((w) => w.id === drag);
+      const from = l.findIndex((w) => w.id === src);
       const item = l.splice(from, 1)[0];
       const to = l.findIndex((w) => w.id === target);
       l.splice(to, 0, item);
       return l;
     });
+  // Verschieben per Finger (iPhone/Android) oder Maus über den Greifpunkt – ohne Textmarkierung
+  const pdrag = useRef<{ id: string; x0: number; y0: number; el: HTMLElement; over: string | null } | null>(null);
+  const gripDown = (e: RPointerEvent<HTMLElement>, id: string) => {
+    const el = e.currentTarget.closest('[data-wid]') as HTMLElement | null;
+    if (!el) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pdrag.current = { id, x0: e.clientX, y0: e.clientY, el, over: null };
+    setDrag(id);
+    navigator.vibrate?.(8);
+  };
+  const gripMove = (e: RPointerEvent<HTMLElement>) => {
+    const d = pdrag.current;
+    if (!d) return;
+    d.el.style.transform = `translate(${e.clientX - d.x0}px, ${e.clientY - d.y0}px) scale(1.03)`;
+    const hit = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((n) => (n as HTMLElement).closest?.('[data-wid]') as HTMLElement | null)
+      .find((n) => n && n.dataset.wid !== d.id);
+    const o = hit?.dataset.wid ?? null;
+    if (o !== d.over) {
+      d.over = o;
+      setOver(o);
+      if (o) navigator.vibrate?.(4);
+    }
+    if (e.clientY < 70) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14);
+  };
+  const gripUp = () => {
+    const d = pdrag.current;
+    if (!d) return;
+    pdrag.current = null;
+    d.el.style.transform = '';
+    if (d.over) drop(d.over, d.id);
+    setDrag(null);
+    setOver(null);
+  };
+
   const cycleSize = (w: WidgetConfig) => {
     const sizes = WIDGETS[w.type].sizes;
     update(w.id, { size: sizes[(sizes.indexOf(w.size) + 1) % sizes.length] });
@@ -183,7 +223,7 @@ export default function Dashboard() {
           const dragProps =
             editing && !preview
               ? {
-                  draggable: true,
+                  draggable: !coarse,
                   onDragStart: (e: DragEvent) => {
                     e.dataTransfer.effectAllowed = 'move';
                     setDrag(w.id);
@@ -205,9 +245,10 @@ export default function Dashboard() {
           return (
             <section
               key={w.id}
-              className={`w card ${w.variant && w.variant !== 'default' ? w.variant : ''} dens-${w.density ?? 'normal'}${drag === w.id ? ' dragging' : ''}${over === w.id && drag !== w.id ? ' drop-target' : ''}`}
+              className={`w card ${w.variant && w.variant !== 'default' ? w.variant : ''} dens-${w.density ?? 'normal'}${drag === w.id ? (pdrag.current ? ' dragging lifted' : ' dragging') : ''}${over === w.id && drag !== w.id ? ' drop-target' : ''}`}
               style={style}
               aria-label={w.title || WIDGETS[w.type].title}
+              data-wid={w.id}
               {...dragProps}
             >
               <div className="w-body" style={editing && !preview ? { pointerEvents: 'none' } : undefined}>
@@ -215,6 +256,20 @@ export default function Dashboard() {
               </div>
               {editing && !preview && (
                 <div className="w-edit">
+                  <button
+                    type="button"
+                    className="icon-btn small w-grip"
+                    aria-label="Ziehen zum Verschieben"
+                    title="Ziehen zum Verschieben"
+                    draggable={false}
+                    onPointerDown={(e) => gripDown(e, w.id)}
+                    onPointerMove={gripMove}
+                    onPointerUp={gripUp}
+                    onPointerCancel={gripUp}
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    <Icon name="grip" size={18} />
+                  </button>
                   <IconButton icon="chevron-left" label="Nach vorne" size="small" disabled={i === 0} onClick={() => move(w.id, -1)} />
                   <IconButton icon="chevron-right" label="Nach hinten" size="small" disabled={i === visible.length - 1} onClick={() => move(w.id, 1)} />
                   <IconButton icon="maximize" label={`Größe: ${sz.label}`} size="small" onClick={() => cycleSize(w)} disabled={WIDGETS[w.type].sizes.length < 2} />

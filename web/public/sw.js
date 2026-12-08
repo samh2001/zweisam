@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v2';
+const SHELL = 'zweisam-shell-v3';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -71,16 +71,27 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(d.title || 'Zweisam', {
       body: d.body || '',
       tag: d.tag || undefined,
+      // mit gleichem Tag trotzdem erneut Ton/Vibration
+      renotify: !!d.tag,
+      silent: false,
+      vibrate: [180, 80, 180],
+      timestamp: Date.now(),
       data: { link: d.link || '/' },
       icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      badge: '/badge-96.png',
       lang: 'de',
+    }).then(() => {
+      // App-Symbol mit Zähler (iPhone/Android, wo unterstützt)
+      if (self.navigator && 'setAppBadge' in self.navigator) {
+        return self.registration.getNotifications().then((n) => self.navigator.setAppBadge(n.length).catch(() => {}));
+      }
     }),
   );
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  if (self.navigator && 'clearAppBadge' in self.navigator) self.navigator.clearAppBadge().catch(() => {});
   const link = (e.notification.data && e.notification.data.link) || '/';
   e.waitUntil(
     (async () => {

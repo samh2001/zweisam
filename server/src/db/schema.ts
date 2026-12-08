@@ -539,4 +539,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE TABLE job_marks (key TEXT PRIMARY KEY, at TEXT NOT NULL);
   `,
+  // 2: persönliche Darstellung (Icons / gemischt / Emojis)
+  `
+  ALTER TABLE users ADD COLUMN glyphs TEXT NOT NULL DEFAULT 'hybrid';
+  `,
 ];

@@ -29,18 +29,18 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
 };
 
 /** Spielerische Kennung je Bereich: Farbe (Symbole, Überschrift) und Emoji (Titelmarke) */
-export const MODULE_LOOK: Record<ModuleKey, { hue: string; emoji: string }> = {
-  dashboard: { hue: '#2f9e8a', emoji: '🏡' },
-  calendar: { hue: '#4f7cff', emoji: '🗓️' },
-  tasks: { hue: '#2f9e6b', emoji: '✅' },
-  shopping: { hue: '#f08a24', emoji: '🛒' },
-  waste: { hue: '#7a8b3c', emoji: '♻️' },
-  meals: { hue: '#e5533d', emoji: '🍝' },
-  stars: { hue: '#f2b01e', emoji: '🍜' },
-  office: { hue: '#8b5cc7', emoji: '📮' },
-  finance: { hue: '#1f9bb8', emoji: '💶' },
-  board: { hue: '#e0558a', emoji: '📌' },
-  settings: { hue: '#6b7480', emoji: '⚙️' },
+export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
+  dashboard: { emoji: '🏡' },
+  calendar: { emoji: '🗓️' },
+  tasks: { emoji: '✅' },
+  shopping: { emoji: '🛒' },
+  waste: { emoji: '♻️' },
+  meals: { emoji: '🍝' },
+  stars: { emoji: '🍜' },
+  office: { emoji: '📮' },
+  finance: { emoji: '💶' },
+  board: { emoji: '📌' },
+  settings: { emoji: '⚙️' },
 };
 
 export const MODULE_ORDER: ModuleKey[] = [
@@ -57,7 +57,10 @@ export const MODULE_ORDER: ModuleKey[] = [
   'settings',
 ];
 
-export type Palette = 'salbei' | 'ozean' | 'pfirsich' | 'lavendel' | 'graphit' | 'beere';
+export type Palette = 'salbei' | 'ozean' | 'pfirsich' | 'lavendel' | 'graphit' | 'beere' | 'rose' | 'mint' | 'himmel' | 'flieder' | 'aprikose' | 'sand';
+
+/** Pastell-Farbwelten (zusätzlich, ersetzen nichts) */
+export const PASTEL_PALETTES: Palette[] = ['rose', 'mint', 'himmel', 'flieder', 'aprikose', 'sand'];
 
 export const PALETTES: Record<Palette, { name: string; accent: string; accentDark: string; tint: string; tintDark: string }> = {
   salbei: { name: 'Salbei', accent: '#2f7d68', accentDark: '#5fbf9f', tint: '#f3f5f1', tintDark: '#14171a' },
@@ -66,6 +69,12 @@ export const PALETTES: Record<Palette, { name: string; accent: string; accentDar
   lavendel: { name: 'Lavendel', accent: '#6b55c4', accentDark: '#a996f2', tint: '#f5f3f9', tintDark: '#16141c' },
   graphit: { name: 'Graphit', accent: '#3b4250', accentDark: '#c4cad6', tint: '#f4f4f5', tintDark: '#131416' },
   beere: { name: 'Beere', accent: '#b03a6a', accentDark: '#ec86ad', tint: '#f8f3f5', tintDark: '#1a1418' },
+  rose: { name: 'Rosé', accent: '#efb3c3', accentDark: '#f2c2cf', tint: '#fbf5f6', tintDark: '#1a1517' },
+  mint: { name: 'Mint', accent: '#9fd9c2', accentDark: '#a8dcc8', tint: '#f3f8f5', tintDark: '#131816' },
+  himmel: { name: 'Himmel', accent: '#a8c8f0', accentDark: '#b3cdf2', tint: '#f3f6fa', tintDark: '#13161b' },
+  flieder: { name: 'Flieder', accent: '#c8b8ef', accentDark: '#cfc2f2', tint: '#f6f4fa', tintDark: '#16141b' },
+  aprikose: { name: 'Aprikose', accent: '#f6c39f', accentDark: '#f6c9a9', tint: '#fbf6f2', tintDark: '#1a1613' },
+  sand: { name: 'Sand', accent: '#e3d3a8', accentDark: '#e6d8b2', tint: '#f8f6f0', tintDark: '#181713' },
 };
 
 export interface DesignSettings {
