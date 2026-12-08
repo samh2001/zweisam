@@ -3919,3 +3919,11 @@ body { overflow-x: clip; }
 .bar-preview small { font-size: 0.64rem; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chips.wrap { flex-wrap: wrap; }
 .more-edit { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; text-decoration: none; }
+
+/* Übersicht: Begrüßung oben, Anpassen-Knopf ganz unten */
+.dash-hello { display: flex; align-items: center; gap: 12px; margin: 4px 2px 14px; }
+.dash-hello h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.55rem; line-height: 1.2; letter-spacing: -0.02em; }
+.dash-hello-em { font-size: 1.3rem; }
+.dash-hello-weather { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--text-2); flex: none; }
+.dash-bottom { display: flex; justify-content: center; margin: 18px 0 6px; }
+.dash-bottom .btn { color: var(--text-2); }

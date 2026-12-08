@@ -9,7 +9,48 @@ import { useSession } from '../../lib/session';
 import { useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
-import { WIDGET_COMPONENTS } from './widgets';
+import { WIDGET_COMPONENTS, useNow, useWeather, weatherIcon } from './widgets';
+import { greeting, greetingEmoji } from '../../lib/format';
+import { useEmojiText } from '../../ui/Glyph';
+
+/** Handy-Ansicht (schmal) – dort ersetzt die Begrüßung die Uhr */
+function useIsPhone() {
+  const q = '(max-width: 759px)';
+  const [m, setM] = useState(() => window.matchMedia?.(q).matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.(q);
+    if (!mq) return;
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return m;
+}
+
+/** Begrüßung ganz oben: „Guten Morgen/Mittag/Abend, Name“ (+ Wetter, falls eingerichtet) */
+function Hello() {
+  useNow(60_000);
+  const { me } = useSession();
+  const em = useEmojiText();
+  const w = useWeather();
+  const name = me.user?.name.split(' ')[0];
+  const e = em(greetingEmoji());
+  return (
+    <header className="dash-hello">
+      <h1>
+        {greeting()}
+        {name ? `, ${name}` : ''}
+        {e && <span className="dash-hello-em"> {e}</span>}
+      </h1>
+      {w.data?.enabled && w.data.current && (
+        <span className="dash-hello-weather">
+          <Icon name={weatherIcon(w.data.current.code, w.data.current.isDay)} size={20} />
+          {w.data.current.temp}°
+        </span>
+      )}
+    </header>
+  );
+}
 
 interface LayoutEntry {
   layout: DashboardLayout;
@@ -58,7 +99,9 @@ export default function Dashboard() {
   const entry: LayoutEntry | undefined = q.data ? (isWall ? q.data.wall : scope === 'personal' || (!editing && q.data.personal) ? (q.data.personal ?? q.data.phone) : q.data.phone) : undefined;
   const saved = useMemo(() => normalizeLayout(entry?.layout, kind).widgets, [entry, kind]);
   const widgets = (editing ? draft : null) ?? saved;
-  const visible = widgets.filter((w) => !MODULE_OF[w.type] || modules.includes(MODULE_OF[w.type]!));
+  const phone = useIsPhone() && !isWall;
+  // Am Handy steht die Begrüßung oben – Uhr/Datum-Widget entfällt dort
+  const visible = widgets.filter((w) => (!MODULE_OF[w.type] || modules.includes(MODULE_OF[w.type]!)) && !(phone && w.type === 'clock'));
 
   // Persönliches Layout vorhanden → beim Bearbeiten vorauswählen
   useEffect(() => {
@@ -200,9 +243,7 @@ export default function Dashboard() {
           </Button>
         </div>
       ) : (
-        <div className="dash-top">
-          <IconButton icon="layout-dashboard" label="Übersicht anpassen" size="small" onClick={start} />
-        </div>
+        !isWall && <Hello />
       )}
 
       {visible.length === 0 && (
@@ -282,6 +323,13 @@ export default function Dashboard() {
           );
         })}
       </div>
+      {!editing && visible.length > 0 && (
+        <div className="dash-bottom">
+          <Button size="small" variant="ghost" icon="layout-dashboard" onClick={start}>
+            Übersicht anpassen
+          </Button>
+        </div>
+      )}
 
       {adding && (
         <AddWidget

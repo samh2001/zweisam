@@ -90,7 +90,7 @@ export function weatherIcon(code: number, isDay = true): string {
 const WEATHER_TEXT = (code: number) =>
   code === 0 ? 'klar' : code <= 2 ? 'leicht bewölkt' : code === 3 ? 'bewölkt' : code <= 48 ? 'Nebel' : code <= 57 ? 'Niesel' : code <= 67 ? 'Regen' : code <= 77 ? 'Schnee' : code <= 82 ? 'Schauer' : code <= 86 ? 'Schneeschauer' : 'Gewitter';
 
-function useNow(intervalMs: number) {
+export function useNow(intervalMs: number) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const i = window.setInterval(() => setNow(Date.now()), intervalMs);

@@ -48,19 +48,17 @@ export const money = (c: Cents, sign = false) => formatMoney(c, { sign });
 /** Passendes Emoji zur Tageszeit */
 export function greetingEmoji(): string {
   const h = zonedParts(Date.now(), tz).hh;
-  if (h < 5) return '🌙';
+  if (h < 5 || h >= 22) return '🌙';
   if (h < 11) return '☀️';
-  if (h < 14) return '🍝';
-  if (h < 18) return '🌤️';
+  if (h < 17) return '🍝';
   return '🌆';
 }
 
 export function greeting(): string {
   const h = zonedParts(Date.now(), tz).hh;
-  if (h < 5) return 'Gute Nacht';
+  if (h < 5 || h >= 22) return 'Gute Nacht';
   if (h < 11) return 'Guten Morgen';
-  if (h < 14) return 'Mahlzeit';
-  if (h < 18) return 'Hallo';
+  if (h < 17) return 'Guten Mittag';
   return 'Guten Abend';
 }
 
