@@ -1,15 +1,16 @@
-/** Gute Nudel Board: Sterne für die andere Person, Gründe, Monatsziel, Korrektur mit Verlauf. */
-import { useMemo, useState, type CSSProperties } from 'react';
+/** Gute Nudel Board: Sterne als Sticker je Person, antippen zeigt den Grund, „Stern abkratzen“ nimmt einen zurück. */
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Person, Star } from '@shared/types';
 import { MONTHS_LONG, addMonths, startOfMonth, endOfMonth, parseDate } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { uuid } from '../../lib/api';
-import { useApi } from '../../lib/query';
+import { qc, useApi } from '../../lib/query';
+import { burst, buzz, sfx } from '../../lib/fx';
 import { useSession } from '../../lib/session';
 import { today, when } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, Field, IconButton, Progress, Sheet, Skeleton } from '../../ui/kit';
+import { Avatar, Button, Chips, Field, IconButton, Popover, Sheet, Skeleton } from '../../ui/kit';
 
 export interface StarData {
   stars: Star[];
@@ -45,110 +46,201 @@ export function StarIcon({ size = 34, color = 'gold', className, onClick, title 
   );
 }
 
+/** Fester „Zufall“ je Stern: leicht versetzt und gedreht wie von Hand aufgeklebt */
+function jitter(id: string) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  const r = (n: number) => ((h >>> n) & 255) / 255;
+  return { x: (r(0) - 0.5) * 10, y: (r(8) - 0.5) * 12, rot: (r(16) - 0.5) * 44, s: 0.9 + r(24) * 0.22 };
+}
+
 export default function Stars() {
   const { me, members, acting, isWall } = useSession();
   const [month, setMonth] = useState(startOfMonth(today()));
+  const key = ['stars', month, endOfMonth(month)];
   const q = useStars(month, endOfMonth(month));
-  const all = useStars();
-  const [give, setGive] = useState<Person | null>(null);
+  const [give, setGive] = useState<Person | null | 'pick'>(null);
+  const [tip, setTip] = useState<{ star: Star; el: HTMLElement } | null>(null);
   const [detail, setDetail] = useState<Star | null>(null);
+  const [scrapeMode, setScrapeMode] = useState(false);
+  const [scraping, setScraping] = useState<string | null>(null);
   const s = me.household.stars;
   const p = parseDate(month);
-  const newest = useMemo(() => (q.data?.stars ?? []).filter((x) => Date.now() - Date.parse(x.givenAt) < 8000).map((x) => x.id), [q.data]);
+  const isNow = month >= startOfMonth(today());
+  const seen = useRef<Set<string> | null>(null);
+  const valid = (q.data?.stars ?? []).filter((x) => !x.revokedAt);
+  const revoked = (q.data?.stars ?? []).filter((x) => x.revokedAt);
+
+  // Neu aufgetauchte Sterne (eben vergeben oder live vom anderen Handy) kleben sichtbar auf
+  const fresh = useMemo(() => {
+    const ids = new Set(valid.map((x) => x.id));
+    if (!q.data) return new Set<string>();
+    const prev = seen.current;
+    seen.current = ids;
+    if (!prev) return new Set((q.data.stars ?? []).filter((x) => Date.now() - Date.parse(x.givenAt) < 8000).map((x) => x.id));
+    return new Set([...ids].filter((id) => !prev.has(id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q.data]);
+  useEffect(() => {
+    if (fresh.size) setTimeout(() => sfx.sticker(), 380);
+  }, [fresh]);
+
+  const scrape = (star: Star, el: HTMLElement) => {
+    if (scraping) return;
+    setScraping(star.id);
+    sfx.scrape();
+    buzz(30);
+    setTimeout(() => burst('crumbs', el, 14), 520);
+    setTimeout(() => {
+      qc.setQueryData<StarData>(key, (old) => (old ? { ...old, stars: old.stars.map((x) => (x.id === star.id ? { ...x, revokedAt: new Date().toISOString() } : x)) } : old));
+      setScraping(null);
+      setScrapeMode(false);
+      void act('POST', `/api/stars/${star.id}/revoke`, { note: null }, {
+        topics: ['stars'],
+        label: 'Stern abkratzen',
+        ok: 'Stern abgekratzt',
+        undo: () => void act('POST', `/api/stars/${star.id}/restore`, {}, { topics: ['stars'], label: 'Stern zurückkleben', ok: 'Wieder aufgeklebt' }),
+      });
+    }, 1050);
+  };
+
+  const canGive = members.length === 2;
+  const startGive = () => {
+    if (!isWall && acting) setGive(members.find((m) => m.id !== acting) ?? null);
+    else setGive('pick');
+  };
 
   return (
     <>
-      <PageHead
-        title="Gute Nudel Board"
-        actions={
-          !isWall && members.length === 2 ? (
-            <Button variant="primary" icon="star" onClick={() => setGive(members.find((m) => m.id !== acting) ?? null)}>
-              Stern geben
-            </Button>
-          ) : undefined
-        }
-      />
-      <div className="row" style={{ marginBottom: 10 }}>
+      <PageHead title="Gute Nudel Board" />
+      <div className="month-nav">
         <IconButton icon="chevron-left" label="Voriger Monat" onClick={() => setMonth(addMonths(month, -1))} />
-        <div className="grow strong" style={{ textAlign: 'center' }}>
+        <div className="grow strong">
           {MONTHS_LONG[p.m - 1]} {p.y}
         </div>
-        <IconButton icon="chevron-right" label="Nächster Monat" disabled={month >= startOfMonth(today())} onClick={() => setMonth(addMonths(month, 1))} />
+        <IconButton icon="chevron-right" label="Nächster Monat" disabled={isNow} onClick={() => setMonth(addMonths(month, 1))} />
       </div>
       {q.isLoading && <Skeleton rows={4} />}
       {q.data && (
-        <div className={`board ${s.boardStyle}`}>
-          <div className="grid-2" style={{ gap: 20 }}>
-            {members.map((m) => {
-              const mine = q.data.stars.filter((x) => x.toUser === m.id);
-              const valid = mine.filter((x) => !x.revokedAt);
-              return (
-                <div key={m.id} className="star-col">
-                  <div className="row">
-                    <Avatar person={m} size="big" />
-                    <div className="grow">
-                      <div className="strong" style={{ fontSize: '1.1rem' }}>
-                        {m.name}
-                      </div>
-                      <div className="small" style={{ opacity: 0.8 }}>
-                        insgesamt {all.data?.totals[m.id] ?? 0}
-                      </div>
-                    </div>
-                    <div className="star-total">{valid.length}</div>
-                  </div>
-                  {s.monthlyGoal ? (
-                    <div className="col" style={{ gap: 4 }}>
-                      <Progress value={valid.length} max={s.monthlyGoal} color={m.color} />
-                      <div className="tiny" style={{ opacity: 0.85 }}>
-                        {valid.length >= s.monthlyGoal ? 'Monatsziel erreicht! 🎉' : `noch ${s.monthlyGoal - valid.length} bis zum Monatsziel`}
-                      </div>
-                    </div>
-                  ) : null}
-                  <div className="star-grid">
-                    {mine.map((x) => (
-                      <StarIcon key={x.id} color={s.starColor} className={`star${x.revokedAt ? ' revoked' : ''}${newest.includes(x.id) ? ' new' : ''}`} onClick={() => setDetail(x)} title={x.reason ?? 'Stern'} />
-                    ))}
-                  </div>
-                  {(isWall || acting !== m.id) && members.length === 2 && (
-                    <Button className="star-give" icon="star" onClick={() => setGive(m)}>
-                      Stern für {m.name.split(' ')[0]}
-                    </Button>
-                  )}
+        <div className={`nb-board ${s.boardStyle}${scrapeMode ? ' scraping' : ''}`}>
+          {members.map((m) => {
+            const mine = valid.filter((x) => x.toUser === m.id).sort((a, b) => a.givenAt.localeCompare(b.givenAt));
+            const goal = s.monthlyGoal && mine.length >= s.monthlyGoal;
+            return (
+              <div key={m.id} className="nb-row" style={{ '--pc': m.color } as CSSProperties}>
+                <button type="button" className="nb-name" disabled={!canGive || (!isWall && acting === m.id)} onClick={() => setGive(m)} aria-label={`Stern für ${m.name}`}>
+                  <Avatar person={m} />
+                  <span className="nb-n">{m.name.split(' ')[0]}</span>
+                  {goal ? <span className="nb-goal">Ziel 🎉</span> : null}
+                </button>
+                <div className="nb-stars" aria-label={`Sterne für ${m.name}`}>
+                  {!mine.length && <span className="nb-empty">noch keine Sterne</span>}
+                  {mine.map((x, i) => {
+                    const j = jitter(x.id);
+                    return (
+                      <button
+                        key={x.id}
+                        type="button"
+                        className={`nb-star${fresh.has(x.id) ? ' new' : ''}${scraping === x.id ? ' off' : ''}`}
+                        style={{ '--jx': `${j.x}px`, '--jy': `${j.y}px`, '--jr': `${j.rot}deg`, '--js': j.s, '--wd': `${(i % 5) * 0.09}s` } as CSSProperties}
+                        aria-label={x.reason ? `Stern: ${x.reason}` : 'Stern'}
+                        onClick={(e) => {
+                          const el = e.currentTarget;
+                          if (scrapeMode) scrape(x, el);
+                          else setTip(tip?.star.id === x.id ? null : { star: x, el });
+                        }}
+                      >
+                        <StarIcon size={30} color={s.starColor} className="sticker" />
+                        {scraping === x.id && (
+                          <span className="nb-shovel" aria-hidden="true">
+                            <Icon name="shovel" size={30} strokeWidth={2.2} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-          {q.data.stars.some((x) => x.reason || x.message) && (
-            <div className="star-notes">
-              {q.data.stars
-                .filter((x) => !x.revokedAt && (x.reason || x.message))
-                .slice(0, 8)
-                .map((x, i) => (
-                  <div key={x.id} className="note-paper" style={{ '--rot': `${(i % 3) - 1.2}deg` } as CSSProperties} onClick={() => setDetail(x)}>
-                    <div className="strong">{x.reason}</div>
-                    {x.message && <div>{x.message}</div>}
-                    <div className="tiny" style={{ opacity: 0.7, marginTop: 4 }}>
-                      für {members.find((m) => m.id === x.toUser)?.name} · {when(x.givenAt)}
-                    </div>
-                  </div>
-                ))}
-            </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {q.data && canGive && (
+        <div className={`nb-actions${scrapeMode ? ' scraping' : ''}`}>
+          {scrapeMode ? (
+            <>
+              <div className="nb-hint">
+                <Icon name="shovel" size={18} /> Welcher Stern soll ab? Antippen.
+              </div>
+              <Button onClick={() => setScrapeMode(false)}>Abbrechen</Button>
+            </>
+          ) : (
+            <>
+              {isNow && (
+                <Button variant="primary" icon="star" onClick={startGive}>
+                  Stern geben
+                </Button>
+              )}
+              <Button variant="soft" icon="shovel" disabled={!valid.length} onClick={() => setScrapeMode(true)}>
+                Stern abkratzen
+              </Button>
+            </>
           )}
         </div>
       )}
-      {give && <GiveSheet to={give} onClose={() => setGive(null)} />}
+      {revoked.length > 0 && (
+        <details className="more" style={{ marginTop: 14 }}>
+          <summary>
+            <Icon name="chevron-right" size={16} /> Abgekratzt ({revoked.length})
+          </summary>
+          <div className="card" style={{ padding: '2px 12px' }}>
+            <div className="list">
+              {revoked.map((x) => (
+                <div key={x.id} className="list-item click" onClick={() => setDetail(x)}>
+                  <StarIcon size={22} color="silver" />
+                  <div className="grow">
+                    <div className="strong ellipsis">{x.reason ?? 'Stern'}</div>
+                    <div className="small muted">für {members.find((m) => m.id === x.toUser)?.name} · {when(x.givenAt)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </details>
+      )}
+      <Popover anchor={tip?.el ?? null} open={!!tip} onClose={() => setTip(null)} width={250}>
+        {tip && <StarTip star={tip.star} />}
+      </Popover>
+      {give && <GiveSheet to={give === 'pick' ? null : give} onClose={() => setGive(null)} />}
       {detail && <StarDetail star={detail} onClose={() => setDetail(null)} />}
     </>
   );
 }
 
-export function GiveSheet({ to, onClose }: { to: Person; onClose: () => void }) {
-  const { me } = useSession();
+function StarTip({ star }: { star: Star }) {
+  const { person } = useSession();
+  const from = person(star.fromUser);
+  return (
+    <div className="nb-tip">
+      <div className="strong">{star.reason ?? 'Einfach so – gute Nudel!'}</div>
+      {star.message && <div className="small">„{star.message}“</div>}
+      <div className="tiny muted">
+        {from ? `von ${from.name}` : 'automatisch'} · {when(star.givenAt)}
+        {star.source?.startsWith('case:') && ' · aus Lob-Formular'}
+      </div>
+    </div>
+  );
+}
+
+export function GiveSheet({ to: initial, onClose }: { to: Person | null; onClose: () => void }) {
+  const { me, members, acting } = useSession();
+  const [to, setTo] = useState<Person | null>(initial);
   const [reason, setReason] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const give = async () => {
+    if (!to) return;
     setBusy(true);
     const r = await act('POST', '/api/stars', { id: uuid(), to: to.id, reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { topics: ['stars'], label: `Stern für ${to.name}`, queue: true });
     setBusy(false);
@@ -158,9 +250,9 @@ export function GiveSheet({ to, onClose }: { to: Person; onClose: () => void }) 
     <Sheet
       open
       onClose={onClose}
-      title={`Stern für ${to.name}`}
+      title={to ? `Stern für ${to.name}` : 'Stern geben'}
       footer={
-        <Button variant="primary" size="big" block icon="star" onClick={() => void give()} loading={busy}>
+        <Button variant="primary" size="big" block icon="star" onClick={() => void give()} loading={busy} disabled={!to}>
           Stern geben
         </Button>
       }
@@ -168,6 +260,20 @@ export function GiveSheet({ to, onClose }: { to: Person; onClose: () => void }) 
       <div className="center">
         <StarIcon size={72} color={me.household.stars.starColor} className="star new" />
       </div>
+      {!initial && (
+        <Field label="Für wen?">
+          <div className="chips">
+            {members
+              .filter((m) => m.id !== acting)
+              .map((m) => (
+                <button key={m.id} type="button" className="chip" aria-pressed={to?.id === m.id} onClick={() => setTo(m)}>
+                  <Avatar person={m} size="small" />
+                  {m.name}
+                </button>
+              ))}
+          </div>
+        </Field>
+      )}
       <Field label="Wofür?">
         <Chips value={reason} onChange={(r) => setReason(reason === r ? null : r)} options={me.household.stars.quickReasons.map((r) => ({ value: r, label: r }))} />
         <input className="input" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Oder eigener Grund" maxLength={120} />
@@ -181,39 +287,31 @@ export function GiveSheet({ to, onClose }: { to: Person; onClose: () => void }) 
 
 function StarDetail({ star, onClose }: { star: Star; onClose: () => void }) {
   const { person } = useSession();
-  const [note, setNote] = useState('');
   const from = person(star.fromUser);
   const to = person(star.toUser);
   return (
-    <Sheet open onClose={onClose} title={star.reason ?? 'Stern'}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={star.reason ?? 'Stern'}
+      footer={
+        star.revokedAt ? (
+          <Button variant="primary" block icon="star" onClick={() => void act('POST', `/api/stars/${star.id}/restore`, {}, { topics: ['stars'], label: 'Stern zurückkleben', ok: 'Wieder aufgeklebt' }).then(onClose)}>
+            Wieder aufkleben
+          </Button>
+        ) : undefined
+      }
+    >
       <div className="row">
         <Avatar person={from} />
         <Icon name="chevron-right" className="muted" />
         <Avatar person={to} />
         <div className="small muted">
           {from?.name ?? 'Automatisch'} → {to?.name} · {when(star.givenAt)}
-          {star.source?.startsWith('case:') && ' · aus Lob-Formular'}
         </div>
       </div>
       {star.message && <p className="note-paper">{star.message}</p>}
-      {star.revokedAt ? (
-        <>
-          <div className="badge warn">Korrigiert {when(star.revokedAt)}{star.revokeNote ? `: ${star.revokeNote}` : ''}</div>
-          <Button onClick={() => void act('POST', `/api/stars/${star.id}/restore`, {}, { topics: ['stars'], label: 'Stern wiederherstellen', ok: 'Wiederhergestellt' }).then(onClose)}>Wiederherstellen</Button>
-        </>
-      ) : (
-        <details className="more">
-          <summary>
-            <Icon name="chevron-right" size={16} /> Versehentlich vergeben?
-          </summary>
-          <div className="col">
-            <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Grund der Korrektur (optional)" />
-            <Button variant="danger" onClick={() => void act('POST', `/api/stars/${star.id}/revoke`, { note: note || null }, { topics: ['stars'], label: 'Stern korrigieren', ok: 'Korrigiert' }).then((r) => r.ok && onClose())}>
-              Stern zurücknehmen
-            </Button>
-          </div>
-        </details>
-      )}
+      {star.revokedAt && <div className="badge warn">Abgekratzt {when(star.revokedAt)}{star.revokeNote ? `: ${star.revokeNote}` : ''}</div>}
     </Sheet>
   );
 }

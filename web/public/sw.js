@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v1';
+const SHELL = 'zweisam-shell-v2';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {

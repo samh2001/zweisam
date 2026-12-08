@@ -11,7 +11,7 @@ import { useSession } from '../../lib/session';
 import { ago, dayLabel, today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Empty, Field, PersonPicker, Segmented, Sheet, Skeleton, Toggle } from '../../ui/kit';
+import { Avatar, Button, Chips, Empty, Field, Menu, PersonPicker, Segmented, Sheet, Skeleton, Toggle } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 
 export function useCases() {
@@ -47,40 +47,38 @@ export default function Office() {
         title="Haushaltsbüro"
         actions={
           <>
-            {!isWall && (
-              <Button variant="ghost" icon="file-pen-line" onClick={() => nav('/buero/formulare')}>
-                Formulare
-              </Button>
-            )}
             <Button variant="primary" icon="plus" onClick={() => setNewOpen(true)}>
               Neu
             </Button>
+            {!isWall && <Menu items={[{ label: 'Formulare verwalten', icon: 'file-pen-line', onClick: () => nav('/buero/formulare') }]} />}
           </>
         }
-      />
-      <div className="col" style={{ gap: 12 }}>
-        <div className="row wrap">
+        tabs={
           <Segmented<Tab>
             value={tab}
             onChange={setTab}
+            label="Status"
             options={[
-              { value: 'open', label: `Offen${count('open') ? ` ${count('open')}` : ''}` },
-              { value: 'progress', label: `In Arbeit${count('progress') ? ` ${count('progress')}` : ''}` },
+              { value: 'open', label: `Offen${count('open') ? ` · ${count('open')}` : ''}` },
+              { value: 'progress', label: `In Arbeit${count('progress') ? ` · ${count('progress')}` : ''}` },
               { value: 'closed', label: 'Erledigt' },
             ]}
           />
-          {acting && (
-            <Segmented
-              value={who}
-              onChange={setWho}
-              options={[
-                { value: 'all', label: 'Alle' },
-                { value: 'to', label: 'An mich' },
-                { value: 'from', label: 'Von mir' },
-              ]}
-            />
-          )}
-        </div>
+        }
+      />
+      <div className="col" style={{ gap: 12 }}>
+        {acting && (
+          <Chips
+            value={who}
+            onChange={setWho}
+            scroll
+            options={[
+              { value: 'all', label: 'Alle' },
+              { value: 'to', label: 'An mich' },
+              { value: 'from', label: 'Von mir' },
+            ]}
+          />
+        )}
         {cases.isLoading && <Skeleton rows={4} />}
         {cases.data && !list.length && (
           <Empty icon="stamp" title={tab === 'closed' ? 'Noch nichts abgeschlossen' : 'Keine offenen Vorgänge'}>

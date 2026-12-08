@@ -3,62 +3,141 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2a2d31">
 <title>Zweisam – Gerät einrichten</title>
 <style>
-  :root { color-scheme: light dark; --a: #2f7d62; }
-  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 24px 18px 48px; max-width: 640px; margin-inline: auto; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  h2 { font-size: 1.05rem; margin: 26px 0 6px; }
-  .muted { opacity: .7; }
-  .btn { display: block; text-align: center; padding: 14px 16px; border-radius: 14px; font-weight: 650; text-decoration: none; margin: 10px 0; }
+  :root { color-scheme: light dark; --a: #2f7d62; --bg: #f5f3ee; --card: #fff; --ink: #1f2326; --mut: #6b7177; --line: #e4e1da; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1d20; --card: #24272b; --ink: #eceae6; --mut: #a2a7ad; --line: #34383d; --a: #5cbf95; } }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 22px 16px 48px; max-width: 620px; margin-inline: auto; background: var(--bg); color: var(--ink); }
+  header { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+  header svg { width: 58px; height: 58px; flex: none; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+  h2 .n { width: 28px; height: 28px; border-radius: 50%; background: var(--a); color: #fff; display: grid; place-items: center; font-size: .9rem; flex: none; }
+  .muted { color: var(--mut); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin: 12px 0; }
+  .btn { display: block; width: 100%; text-align: center; padding: 14px 16px; border-radius: 14px; font: inherit; font-weight: 650; text-decoration: none; margin: 10px 0 0; border: 0; cursor: pointer; }
   .primary { background: var(--a); color: #fff; }
-  .ghost { border: 1.5px solid var(--a); color: var(--a); }
-  details { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 12px; padding: 10px 14px; margin: 8px 0; }
-  summary { font-weight: 650; cursor: pointer; }
-  ol { padding-left: 20px; margin: 8px 0 4px; }
-  li { margin: 4px 0; }
-  code { font-size: .92em; }
+  .ghost { background: transparent; border: 1.5px solid var(--a); color: var(--a); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 6px; }
+  .tabs button { border: 1.5px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { border-color: var(--a); background: color-mix(in srgb, var(--a) 14%, transparent); }
+  .os { display: none; }
+  .os.on { display: block; }
+  ol { padding-left: 22px; margin: 6px 0 0; }
+  li { margin: 6px 0; }
+  .warn { border-left: 4px solid #d9a21c; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, #d9a21c 12%, transparent); margin: 10px 0 0; font-size: .93rem; }
+  .status { margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-weight: 650; display: none; }
+  .status.ok { display: block; background: color-mix(in srgb, #2f9e6b 16%, transparent); }
+  .status.bad { display: block; background: color-mix(in srgb, #c8443a 14%, transparent); }
+  code { font-size: .92em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
 </style>
 </head>
 <body>
-  <h1>Zweisam</h1>
-  <p class="muted">Einmal je Gerät: Zertifikat installieren, dann Zweisam öffnen.</p>
+  <header>
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#2b2f34"/><path d="M256 138 122 250v148h268V250Z" fill="#f4f0e8" stroke="#f4f0e8" stroke-width="44" stroke-linejoin="round"/><circle cx="214" cy="296" r="31" fill="#4c8dff"/><circle cx="298" cy="296" r="31" fill="#ff6fae"/></svg>
+    <div>
+      <h1>Zweisam einrichten</h1>
+      <div class="muted">Einmal pro Gerät, dauert 2 Minuten.</div>
+    </div>
+  </header>
 
-  <h2>1. Zertifikat herunterladen</h2>
-  <a class="btn ghost" href="/zertifikat.crt">Zertifikat herunterladen</a>
+  <div class="card">
+    <h2><span class="n">1</span> Ist dieses Gerät schon bereit?</h2>
+    <div class="muted">Prüft, ob der Browser Zweisam sicher (mit Schloss) öffnen kann.</div>
+    <button class="btn primary" id="check" type="button">Jetzt prüfen</button>
+    <div class="status" id="status"></div>
+  </div>
 
-  <h2>2. Zertifikat vertrauen</h2>
-  <details>
-    <summary>Android</summary>
-    <ol>
-      <li>Einstellungen öffnen und oben nach <b>„Zertifikat“</b> suchen.</li>
-      <li><b>CA-Zertifikat</b> (bzw. „Zertifikat installieren → CA-Zertifikat“) wählen, Warnung mit „Trotzdem installieren“ bestätigen.</li>
-      <li>Die Datei <code>zertifikat.crt</code> aus „Downloads“ auswählen.</li>
-    </ol>
-  </details>
-  <details>
-    <summary>iPhone / iPad</summary>
-    <ol>
-      <li>Diese Seite in <b>Safari</b> öffnen und oben „Zertifikat herunterladen“ tippen → „Zulassen“.</li>
-      <li>Einstellungen → oben <b>„Profil geladen“</b> → Installieren.</li>
-      <li>Einstellungen → Allgemein → Info → ganz unten <b>Zertifikatsvertrauenseinstellungen</b> → „Caddy Local Authority“ einschalten.</li>
-    </ol>
-  </details>
-  <details>
-    <summary>Windows (Surface)</summary>
-    <ol>
-      <li>Heruntergeladene Datei doppelt anklicken → <b>Zertifikat installieren</b>.</li>
-      <li><b>Lokaler Computer</b> → „Alle Zertifikate in folgendem Speicher speichern“ → <b>Vertrauenswürdige Stammzertifizierungsstellen</b>.</li>
-      <li>Fertig stellen, dann den Browser neu starten.</li>
-    </ol>
-  </details>
+  <div class="card" id="steps">
+    <h2><span class="n">2</span> Zertifikat installieren</h2>
+    <div class="muted">Zweisam läuft nur bei euch zu Hause. Damit das Gerät der Verbindung vertraut, braucht es einmal dieses Zertifikat.</div>
+    <a class="btn ghost" href="/zertifikat.crt" download="Zweisam-Zertifikat.crt">Zertifikat herunterladen</a>
 
-  <h2>3. Zweisam öffnen</h2>
-  <a class="btn primary" id="weiter" href="/">Zweisam öffnen</a>
-  <p class="muted">Danach in Zweisam: Handy → „Zum Startbildschirm hinzufügen“. Surface → in Edge „Als App installieren“.</p>
+    <div class="tabs" role="group" aria-label="Gerät">
+      <button type="button" data-os="android">Android</button>
+      <button type="button" data-os="ios">iPhone / iPad</button>
+      <button type="button" data-os="windows">Windows</button>
+      <button type="button" data-os="mac">Mac</button>
+    </div>
+
+    <div class="os" id="os-android">
+      <ol>
+        <li>Oben auf <b>„Zertifikat herunterladen“</b> tippen.</li>
+        <li><b>Einstellungen</b> öffnen und oben in der Suche <b>„CA-Zertifikat“</b> eintippen.<br>
+          <span class="muted">Samsung: Sicherheit und Datenschutz → Weitere Sicherheitseinstellungen → Vom Gerätespeicher installieren.<br>
+          Pixel/andere: Sicherheit → Weitere Einstellungen → Verschlüsselung &amp; Anmeldedaten → Zertifikat installieren.</span></li>
+        <li><b>CA-Zertifikat</b> wählen → „Trotzdem installieren“ → Datei <code>Zweisam-Zertifikat.crt</code> aus „Downloads“ antippen.</li>
+        <li><b>Chrome komplett schließen</b> (in der App-Übersicht wegwischen) und neu öffnen.</li>
+      </ol>
+      <div class="warn">Wichtig: <b>nicht</b> „VPN- und App-Nutzerzertifikat“ oder „WLAN-Zertifikat“ wählen – damit bleibt https durchgestrichen. Android verlangt dafür eine Displaysperre (PIN/Muster).<br>Firefox nutzt diese Zertifikate nicht – bitte <b>Chrome</b> verwenden.</div>
+    </div>
+
+    <div class="os" id="os-ios">
+      <ol>
+        <li>Diese Seite in <b>Safari</b> öffnen (nicht Chrome), „Zertifikat herunterladen“ → <b>Zulassen</b>.</li>
+        <li><b>Einstellungen</b> → ganz oben <b>„Profil geladen“</b> → Installieren (Code eingeben).</li>
+        <li>Einstellungen → Allgemein → Info → ganz unten <b>Zertifikatsvertrauenseinstellungen</b> → „Caddy Local Authority“ <b>einschalten</b>.</li>
+        <li>Safari neu öffnen.</li>
+      </ol>
+      <div class="warn">Ohne Schritt 3 bleibt die Verbindung „nicht sicher“ – der Schalter ist gut versteckt.</div>
+    </div>
+
+    <div class="os" id="os-windows">
+      <ol>
+        <li>„Zertifikat herunterladen“, dann die Datei doppelt anklicken → <b>Zertifikat installieren</b>.</li>
+        <li><b>Lokaler Computer</b> wählen → „Alle Zertifikate in folgendem Speicher speichern“ → Durchsuchen → <b>Vertrauenswürdige Stammzertifizierungsstellen</b>.</li>
+        <li>Fertig stellen, dann Edge/Chrome <b>ganz schließen</b> und neu starten.</li>
+      </ol>
+    </div>
+
+    <div class="os" id="os-mac">
+      <ol>
+        <li>„Zertifikat herunterladen“, Datei doppelt anklicken → Schlüsselbund <b>System</b>.</li>
+        <li>In der Schlüsselbundverwaltung „Caddy Local Authority“ doppelt anklicken → Vertrauen → <b>Immer vertrauen</b>.</li>
+        <li>Browser neu starten.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">3</span> Zweisam öffnen und installieren</h2>
+    <a class="btn primary" id="weiter" href="/">Zweisam öffnen</a>
+    <div class="muted" style="margin-top:10px">Danach: Android → Menü ⋮ → <b>„App installieren“</b>. iPhone → Teilen → <b>„Zum Home-Bildschirm“</b>. Surface → Edge → <b>„Als App installieren“</b>.</div>
+    <div class="muted" style="margin-top:8px">Immer genau diese Adresse benutzen: <code id="addr"></code></div>
+  </div>
 
   <script>
-    document.getElementById('weiter').href = 'https://' + location.host + '/';
+    var url = 'https://' + location.host + '/';
+    document.getElementById('weiter').href = url;
+    document.getElementById('addr').textContent = url;
+
+    // Gerät erkennen und passende Anleitung zeigen
+    var ua = navigator.userAgent;
+    var os = /android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /windows/i.test(ua) ? 'windows' : /mac os/i.test(ua) ? 'mac' : 'android';
+    function show(k) {
+      document.querySelectorAll('.os').forEach(function (e) { e.classList.toggle('on', e.id === 'os-' + k); });
+      document.querySelectorAll('.tabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.os === k)); });
+    }
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { show(b.dataset.os); }; });
+    show(os);
+
+    // Prüfen: Klappt eine verschlüsselte Verbindung ohne Warnung?
+    var st = document.getElementById('status');
+    document.getElementById('check').onclick = function () {
+      st.className = 'status'; st.textContent = '';
+      fetch(url + 'api/health?t=' + Date.now(), { mode: 'no-cors', cache: 'no-store' })
+        .then(function () {
+          st.className = 'status ok';
+          st.textContent = '✓ Alles bereit – das Gerät vertraut Zweisam. Weiter mit Schritt 3.';
+        })
+        .catch(function () {
+          st.className = 'status bad';
+          st.textContent = '✗ Noch nicht vertraut. Bitte Schritt 2 durchgehen und danach den Browser neu starten.';
+          document.getElementById('steps').scrollIntoView({ behavior: 'smooth' });
+        });
+    };
   </script>
 </body>
 </html>

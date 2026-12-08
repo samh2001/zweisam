@@ -8,10 +8,10 @@ import { fileUrl, get, uuid } from '../../lib/api';
 import { addToList, patchInList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ago } from '../../lib/format';
-import { buzz } from '../../lib/fx';
-import { startCamera, startHidScanner, listCameras, type CameraScanner } from '../../lib/scanner';
+import { buzz, burst, confetti, sfx } from '../../lib/fx';
+import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScanner } from '../../lib/scanner';
 import { PageHead, useOutbox } from '../../shell/Shell';
-import { AssignSheet, onScanResult, submitScan } from '../../shell/ScanHost';
+import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../../shell/ScanHost';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Field, IconButton, Menu, Sheet, Skeleton, confirmDialog } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
@@ -51,6 +51,11 @@ export default function Shopping() {
 
   const check = async (i: ShoppingItem, doneNow: boolean) => {
     buzz(10);
+    if (doneNow) {
+      burst('sparkle', null, 8);
+      sfx.pop();
+      if (open.length === 1 && open[0].id === i.id) setTimeout(() => confetti({ count: 120 }), 200);
+    }
     patchInList<ShoppingItem>(KEY, i.id, { status: doneNow ? 'done' : 'open', doneAt: doneNow ? new Date().toISOString() : null, doneBy: acting });
     const r = await act('POST', `/api/shopping/${i.id}/check`, { done: doneNow }, { topics: ['shopping', 'products'], label: `„${i.name}“ ${doneNow ? 'abhaken' : 'zurück'}`, queue: true });
     if (!r.ok && !r.queued) patchInList<ShoppingItem>(KEY, i.id, { status: i.status, doneAt: i.doneAt });
@@ -73,9 +78,6 @@ export default function Shopping() {
         sub={open.length ? `${open.length} offen` : undefined}
         actions={
           <>
-            <Button variant="primary" icon="scan" onClick={() => setScanOpen(true)}>
-              Scannen
-            </Button>
             <Menu
               items={[
                 { label: 'Erledigte entfernen', icon: 'trash-2', onClick: () => void clearDone(), hidden: !done.length },
@@ -86,7 +88,7 @@ export default function Shopping() {
         }
       />
       <div className="col" style={{ gap: 12 }}>
-        <QuickAdd categories={cats} />
+        <QuickAdd categories={cats} onScan={() => setScanOpen(true)} />
         {(unknown.data?.length ?? 0) > 0 && (
           <div className="card tinted">
             <div className="row" style={{ marginBottom: 6 }}>
@@ -211,7 +213,7 @@ function ItemRow({ i, pending, onCheck, onOpen }: { i: ShoppingItem; pending: bo
   );
 }
 
-function QuickAdd({ categories }: { categories: string[] }) {
+function QuickAdd({ categories, onScan }: { categories: string[]; onScan: () => void }) {
   const { acting } = useSession();
   const [text, setText] = useState('');
   const [sugg, setSugg] = useState<Product[]>([]);
@@ -255,9 +257,11 @@ function QuickAdd({ categories }: { categories: string[] }) {
       >
         <Icon name="plus" className="muted" />
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="z. B. 2 l Milch" aria-label="Produkt hinzufügen" enterKeyHint="done" autoComplete="off" />
-        <Button type="submit" variant="primary" size="small" disabled={!parsed.name}>
-          Hinzufügen
-        </Button>
+        {parsed.name ? (
+          <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />
+        ) : (
+          <IconButton icon="scan" label="Scannen" variant="accent" size="small" className="qa-scan" onClick={onScan} />
+        )}
       </form>
       {sugg.length > 0 && text && (
         <div className="popover" style={{ position: 'absolute', left: 0, right: 0, top: 'calc(100% + 6px)', maxWidth: 'none' }}>
@@ -357,6 +361,44 @@ function CameraSheet({ onClose }: { onClose: () => void }) {
   const [recent, setRecent] = useState<ScanResult[]>([]);
   const [cams, setCams] = useState<Array<{ id: string; label: string }>>([]);
   const [camId, setCamId] = useState<string | null>(localStorage.getItem('zw.camera'));
+  const camRef = useRef<CameraScanner | null>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const [hasTorch, setHasTorch] = useState(false);
+  const [snapping, setSnapping] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  useInlineScanResults();
+
+  const found = (codes: string[]) => {
+    if (!codes.length) {
+      toast('Kein Barcode erkannt – etwas näher ran oder mehr Licht', { kind: 'error' });
+      return;
+    }
+    setHit(true);
+    setTimeout(() => setHit(false), 400);
+  };
+  const snap = async () => {
+    if (!camRef.current || snapping) return;
+    setSnapping(true);
+    buzz(12);
+    try {
+      found(await camRef.current.snap());
+    } finally {
+      setSnapping(false);
+    }
+  };
+  const fromPhoto = async (f?: File) => {
+    if (!f) return;
+    setSnapping(true);
+    try {
+      const codes = await decodeImage(f);
+      found(codes);
+      for (const c of codes) void submitScan(c, isWall ? 'wall' : 'phone');
+    } catch {
+      toast('Foto konnte nicht gelesen werden', { kind: 'error' });
+    } finally {
+      setSnapping(false);
+    }
+  };
 
   useEffect(() => onScanResult((r) => setRecent((l) => [r, ...l.filter((x) => x.scanId !== r.scanId)].slice(0, 8))), []);
   // Am Wandtablet mit Dauer-Kamera läuft der Scanner bereits im Hintergrund
@@ -368,7 +410,7 @@ function CameraSheet({ onClose }: { onClose: () => void }) {
     void startCamera({
       video: video.current,
       cameraId: camId,
-      interval: isWall ? wall?.scanner.interval : 250,
+      interval: isWall ? wall?.scanner.interval : 40,
       cooldown: isWall ? wall?.scanner.cooldown : 3,
       onScan: (code) => {
         setHit(true);
@@ -378,12 +420,17 @@ function CameraSheet({ onClose }: { onClose: () => void }) {
       onError: setErr,
     }).then((c) => {
       if (stop) c.stop();
-      else cam = c;
+      else {
+        cam = c;
+        camRef.current = c;
+        setHasTorch(c.hasTorch);
+      }
       void listCameras().then(setCams);
     });
     return () => {
       stop = true;
       cam?.stop();
+      camRef.current = null;
     };
   }, [camId, isWall, wall, background]);
 
@@ -395,10 +442,29 @@ function CameraSheet({ onClose }: { onClose: () => void }) {
           <span className="strong">Kamera-Scanner ist bereit – Barcode vor die Kamera halten</span>
         </div>
       ) : (
-      <div className="camera-box">
-        <video ref={video} muted playsInline />
-        <div className={`aim${hit ? ' hit' : ''}`} />
-      </div>
+      <>
+        <div className="camera-box">
+          <video ref={video} muted playsInline />
+          <div className={`aim${hit ? ' hit' : ''}`}>
+            <i className="scanline" />
+          </div>
+        </div>
+        <div className="cam-controls">
+          <IconButton
+            icon="flashlight"
+            label={torchOn ? 'Licht aus' : 'Licht an'}
+            className={torchOn ? 'on' : ''}
+            disabled={!hasTorch}
+            onClick={() => void camRef.current?.torch(!torchOn).then((ok) => ok && setTorchOn(!torchOn))}
+          />
+          <button type="button" className={`shutter${snapping ? ' busy' : ''}`} aria-label="Foto aufnehmen und Barcode lesen" onClick={() => void snap()}>
+            <span />
+          </button>
+          <IconButton icon="image" label="Foto aus der Galerie oder Kamera-App" onClick={() => photoInput.current?.click()} />
+          <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => (void fromPhoto(e.target.files?.[0]), (e.target.value = ''))} />
+        </div>
+        <div className="tiny muted center">Hält die Kamera den Code nicht fest? Auslöser tippen – dann wird ein scharfes Foto ausgewertet.</div>
+      </>
       )}
       {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
       {cams.length > 1 && (

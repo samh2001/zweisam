@@ -40,8 +40,8 @@ export function ReceiptButtons({ onUploaded, compact }: { onUploaded: (r: Receip
   const { busy, upload } = useReceiptUpload(onUploaded);
   return (
     <>
-      <Button icon="camera" variant={compact ? 'default' : 'primary'} loading={busy} onClick={() => cam.current?.click()}>
-        Beleg fotografieren
+      <Button icon="camera" variant={compact ? 'default' : 'primary'} className={compact ? 'qa-tile' : undefined} aria-label="Beleg fotografieren" loading={busy} onClick={() => cam.current?.click()}>
+        {compact ? 'Beleg' : 'Beleg fotografieren'}
       </Button>
       {!compact && (
         <Button icon="upload" onClick={() => file.current?.click()} disabled={busy}>

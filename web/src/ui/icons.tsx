@@ -1,6 +1,11 @@
 /** Symbole (lucide). Gespeichert wird nur der Schlüssel, z. B. 'shopping-cart'. */
 import type { LucideIcon } from 'lucide-react';
 import {
+  ArrowUp,
+  Shovel,
+  Aperture,
+  Flashlight,
+  ZoomIn,
   Activity,
   Puzzle,
   Plug,
@@ -463,6 +468,11 @@ export const ICONS: Record<string, LucideIcon> = {
   'sprout': Sprout,
   'tree': TreePine,
   'fingerprint': Fingerprint,
+  'arrow-up': ArrowUp,
+  'shovel': Shovel,
+  'aperture': Aperture,
+  'flashlight': Flashlight,
+  'zoom-in': ZoomIn,
 };
 
 /** Auswahl für Symbol-Picker (Kategorien, Formulare, Countdowns …) */

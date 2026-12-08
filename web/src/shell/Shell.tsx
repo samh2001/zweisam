@@ -8,11 +8,12 @@ import { useSession } from '../lib/session';
 import { useApi } from '../lib/query';
 import { useConn, onCelebrate } from '../lib/sync';
 import { discard, outboxEntries, retryEntry, subscribeOutbox, flushOutbox } from '../lib/outbox';
-import { confetti, sounds, unlockAudio } from '../lib/fx';
+import { confetti, heartRain, sounds, unlockAudio } from '../lib/fx';
 import { ago } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
+import { useCertProblem } from '../lib/cert';
 
 export function useOutbox() {
   return useSyncExternalStore(subscribeOutbox, outboxEntries);
@@ -48,6 +49,7 @@ export function Shell() {
       </main>
       <BottomNav modules={modules} unread={unread.data?.unread ?? 0} />
       <StatusStrip />
+      <CertBanner />
       <Toasts />
       <ConfirmHost />
       <ScanHost />
@@ -194,18 +196,16 @@ function StatusStrip() {
   const queue = useOutbox();
   const [open, setOpen] = useState(false);
   const failed = queue.filter((e) => e.error);
-  const [showOnline, setShowOnline] = useState(false);
-  const [wasOffline, setWasOffline] = useState(false);
-
+  // Kurze Aussetzer (z. B. Handy wacht auf) nicht anzeigen – erst nach einigen Sekunden offline
+  const [longOffline, setLongOffline] = useState(false);
   useEffect(() => {
-    if (conn === 'offline') setWasOffline(true);
-    if (conn === 'online' && wasOffline) {
-      setWasOffline(false);
-      setShowOnline(true);
-      const t = setTimeout(() => setShowOnline(false), 2500);
-      return () => clearTimeout(t);
+    if (conn === 'online') {
+      setLongOffline(false);
+      return;
     }
-  }, [conn, wasOffline]);
+    const t = setTimeout(() => setLongOffline(true), 8000);
+    return () => clearTimeout(t);
+  }, [conn]);
 
   let content: ReactNode = null;
   let warn = false;
@@ -216,22 +216,16 @@ function StatusStrip() {
         <Icon name="alert" size={16} /> {failed.length === 1 ? '1 Änderung' : `${failed.length} Änderungen`} nicht gespeichert
       </>
     );
-  } else if (conn === 'offline') {
+  } else if (conn !== 'online' && longOffline) {
     content = (
       <>
         <span className="live-dot off" /> Offline{queue.length ? ` · ${queue.length} wartet` : ' · letzter Stand'}
       </>
     );
-  } else if (queue.length) {
+  } else if (queue.length && conn !== 'online') {
     content = (
       <>
         <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Wird gespeichert … ({queue.length})
-      </>
-    );
-  } else if (showOnline) {
-    content = (
-      <>
-        <span className="live-dot" /> Wieder verbunden
       </>
     );
   }
@@ -274,6 +268,34 @@ function StatusStrip() {
   );
 }
 
+/** Zertifikat fehlt auf diesem Gerät (Heimnetz) → kurzer Hinweis mit Link zur Anleitung */
+function CertBanner() {
+  const bad = useCertProblem();
+  const [hidden, setHidden] = useState(() => sessionStorage.getItem('zw.certHint') === '1');
+  if (!bad || hidden) return null;
+  return (
+    <div className="cert-banner" role="alert">
+      <Icon name="lock" size={18} />
+      <div className="grow">
+        <div className="strong">Zertifikat fehlt auf diesem Gerät</div>
+        <div className="small">Ohne kann Zweisam nicht als App installiert werden und Push geht nicht.</div>
+      </div>
+      <a className="btn small primary" href={`http://${location.host}/`}>
+        Anleitung
+      </a>
+      <IconButton
+        icon="x"
+        label="Ausblenden"
+        size="small"
+        onClick={() => {
+          sessionStorage.setItem('zw.certHint', '1');
+          setHidden(true);
+        }}
+      />
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- Feiern (Stern, Stempel)
 
 function Celebrations() {
@@ -286,6 +308,7 @@ function Celebrations() {
         const s = me.household.stars;
         if (c.kind === 'star') {
           if (s.confetti) confetti({ stars: true });
+          if (c.to && c.to === me.user?.id) setTimeout(() => heartRain(12), 500);
           if (s.sound) sounds.star();
           setStar({ to: c.to ?? '', n: Date.now() });
           setTimeout(() => setStar(null), 2400);
@@ -412,24 +435,25 @@ function PushNavigationBridge() {
 
 // ---------------------------------------------------------------- Seitenkopf
 
-export function PageHead({ title, back, actions, sub }: { title: ReactNode; back?: string | true; actions?: ReactNode; sub?: ReactNode }) {
+export function PageHead({ title, back, actions, sub, tabs }: { title: ReactNode; back?: string | true; actions?: ReactNode; sub?: ReactNode; tabs?: ReactNode }) {
   const nav = useNavigate();
   const here = useHere();
   return (
-    <header className="page-head">
-      <div className="ph-main">
+    <header className={`page-head${tabs ? ' has-tabs' : ''}`}>
+      <div className="ph-row">
         {back && <IconButton icon="arrow-left" label="Zurück" onClick={() => (back === true ? nav(-1) : nav(back))} />}
         {!back && here && (
           <span className="ph-bubble" style={{ '--mod': here.hue } as CSSProperties} aria-hidden="true">
             {here.emoji}
           </span>
         )}
-        <div className="grow">
-          <h1 className="ellipsis">{title}</h1>
+        <div className="ph-title">
+          <h1>{title}</h1>
           {sub && <div className="small muted ellipsis">{sub}</div>}
         </div>
+        {actions && <div className="ph-actions">{actions}</div>}
       </div>
-      {actions && <div className="ph-actions">{actions}</div>}
+      {tabs && <div className="ph-tabs">{tabs}</div>}
     </header>
   );
 }

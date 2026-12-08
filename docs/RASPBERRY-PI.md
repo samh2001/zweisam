@@ -76,7 +76,7 @@ neu installieren. `.env` enthält den Hauptschlüssel. Sicherungen enthalten die
 ## Probleme
 | Problem | Lösung |
 |---|---|
-| „Verbindung ist nicht privat“ | Zertifikat auf diesem Gerät noch nicht installiert bzw. (iPhone) nicht vertraut – Schritt 5.1 |
+| „Verbindung ist nicht privat“ / https durchgestrichen / „App installieren“ fehlt | Zertifikat auf diesem Gerät noch nicht (richtig) installiert. `http://<IP>` öffnen → „Jetzt prüfen“. Android: als **CA-Zertifikat** installieren (nicht „VPN- und App-Nutzer“), danach Chrome ganz schließen. iPhone: zusätzlich Zertifikatsvertrauenseinstellungen einschalten. Zweisam zeigt selbst einen Hinweis „Zertifikat fehlt auf diesem Gerät“. |
 | IP-Adresse hat sich geändert | `cd ~/zweisam/deploy/heimnetz && sudo nano .env` → `ZWEISAM_HOST` anpassen, dann `sudo docker compose up -d` (Zertifikat bleibt gültig) |
 | Bauen bricht ab (wenig RAM) | Auslagerungsspeicher vergrößern: `sudo nano /etc/dphys-swapfile` → `CONF_SWAPSIZE=2048`, dann `sudo systemctl restart dphys-swapfile` und `sudo ./install.sh` erneut |
 | Läuft es? | `cd ~/zweisam/deploy/heimnetz && sudo docker compose ps` und `sudo docker compose logs --tail=100` |

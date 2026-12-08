@@ -9,7 +9,7 @@ import { useSession } from '../../lib/session';
 import { money } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, Empty, ErrorBox, Progress, Segmented, Skeleton } from '../../ui/kit';
+import { Avatar, Button, Empty, ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
 import { KIND_LABEL, useBalance, useCategories, useReceipts, useSummary, useTxList, useFinVisible } from './fin';
 import { SettleSheet, TxRow, TxSheet, type TxPreset } from './TxSheet';
 import { ReceiptButtons, ReceiptSheet, Receipts } from './Receipts';
@@ -28,9 +28,9 @@ export default function Finance() {
     <>
       <PageHead
         title="Finanzen"
-        actions={
+        tabs={
           visible ? (
-            <nav className="segmented scroll" aria-label="Bereich">
+            <nav className="segmented" aria-label="Bereich">
               <NavLink to="/finanzen" end className={({ isActive }) => (isActive ? 'seg-on' : '')}>
                 Übersicht
               </NavLink>
@@ -153,15 +153,13 @@ function Overview() {
       </div>
 
       <div className="card col" style={{ gap: 12 }}>
-        <div className="row">
+        <button type="button" className="row stat-link" onClick={() => nav('/finanzen/auswertung')} aria-label="Zur Auswertung">
           <div className="grow">
             <div className="small muted">Ausgaben im {monthName}</div>
             <div className="stat-num">{s?.spent !== undefined ? money(s.spent) : '–'}</div>
           </div>
-          <Button size="small" variant="ghost" onClick={() => nav('/finanzen/auswertung')}>
-            Auswertung
-          </Button>
-        </div>
+          <Icon name="chevron-right" className="muted" />
+        </button>
         {(s?.budgets ?? []).map((b) => (
           <div key={b.categoryId} className="col" style={{ gap: 4 }}>
             <div className="row small">
@@ -177,11 +175,11 @@ function Overview() {
       </div>
 
       <div className="card col" style={{ gap: 10 }}>
-        <div className="row wrap">
-          <Button variant="primary" icon="plus" onClick={() => setNewTx({ kind: 'expense' })}>
+        <div className="qa-tiles">
+          <Button variant="primary" icon="plus" className="qa-tile" onClick={() => setNewTx({ kind: 'expense' })}>
             Ausgabe
           </Button>
-          <Button icon="trending-up" onClick={() => setNewTx({ kind: 'income' })}>
+          <Button icon="trending-up" className="qa-tile" onClick={() => setNewTx({ kind: 'income' })}>
             Einnahme
           </Button>
           <ReceiptButtons compact onUploaded={setReceipt} />
@@ -198,12 +196,7 @@ function Overview() {
       </div>
 
       <div className="card fin-recent">
-        <div className="row" style={{ marginBottom: 6 }}>
-          <h3 className="grow">Zuletzt</h3>
-          <Button size="small" variant="ghost" onClick={() => nav('/finanzen/buchungen')}>
-            Alle
-          </Button>
-        </div>
+        <h3 style={{ marginBottom: 6 }}>Zuletzt</h3>
         {txs.isLoading && <Skeleton rows={4} />}
         {txs.data && txs.data.length === 0 && <div className="small muted">Noch keine Buchungen</div>}
         {(txs.data ?? []).slice(0, 8).map((t) => (
@@ -232,6 +225,7 @@ function TxPage() {
   const [cat, setCat] = useState<string | null>(null);
   const [open, setOpen] = useState<Tx | null>(null);
   const [newTx, setNewTx] = useState(false);
+  const catObj = (cats.data ?? []).find((c) => c.id === cat);
 
   const groups = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -251,30 +245,43 @@ function TxPage() {
 
   return (
     <div className="col" style={{ gap: 12 }}>
-      <div className="row wrap">
-        <div className="input-group grow" style={{ minWidth: 200 }}>
-          <input className="input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suchen (Text oder Betrag)" />
-        </div>
-        <Button variant="primary" icon="plus" onClick={() => setNewTx(true)}>
-          Buchung
-        </Button>
+      <div className="quick-add">
+        <Icon name="search" className="muted" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suchen (Text oder Betrag)" aria-label="Buchungen durchsuchen" />
+        <IconButton icon="plus" label="Buchung" variant="accent" size="small" onClick={() => setNewTx(true)} />
       </div>
-      <Chips
-        scroll
-        value={kind}
-        onChange={(v) => setKind(kind === v ? 'all' : v)}
-        options={[
-          { value: 'all', label: 'Alle' },
-          { value: 'expense', label: 'Ausgaben' },
-          { value: 'income', label: 'Einnahmen' },
-          { value: 'refund', label: 'Erstattungen' },
-          { value: 'settlement', label: 'Ausgleiche' },
-          { value: 'mine', label: 'Von mir bezahlt' },
-        ]}
-      />
-      {(cats.data?.length ?? 0) > 0 && (
-        <Chips scroll value={cat} onChange={(v) => setCat(cat === v ? null : v)} options={(cats.data ?? []).filter((c) => c.active).map((c) => ({ value: c.id, label: c.name, color: c.color }))} />
-      )}
+      <div className="filter-bar">
+        {(cats.data?.length ?? 0) > 0 && (
+          <label className={`chip chip-select${cat ? ' on' : ''}`}>
+            {catObj ? <span className="pdot" style={{ '--pc': catObj.color } as CSSProperties} /> : <Icon name="filter" size={14} />}
+            <span>{catObj?.name ?? 'Kategorie'}</span>
+            <select value={cat ?? ''} onChange={(e) => setCat(e.target.value || null)} aria-label="Kategorie">
+              <option value="">Alle Kategorien</option>
+              {(cats.data ?? [])
+                .filter((c) => c.active)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {(
+          [
+            ['all', 'Alle'],
+            ['expense', 'Ausgaben'],
+            ['income', 'Einnahmen'],
+            ['refund', 'Erstattungen'],
+            ['settlement', 'Ausgleiche'],
+            ['mine', 'Von mir bezahlt'],
+          ] as Array<[KindFilter, string]>
+        ).map(([v, l]) => (
+          <button key={v} type="button" className="chip" aria-pressed={kind === v} onClick={() => setKind(kind === v ? 'all' : v)}>
+            {l}
+          </button>
+        ))}
+      </div>
       {txs.isLoading && <Skeleton rows={6} />}
       {txs.error && <ErrorBox error={txs.error} retry={() => void txs.refetch()} />}
       {txs.data && groups.length === 0 && <Empty icon="wallet" title={search || kind !== 'all' || cat ? 'Nichts gefunden' : 'Noch keine Buchungen'} />}

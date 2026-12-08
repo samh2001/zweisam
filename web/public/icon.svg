@@ -1,7 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2f7d68"/>
-  <path d="M256 104 92 236v172a24 24 0 0 0 24 24h280a24 24 0 0 0 24-24V236Z" fill="#f3f5f1"/>
-  <circle cx="212" cy="300" r="34" fill="#e8684a"/>
-  <circle cx="300" cy="300" r="34" fill="#3d74c5"/>
-  <path d="M256 372c-30-18-60-38-60-66h120c0 28-30 48-60 66Z" fill="#2f7d68" opacity=".18"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3f45"/>
+      <stop offset="1" stop-color="#26292d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Haus mit abgerundetem Dach (runde Ecken über dicke Kontur) -->
+  <path d="M256 138 122 250v148h268V250Z" fill="#f4f0e8" stroke="#f4f0e8" stroke-width="44" stroke-linejoin="round"/>
+  <!-- zwei Punkte: blau und pink -->
+  <circle cx="214" cy="296" r="31" fill="#4c8dff"/>
+  <circle cx="298" cy="296" r="31" fill="#ff6fae"/>
+  <!-- zwei kleine Katzen -->
+  <g fill="#2b2f34">
+    <path d="M200 380c0-8 5-14 14-14s14 6 14 14c0 5-6 8-14 8s-14-3-14-8Zm1-6 1-12 8 7Zm26 0-1-12-8 7Z"/>
+    <path d="M284 380c0-8 5-14 14-14s14 6 14 14c0 5-6 8-14 8s-14-3-14-8Zm1-6 1-12 8 7Zm26 0-1-12-8 7Z"/>
+  </g>
 </svg>

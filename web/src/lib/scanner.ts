@@ -155,12 +155,17 @@ export async function listCameras(): Promise<Array<{ id: string; label: string }
 
 export interface CameraScanner {
   stop(): void;
+  /** Standbild in voller Auflösung aufnehmen und darin suchen (wie ein Foto) */
+  snap(): Promise<string[]>;
+  /** Taschenlampe (falls das Handy sie anbietet) */
+  torch(on: boolean): Promise<boolean>;
+  hasTorch: boolean;
 }
 
 export interface CameraOptions {
   video: HTMLVideoElement;
   cameraId?: string | null;
-  /** ms zwischen zwei Erkennungsversuchen */
+  /** ms Pause zwischen zwei Erkennungsversuchen */
   interval?: number;
   /** Sekunden, die ein Code weg sein muss, bevor er erneut zählt */
   cooldown?: number;
@@ -174,12 +179,64 @@ function plausible(code: string): boolean {
   return !!cleanBarcode(code);
 }
 
+/** Bildausschnitt (Mitte) verkleinert auf eine Leinwand – schneller und treffsicherer bei kleinen Codes */
+function crop(src: CanvasImageSource, sw: number, sh: number, part: { w: number; h: number }, maxW: number): HTMLCanvasElement {
+  const cw = Math.round(sw * part.w);
+  const ch = Math.round(sh * part.h);
+  const scale = Math.min(1, maxW / cw);
+  const c = document.createElement('canvas');
+  c.width = Math.round(cw * scale);
+  c.height = Math.round(ch * scale);
+  c.getContext('2d', { willReadFrequently: true })!.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function detectAll(detector: Detector, src: CanvasImageSource, w: number, h: number): Promise<string[]> {
+  const tries: CanvasImageSource[] = [src, crop(src, w, h, { w: 0.8, h: 0.5 }, 1400), crop(src, w, h, { w: 0.55, h: 0.35 }, 1000)];
+  for (const t of tries) {
+    try {
+      const res = await detector.detect(t);
+      const codes = [...new Set(res.map((r) => r.rawValue.trim()).filter(plausible))];
+      if (codes.length) return codes;
+    } catch {
+      /* nächster Versuch */
+    }
+  }
+  return [];
+}
+
+/** Barcode aus einem Foto (Datei/Kamera-App) lesen */
+export async function decodeImage(file: Blob): Promise<string[]> {
+  const [detector, bmp] = await Promise.all([getDetector(), createImageBitmap(file)]);
+  try {
+    // sehr große Fotos erst verkleinern
+    const max = 2000;
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    let src: CanvasImageSource = bmp;
+    if (scale < 1) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale);
+      c.height = Math.round(bmp.height * scale);
+      c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+      src = c;
+    }
+    const w = scale < 1 ? Math.round(bmp.width * scale) : bmp.width;
+    const h = scale < 1 ? Math.round(bmp.height * scale) : bmp.height;
+    return await detectAll(detector, src, w, h);
+  } finally {
+    bmp.close();
+  }
+}
+
+type VideoWithFrames = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+
 export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
   let stopped = false;
   let stream: MediaStream | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const lastSeen = new Map<string, number>();
   const candidate = { code: '', n: 0 };
+  let frame = 0;
 
   const stop = () => {
     stopped = true;
@@ -187,12 +244,16 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
     stream?.getTracks().forEach((t) => t.stop());
     o.video.srcObject = null;
   };
+  const dead: CameraScanner = { stop, snap: async () => [], torch: async () => false, hasTorch: false };
 
+  // Erkennung parallel zur Kamera laden – spart beim ersten Öffnen spürbar Zeit
+  const detP = getDetector();
+  detP.catch(() => undefined);
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: o.cameraId
-        ? { deviceId: { exact: o.cameraId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        ? { deviceId: { exact: o.cameraId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
       audio: false,
     });
   } catch (e) {
@@ -204,12 +265,20 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
           ? 'Keine Kamera gefunden'
           : 'Kamera konnte nicht gestartet werden',
     );
-    return { stop };
+    return dead;
   }
   if (stopped) {
     stop();
-    return { stop };
+    return dead;
   }
+  const track = stream.getVideoTracks()[0];
+  // Dauer-Autofokus und etwas Zoom (Barcodes sind klein), wenn die Kamera das kann
+  const caps = (track.getCapabilities?.() ?? {}) as Record<string, unknown> & { focusMode?: string[]; zoom?: { min: number; max: number }; torch?: boolean };
+  const adv: Record<string, unknown> = {};
+  if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
+  if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5));
+  if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] } as MediaTrackConstraints).catch(() => undefined);
+
   o.video.srcObject = stream;
   o.video.muted = true;
   o.video.setAttribute('playsinline', 'true');
@@ -217,42 +286,86 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
 
   let detector: Detector;
   try {
-    detector = await getDetector();
+    detector = await detP;
   } catch {
     o.onError?.('Barcode-Erkennung nicht verfügbar');
-    return { stop };
+    return { ...dead, stop };
   }
 
   const cooldownMs = (o.cooldown ?? 3) * 1000;
+  const handle = (codes: string[]) => {
+    const now = performance.now();
+    for (const code of codes) {
+      o.onSeen?.(code);
+      const prev = lastSeen.get(code);
+      lastSeen.set(code, now);
+      // Nicht-EAN-Codes zur Sicherheit zweimal hintereinander lesen
+      const strict = !/^\d{8}$|^\d{12,14}$/.test(code);
+      if (strict) {
+        if (candidate.code === code) candidate.n++;
+        else Object.assign(candidate, { code, n: 1 });
+        if (candidate.n < 2) {
+          lastSeen.delete(code);
+          continue;
+        }
+      }
+      if (prev === undefined || now - prev > cooldownMs) o.onScan(code);
+    }
+  };
+  const v = o.video as VideoWithFrames;
   const tick = async () => {
     if (stopped) return;
     try {
-      if (o.video.readyState >= 2 && !document.hidden) {
-        const res = await detector.detect(o.video);
-        const now = performance.now();
-        const codes = [...new Set(res.map((r) => r.rawValue.trim()).filter(plausible))];
-        for (const code of codes) {
-          o.onSeen?.(code);
-          const prev = lastSeen.get(code);
-          lastSeen.set(code, now);
-          // Nicht-EAN-Codes zur Sicherheit zweimal hintereinander lesen
-          const strict = !/^\d{8}$|^\d{12,14}$/.test(code);
-          if (strict) {
-            if (candidate.code === code) candidate.n++;
-            else Object.assign(candidate, { code, n: 1 });
-            if (candidate.n < 2) {
-              lastSeen.delete(code);
-              continue;
-            }
-          }
-          if (prev === undefined || now - prev > cooldownMs) o.onScan(code);
-        }
+      if (v.readyState >= 2 && !document.hidden && v.videoWidth) {
+        // abwechselnd ganzes Bild und vergrößerte Mitte – findet auch kleine/entfernte Codes
+        const src = frame++ % 2 ? crop(v, v.videoWidth, v.videoHeight, { w: 0.7, h: 0.45 }, 960) : v;
+        const res = await detector.detect(src);
+        handle([...new Set(res.map((r) => r.rawValue.trim()).filter(plausible))]);
       }
     } catch {
       /* einzelnes Bild nicht lesbar */
     }
-    timer = setTimeout(tick, o.interval ?? 350);
+    if (stopped) return;
+    const gap = o.interval ?? 40;
+    // nächstes frisches Kamerabild abwarten statt fester Pause
+    if (v.requestVideoFrameCallback) timer = setTimeout(() => v.requestVideoFrameCallback!(() => void tick()), gap);
+    else timer = setTimeout(tick, Math.max(gap, 90));
   };
   void tick();
-  return { stop };
+
+  const snap = async (): Promise<string[]> => {
+    if (stopped) return [];
+    let codes: string[] = [];
+    const IC = (globalThis as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { takePhoto(): Promise<Blob> } }).ImageCapture;
+    if (IC) {
+      try {
+        const blob = await new IC(track).takePhoto();
+        codes = await decodeImage(blob);
+      } catch {
+        /* auf Standbild aus dem Video ausweichen */
+      }
+    }
+    if (!codes.length && v.videoWidth) {
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      c.getContext('2d')!.drawImage(v, 0, 0);
+      codes = await detectAll(detector, c, c.width, c.height);
+    }
+    if (codes.length) {
+      lastSeen.clear();
+      Object.assign(candidate, { code: codes[0], n: 1 });
+      handle(codes);
+    }
+    return codes;
+  };
+  const torch = async (on: boolean) => {
+    try {
+      await track.applyConstraints({ advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return { stop, snap, torch, hasTorch: !!caps.torch };
 }

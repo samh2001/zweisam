@@ -6,10 +6,10 @@ import { addDays, diffDays, startOfWeek } from '@shared/dates';
 import { describeRule } from '@shared/recurrence';
 import { act } from '../../lib/actions';
 import { uuid } from '../../lib/api';
-import { addToList, patchInList, removeFromList, useApi } from '../../lib/query';
+import { addToList, patchInList, qc, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { dayLabel, today } from '../../lib/format';
-import { sounds, buzz } from '../../lib/fx';
+import { sounds, buzz, burst, fireworks } from '../../lib/fx';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, Section } from '../../ui/kit';
@@ -54,6 +54,7 @@ export default function Tasks() {
     return g.filter((x) => x.items.length);
   }, [list, t0]);
   const done = list.filter((t) => t.status === 'done').sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
+  const openCount = (q.data ?? []).filter((t) => t.status === 'open').length;
   const cats = [...new Set((q.data ?? []).map((t) => t.category).filter(Boolean) as string[])];
 
   const addQuick = async () => {
@@ -91,10 +92,7 @@ export default function Tasks() {
 
   return (
     <>
-      <PageHead
-        title="Aufgaben"
-        actions={<Button variant="primary" icon="plus" onClick={() => setEdit('new')}>{isWall ? 'Neu' : 'Neue Aufgabe'}</Button>}
-      />
+      <PageHead title="Aufgaben" sub={openCount ? `${openCount} offen` : undefined} />
       <div className="col" style={{ gap: 12 }}>
         <form
           className="quick-add"
@@ -104,12 +102,14 @@ export default function Tasks() {
           }}
         >
           <Icon name="plus" className="muted" />
-          <input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Schnell hinzufügen …" aria-label="Neue Aufgabe" enterKeyHint="done" />
-          <Button type="submit" variant="primary" size="small" disabled={!quick.trim()}>
-            Hinzufügen
-          </Button>
+          <input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Neue Aufgabe …" aria-label="Neue Aufgabe" enterKeyHint="done" />
+          {quick.trim() ? (
+            <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />
+          ) : (
+            <IconButton icon="sliders" label="Aufgabe mit Details" size="small" className="qa-more" onClick={() => setEdit('new')} />
+          )}
         </form>
-        <div className="row wrap">
+        <div className="filter-bar">
           <Segmented<Filter>
             value={filter}
             onChange={setFilter}
@@ -121,12 +121,16 @@ export default function Tasks() {
             ]}
           />
           {cats.length > 1 && (
-            <select className="select" style={{ width: 'auto', minHeight: 40 }} value={cat ?? ''} onChange={(e) => setCat(e.target.value || null)} aria-label="Kategorie">
-              <option value="">Alle Kategorien</option>
-              {cats.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+            <label className={`chip chip-select${cat ? ' on' : ''}`}>
+              <Icon name="filter" size={14} />
+              <span>{cat ?? 'Kategorie'}</span>
+              <select value={cat ?? ''} onChange={(e) => setCat(e.target.value || null)} aria-label="Kategorie">
+                <option value="">Alle Kategorien</option>
+                {cats.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
         {q.isLoading && <Skeleton rows={5} />}
@@ -178,7 +182,10 @@ export default function Tasks() {
 export async function completeTask(t: Task, who: string | null) {
   sounds.done();
   buzz();
+  burst('sparkle');
   patchInList<Task>(KEY, t.id, { status: 'done', doneAt: new Date().toISOString(), doneBy: who });
+  const left = (qc.getQueryData<Task[]>(KEY) ?? []).filter((x) => x.status === 'open').length;
+  if (left === 0 && qc.getQueryData<Task[]>(KEY)?.length) setTimeout(() => fireworks(), 250);
   const r = await act<{ task: Task; next: Task | null }>('POST', `/api/tasks/${t.id}/complete`, {}, {
     topics: ['tasks', 'waste'],
     label: `„${t.title}“ erledigen`,

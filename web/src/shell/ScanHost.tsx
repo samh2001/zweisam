@@ -58,6 +58,16 @@ export function onScanResult(fn: (r: ScanResult) => void) {
 }
 
 let soundOn = true;
+/** Kamera-Blatt zeigt eigene Liste mit „Rückgängig“ – dann keine zusätzliche Meldung */
+let inlineResults = 0;
+export function useInlineScanResults() {
+  useEffect(() => {
+    inlineResults++;
+    return () => {
+      inlineResults--;
+    };
+  }, []);
+}
 
 /** Einen erkannten Code verarbeiten – genau einmal dank scanId */
 export async function submitScan(barcode: string, source: 'wall' | 'phone', opts: { deliberate?: boolean } = {}) {
@@ -83,7 +93,7 @@ export async function submitScan(barcode: string, source: 'wall' | 'phone', opts
       if (soundOn) sounds.beep();
       buzz(20);
       showFlash({ kind: 'ok', text: name, sub: res.result === 'added' ? 'auf die Liste gesetzt' : `jetzt ${res.item?.qty ?? 2}× auf der Liste` });
-      toast(res.result === 'added' ? `„${name}“ hinzugefügt` : `„${name}“ +1`, { action: { label: 'Rückgängig', run: undo } });
+      if (!inlineResults) toast(res.result === 'added' ? `„${name}“ hinzugefügt` : `„${name}“ +1`, { action: { label: 'Rückgängig', run: undo } });
       break;
     case 'ignored':
       if (soundOn) sounds.beep();

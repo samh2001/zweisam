@@ -54,7 +54,14 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 9b. **Deutschland:** Ortssuche nur `countryCode=DE` (liefert Bundesland für Feiertage), Wetter mit DWD-Modell ICON
    (Rückfall Standardmodell), Barcodes zuerst `de.openfoodfacts.org` mit `lc=de&cc=de`. Das Modul „Gute Nudel Board“
    (früher „Sterne“) heißt überall so – Pfad `/sterne` und interne Namen `stars` bleiben.
-9. **Kopfzeile** `PageHead` (shell/Shell.tsx): Titel hat Vorrang, Aktionen rutschen am Handy in eine zweite Zeile.
+9. **Kopfzeile** `PageHead` (shell/Shell.tsx): immer **eine** Zeile (Marke · Titel mit … · Aktionen). Aktionen mit Symbol
+   werden am Handy runde Symbolknöpfe (Text bleibt `aria-label`). Reiter/Segmente über `tabs` (eigene Zeile, volle Breite).
+   **Keine Doppel-Aktionen:** jede Aktion genau einmal je Seite (Schnelleingabe-Feld mit rundem Knopf rechts statt
+   zusätzlichem Kopf-Knopf). Filter in **einer** wischbaren Zeile (`.filter-bar`, `chip-select` für Kategorien).
+9c. **Effekte** (`lib/fx.ts`): `burst(kind)` an der zuletzt getippten Stelle (sparkle/hearts/stars/crumbs/food/party),
+   `heartRain()`, `fireworks()`, `confetti()`, Töne `sounds`/`sfx`. Blätter (`Sheet`) lassen sich am Griff/Kopf bzw. im
+   Inhalt (ganz oben) nach unten wegwischen. Gute Nudel Board: Sterne als Sticker je Person, Antippen → Grund,
+   „Stern abkratzen“ (Schaufel) = `revoke`, Rückgängig = `restore`.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

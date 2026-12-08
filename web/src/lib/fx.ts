@@ -133,3 +133,175 @@ export function buzz(ms = 15) {
     /* egal */
   }
 }
+
+// ---------------------------------------------------------------- Kleine Effekte an der Stelle des Antippens
+
+let lastPt = { x: 0, y: 0, t: 0 };
+if (typeof window !== 'undefined')
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      lastPt = { x: e.clientX, y: e.clientY, t: Date.now() };
+    },
+    { capture: true, passive: true },
+  );
+
+type Point = { x: number; y: number };
+function pointOf(at?: Point | Element | null): Point {
+  if (at && 'getBoundingClientRect' in at) {
+    const r = at.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  if (at) return at;
+  if (Date.now() - lastPt.t < 4000 && lastPt.x) return lastPt;
+  return { x: innerWidth / 2, y: innerHeight / 2 };
+}
+
+const KINDS = {
+  sparkle: { glyphs: ['✦', '✧', '•', '✦'], colors: ['var(--accent)', '#f6c343', '#ff8fb1', '#7cc6ff'], size: [10, 18], dist: [28, 64], up: 0 },
+  hearts: { glyphs: ['❤', '💗', '💕', '❤'], colors: ['#ff5d8f', '#ff8fb1', '#e0558a'], size: [14, 24], dist: [30, 80], up: 40 },
+  stars: { glyphs: ['★', '✦', '★'], colors: ['#f6c343', '#ffd86b', '#f2b01e'], size: [12, 22], dist: [34, 80], up: 10 },
+  crumbs: { glyphs: ['●', '■', '▲', '●'], colors: ['#f6c343', '#d49a12', '#b98a50', '#e9c98f'], size: [4, 9], dist: [20, 56], up: -40 },
+  food: { glyphs: ['🍝', '🥗', '🍕', '🥨', '🍜'], colors: ['#000'], size: [16, 24], dist: [30, 70], up: 30 },
+  party: { glyphs: ['🎉', '✨', '🎊', '⭐'], colors: ['#000'], size: [16, 26], dist: [40, 90], up: 30 },
+} as const;
+export type BurstKind = keyof typeof KINDS;
+
+/** Kleiner Funkenregen an einer Stelle (Standard: dort, wo zuletzt getippt wurde) */
+export function burst(kind: BurstKind = 'sparkle', at?: Point | Element | null, count = 10) {
+  if (!motionAllowed()) return;
+  const k = KINDS[kind];
+  const p = pointOf(at);
+  const layer = document.createElement('div');
+  layer.className = 'fx-layer';
+  document.body.appendChild(layer);
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('span');
+    el.className = 'fx-p';
+    el.textContent = k.glyphs[i % k.glyphs.length];
+    const size = k.size[0] + Math.random() * (k.size[1] - k.size[0]);
+    el.style.cssText = `left:${p.x}px;top:${p.y}px;font-size:${size}px;color:${k.colors[i % k.colors.length]}`;
+    layer.appendChild(el);
+    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.6;
+    const d = k.dist[0] + Math.random() * (k.dist[1] - k.dist[0]);
+    const dx = Math.cos(ang) * d;
+    const dy = Math.sin(ang) * d - k.up;
+    const rot = (Math.random() - 0.5) * 220;
+    el.animate(
+      [
+        { transform: 'translate(-50%, -50%) scale(0.2) rotate(0deg)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx * 0.75}px), calc(-50% + ${dy * 0.75}px)) scale(1.1) rotate(${rot * 0.7}deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + (kind === 'crumbs' ? 50 : 14)}px)) scale(0.6) rotate(${rot}deg)`, opacity: 0 },
+      ],
+      { duration: 700 + Math.random() * 350, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'forwards' },
+    );
+  }
+  setTimeout(() => layer.remove(), 1200);
+}
+
+/** Herzchen steigen vom unteren Rand auf */
+export function heartRain(count = 18) {
+  if (!motionAllowed()) return;
+  const layer = document.createElement('div');
+  layer.className = 'fx-layer';
+  document.body.appendChild(layer);
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('span');
+    el.className = 'fx-p';
+    el.textContent = ['❤', '💗', '💕', '💖'][i % 4];
+    const x = 8 + Math.random() * 84;
+    el.style.cssText = `left:${x}vw;top:105vh;font-size:${18 + Math.random() * 22}px;color:#ff5d8f`;
+    layer.appendChild(el);
+    const sway = (Math.random() - 0.5) * 80;
+    el.animate(
+      [
+        { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+        { transform: `translate(calc(-50% + ${sway / 2}px), -40vh) scale(1)`, opacity: 1, offset: 0.4 },
+        { transform: `translate(calc(-50% + ${sway}px), -85vh) scale(1.1)`, opacity: 0 },
+      ],
+      { duration: 1900 + Math.random() * 900, delay: Math.random() * 500, easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)', fill: 'both' },
+    );
+  }
+  setTimeout(() => layer.remove(), 3600);
+}
+
+/** Feuerwerk: ein paar Raketen, die oben aufplatzen */
+export function fireworks(rockets = 5) {
+  if (!motionAllowed()) return;
+  const c = document.createElement('canvas');
+  c.className = 'confetti';
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = innerWidth * dpr;
+  c.height = innerHeight * dpr;
+  document.body.appendChild(c);
+  const g = c.getContext('2d')!;
+  g.scale(dpr, dpr);
+  const PAL = ['#f6c343', '#ff5d8f', '#7cc6ff', '#8be38b', '#c39bff', '#ff9f5a'];
+  type R = { x: number; y: number; vy: number; ty: number; color: string; at: number; boom: boolean };
+  type P = { x: number; y: number; vx: number; vy: number; life: number; color: string };
+  const rs: R[] = Array.from({ length: rockets }, (_, i) => ({
+    x: innerWidth * (0.15 + Math.random() * 0.7),
+    y: innerHeight + 10,
+    vy: -(9 + Math.random() * 3),
+    ty: innerHeight * (0.18 + Math.random() * 0.25),
+    color: PAL[i % PAL.length],
+    at: i * 260 + Math.random() * 120,
+    boom: false,
+  }));
+  const ps: P[] = [];
+  const t0 = performance.now();
+  const frame = (t: number) => {
+    const el = t - t0;
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(0, 0, innerWidth, innerHeight);
+    g.globalCompositeOperation = 'lighter';
+    for (const r of rs) {
+      if (r.boom || el < r.at) continue;
+      r.y += r.vy;
+      r.vy *= 0.985;
+      g.fillStyle = r.color;
+      g.beginPath();
+      g.arc(r.x, r.y, 2.4, 0, Math.PI * 2);
+      g.fill();
+      if (r.y <= r.ty) {
+        r.boom = true;
+        const n = 46;
+        for (let i = 0; i < n; i++) {
+          const a = (Math.PI * 2 * i) / n;
+          const s = 2.2 + Math.random() * 2.6;
+          ps.push({ x: r.x, y: r.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color: Math.random() < 0.25 ? '#fff' : r.color });
+        }
+      }
+    }
+    for (const p of ps) {
+      p.vy += 0.05;
+      p.vx *= 0.985;
+      p.vy *= 0.985;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= 0.012;
+      if (p.life <= 0) continue;
+      g.globalAlpha = Math.max(0, p.life);
+      g.fillStyle = p.color;
+      g.beginPath();
+      g.arc(p.x, p.y, 2.1, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    if (el < 3600) requestAnimationFrame(frame);
+    else c.remove();
+  };
+  requestAnimationFrame(frame);
+}
+
+export const sfx = {
+  pop: () => tone(880, 0, 0.07, 'sine', 0.1),
+  scrape: () => {
+    for (let i = 0; i < 4; i++) tone(180 + Math.random() * 60, i * 0.11, 0.08, 'sawtooth', 0.035);
+  },
+  sticker: () => {
+    tone(320, 0, 0.05, 'triangle', 0.14);
+    tone(1200, 0.05, 0.12, 'sine', 0.08);
+  },
+};

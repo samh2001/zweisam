@@ -10,6 +10,7 @@ import {
   type ButtonHTMLAttributes,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { parseMoney, centsToInput, type Cents } from '@shared/money';
@@ -30,11 +31,13 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   block?: boolean;
 };
 export function Button({ variant = 'default', size, icon, loading, block, className, children, disabled, ...rest }: BtnProps) {
-  const cls = ['btn', variant !== 'default' && variant, size, block && 'block', className].filter(Boolean).join(' ');
+  const cls = ['btn', variant !== 'default' && variant, size, block && 'block', icon && 'has-icon', className].filter(Boolean).join(' ');
+  // Text als eigenes Element: im Seitenkopf am Handy wird daraus ein runder Symbolknopf (Text bleibt als Bezeichnung)
+  const label = rest['aria-label'] ?? (typeof children === 'string' ? children : undefined);
   return (
-    <button type="button" className={cls} disabled={disabled || loading} {...rest}>
+    <button type="button" className={cls} disabled={disabled || loading} {...rest} aria-label={label} title={rest.title ?? (icon ? label : undefined)}>
       {loading ? <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : icon ? <Icon name={icon} size={size === 'small' ? 16 : 19} /> : null}
-      {children}
+      {children != null && children !== false && <span className="btn-label">{children}</span>}
     </button>
   );
 }
@@ -100,6 +103,7 @@ export function Sheet({
       prev?.focus?.({ preventScroll: true });
     };
   }, [open, onClose, dismissable]);
+  useSwipeDown(ref, open && dismissable, onClose);
   if (!open) return null;
   return createPortal(
     <div
@@ -109,7 +113,9 @@ export function Sheet({
       }}
     >
       <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} ref={ref} tabIndex={-1}>
-        <div className="sheet-grip" />
+        <div className="sheet-grip" aria-hidden="true">
+          <i />
+        </div>
         {(title || head) && (
           <div className="sheet-head">
             {head ?? <h2 id={titleId}>{title}</h2>}
@@ -122,6 +128,113 @@ export function Sheet({
     </div>,
     document.body,
   );
+}
+
+/**
+ * Blatt nach unten wegwischen (wie bei iOS): am Griff/Kopf immer, im Inhalt nur, wenn ganz nach oben gescrollt.
+ * Weit genug oder schnell genug gewischt → Blatt gleitet raus und schließt; sonst federt es zurück.
+ */
+function useSwipeDown(ref: RefObject<HTMLDivElement | null>, enabled: boolean, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const sheet = ref.current;
+    if (!enabled || !sheet) return;
+    const overlay = sheet.parentElement as HTMLElement;
+    let startY = 0;
+    let startT = 0;
+    let dy = 0;
+    let mode: 'idle' | 'maybe' | 'drag' = 'idle';
+    let pointerId: number | null = null;
+    const set = (y: number, anim: boolean) => {
+      sheet.style.transition = anim ? 'transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1)' : 'none';
+      sheet.style.transform = y ? `translateY(${y}px)` : '';
+      overlay.style.transition = anim ? 'background-color 0.32s' : 'none';
+      overlay.style.backgroundColor = y ? `rgb(10 14 12 / ${Math.max(0, 0.42 * (1 - y / Math.max(240, sheet.offsetHeight)))})` : '';
+    };
+    const fromHandle = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      if (!el || el.closest('button, a, input, textarea, select, [contenteditable]')) return false;
+      return !!el.closest('.sheet-grip, .sheet-head');
+    };
+    const canStart = (t: EventTarget | null) => {
+      if (fromHandle(t)) return true;
+      const el = t as HTMLElement | null;
+      if (!el || el.closest('input, textarea, select, [contenteditable], .no-swipe, .camera-box')) return false;
+      const body = el.closest('.sheet-body') as HTMLElement | null;
+      return !!body && body.scrollTop <= 0;
+    };
+    const begin = (y: number) => {
+      startY = y;
+      startT = performance.now();
+      dy = 0;
+      mode = 'maybe';
+    };
+    const move = (y: number, e: Event) => {
+      if (mode === 'idle') return;
+      const d = y - startY;
+      if (mode === 'maybe') {
+        if (d < -4) {
+          mode = 'idle';
+          return;
+        }
+        if (d < 8) return;
+        mode = 'drag';
+        startY = y;
+      }
+      dy = Math.max(0, y - startY);
+      // leichter Widerstand, wirkt natürlicher
+      set(dy < 0 ? 0 : dy * (dy > 300 ? 0.85 : 1), false);
+      if (e.cancelable) e.preventDefault();
+    };
+    const end = () => {
+      if (mode !== 'drag') {
+        mode = 'idle';
+        return;
+      }
+      mode = 'idle';
+      const v = dy / Math.max(1, performance.now() - startT);
+      if (dy > Math.min(140, sheet.offsetHeight * 0.3) || (v > 0.6 && dy > 30)) {
+        set(sheet.offsetHeight + 40, true);
+        setTimeout(() => close.current(), 220);
+      } else set(0, true);
+    };
+    // Touch (Handy): auch im Inhalt, wenn oben
+    const ts = (e: TouchEvent) => e.touches.length === 1 && canStart(e.target) && begin(e.touches[0].clientY);
+    const tm = (e: TouchEvent) => move(e.touches[0].clientY, e);
+    const te = () => end();
+    // Maus/Stift: nur am Griff und Kopf
+    const pd = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || !fromHandle(e.target) || innerWidth >= 760) return;
+      pointerId = e.pointerId;
+      sheet.setPointerCapture(e.pointerId);
+      begin(e.clientY);
+    };
+    const pm = (e: PointerEvent) => e.pointerId === pointerId && move(e.clientY, e);
+    const pu = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      end();
+    };
+    sheet.addEventListener('touchstart', ts, { passive: true });
+    sheet.addEventListener('touchmove', tm, { passive: false });
+    sheet.addEventListener('touchend', te);
+    sheet.addEventListener('touchcancel', te);
+    sheet.addEventListener('pointerdown', pd);
+    sheet.addEventListener('pointermove', pm);
+    sheet.addEventListener('pointerup', pu);
+    sheet.addEventListener('pointercancel', pu);
+    return () => {
+      sheet.removeEventListener('touchstart', ts);
+      sheet.removeEventListener('touchmove', tm);
+      sheet.removeEventListener('touchend', te);
+      sheet.removeEventListener('touchcancel', te);
+      sheet.removeEventListener('pointerdown', pd);
+      sheet.removeEventListener('pointermove', pm);
+      sheet.removeEventListener('pointerup', pu);
+      sheet.removeEventListener('pointercancel', pu);
+    };
+  }, [ref, enabled]);
 }
 
 interface ConfirmReq {

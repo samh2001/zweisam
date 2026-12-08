@@ -4,6 +4,7 @@ import type { Dish, Ingredient, Meal } from '@shared/types';
 import { addDays, fmtDate, startOfWeek, WEEKDAYS_SHORT, isoWeek } from '@shared/dates';
 import { UNITS } from '@shared/shopping';
 import { act } from '../../lib/actions';
+import { burst } from '../../lib/fx';
 import { fileUrl, uuid } from '../../lib/api';
 import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -29,7 +30,7 @@ export default function Meals() {
     <>
       <PageHead
         title="Essensplanung"
-        actions={
+        tabs={
           <Segmented
             value={tab}
             onChange={setTab}
@@ -61,34 +62,35 @@ function WeekPlan() {
 
   return (
     <div className="col" style={{ gap: 12 }}>
-      <div className="row">
+      <div className="month-nav" style={{ marginBottom: 0 }}>
         <IconButton icon="chevron-left" label="Vorige Woche" onClick={() => setWeek(addDays(week, -7))} />
-        <div className="grow" style={{ textAlign: 'center' }}>
+        <div className="grow">
           <div className="strong">KW {isoWeek(week)}</div>
           <div className="small muted">
             {fmtDate(week, { short: true })} – {fmtDate(end, { short: true })}
           </div>
         </div>
-        <IconButton icon="chevron-right" label="Nächste Woche" onClick={() => setWeek(addDays(week, 7))} />
-      </div>
-      <div className="row wrap">
         {week !== startOfWeek(t0) && (
-          <Button size="small" variant="ghost" onClick={() => setWeek(startOfWeek(t0))}>
-            Diese Woche
+          <Button size="small" variant="soft" onClick={() => setWeek(startOfWeek(t0))}>
+            Heute
           </Button>
         )}
-        <span className="spacer" />
-        <Button size="small" icon="shopping-cart" onClick={() => setShop(true)} disabled={!meals.data?.some((m) => dish(m.dishId)?.ingredients.length)}>
-          Zutaten einkaufen
-        </Button>
+        <IconButton icon="chevron-right" label="Nächste Woche" onClick={() => setWeek(addDays(week, 7))} />
       </div>
+      {meals.data?.some((m) => dish(m.dishId)?.ingredients.length) && (
+        <button type="button" className="banner click" onClick={() => setShop(true)}>
+          <Icon name="shopping-cart" size={18} />
+          <span className="grow">Zutaten dieser Woche auf die Einkaufsliste</span>
+          <Icon name="chevron-right" size={16} />
+        </button>
+      )}
       {meals.isLoading && <Skeleton rows={7} />}
       <div className="meal-week">
         {days.map((d, i) => {
           const dayMeals = (meals.data ?? []).filter((m) => m.date === d);
           return (
             <div key={d} className={`card meal-day${d === t0 ? ' tinted' : ''}`}>
-              <div className="row" style={{ marginBottom: 6 }}>
+              <div className="row meal-head" style={{ marginBottom: 6 }}>
                 <span className="strong">{WEEKDAYS_SHORT[i]}</span>
                 <span className="small muted">{fmtDate(d, { short: true })}</span>
                 {d === t0 && <span className="badge accent">Heute</span>}
@@ -139,6 +141,7 @@ function PickDish({ target, dishes, onClose }: { target: { date: string; slot: M
     const key = ['meals'];
     addToList<Meal>([...key, startOfWeek(target.date), addDays(startOfWeek(target.date), 6)], { id, date: target.date, slot: target.slot, dishId, title: title ?? '', note: null, sort: 99, version: 0 });
     onClose();
+    burst('food', null, 7);
     await act('POST', '/api/meals', { id, date: target.date, slot: target.slot, dishId, title }, { topics: ['meals', 'dishes'], label: 'Essen planen', queue: true });
   };
   return (

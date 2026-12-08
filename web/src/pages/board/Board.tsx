@@ -4,6 +4,7 @@ import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import type { Countdown, DocumentItem, Pin } from '@shared/types';
 import { addDays, diffDays, fmtDate, parseDate, toDateStr, daysInMonth } from '@shared/dates';
 import { act } from '../../lib/actions';
+import { burst, heartRain } from '../../lib/fx';
 import { errorText, fileUrl, uploadFile, uuid } from '../../lib/api';
 import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -42,7 +43,7 @@ export default function Board() {
     <>
       <PageHead
         title="Pinnwand"
-        actions={
+        tabs={
           <nav className="segmented" aria-label="Bereich">
             <NavLink to="/pinnwand" end className={({ isActive }) => (isActive ? 'seg-on' : '')}>
               Notizen
@@ -76,15 +77,27 @@ function Pins() {
   const list = useMemo(() => [...(q.data ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [q.data]);
   return (
     <div className="col" style={{ gap: 14 }}>
-      <div className="row">
-        <span className="spacer" />
-        <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-          Notiz
-        </Button>
-      </div>
       {q.isLoading && <Skeleton rows={4} />}
-      {q.data && !list.length && <Empty icon="sticky-note" title="Die Pinnwand ist leer">Notizen, Fotos und Zettel für euch beide.</Empty>}
+      {q.data && !list.length && (
+        <Empty
+          icon="sticky-note"
+          title="Die Pinnwand ist leer"
+          action={
+            <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
+              Notiz
+            </Button>
+          }
+        >
+          Notizen, Fotos und Zettel für euch beide.
+        </Empty>
+      )}
       <div className="pins">
+        {list.length > 0 && (
+          <button type="button" className="add-tile" onClick={() => setEdit('new')} aria-label="Notiz">
+            <Icon name="plus" size={26} />
+            <span>Neue Notiz</span>
+          </button>
+        )}
         {list.map((p, i) => (
           <PinCard key={p.id} p={p} rot={((i * 37) % 5) - 2} onOpen={() => setEdit(p)} author={person(p.authorId)?.name} forName={person(p.forUser)?.name} />
         ))}
@@ -125,6 +138,8 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
     else {
       const id = uuid();
       addToList<Pin>(['pins'], { id, ...d, authorId: acting, createdAt: new Date().toISOString(), version: 0 }, true);
+      if (d.forUser) heartRain(14);
+      else burst('hearts', null, 9);
       r = await act('POST', '/api/pins', { id, ...d }, { topics: ['pins'], label: 'Notiz', queue: true });
     }
     setBusy(false);
@@ -214,15 +229,27 @@ function Countdowns() {
   const past = (q.data ?? []).filter((c) => !c.yearly && c.date < t0);
   return (
     <div className="col" style={{ gap: 14 }}>
-      <div className="row">
-        <span className="spacer" />
-        <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-          Countdown
-        </Button>
-      </div>
       {q.isLoading && <Skeleton rows={3} />}
-      {q.data && !list.length && <Empty icon="party-popper" title="Keine Countdowns">Geburtstage, Urlaub, Jahrestage …</Empty>}
+      {q.data && !list.length && (
+        <Empty
+          icon="party-popper"
+          title="Keine Countdowns"
+          action={
+            <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
+              Countdown
+            </Button>
+          }
+        >
+          Geburtstage, Urlaub, Jahrestage …
+        </Empty>
+      )}
       <div className="cd-grid">
+        {list.length > 0 && (
+          <button type="button" className="add-tile" onClick={() => setEdit('new')} aria-label="Countdown">
+            <Icon name="plus" size={26} />
+            <span>Neuer Countdown</span>
+          </button>
+        )}
         {list.map(({ c, n }) => (
           <button key={c.id} type="button" className="card cd-card" style={{ '--pc': c.color } as CSSProperties} onClick={() => setEdit(c)}>
             <span className="form-ico" style={{ '--fc': c.color } as CSSProperties}>
@@ -352,11 +379,10 @@ function Documents() {
   const groups = [...new Set(list.map((d) => d.category))];
   return (
     <div className="col" style={{ gap: 14 }}>
-      <div className="row">
-        <input className="input grow" placeholder="Suchen …" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Button variant="primary" icon="upload" onClick={() => setEdit('new')}>
-          Hochladen
-        </Button>
+      <div className="quick-add">
+        <Icon name="search" className="muted" />
+        <input placeholder="Dokumente durchsuchen …" aria-label="Suchen" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <IconButton icon="upload" label="Hochladen" variant="accent" size="small" onClick={() => setEdit('new')} />
       </div>
       {q.isLoading && <Skeleton rows={4} />}
       {q.data && !list.length && <Empty icon="file-text" title="Keine Dokumente">Versicherungen, Verträge, Garantien – griffbereit für beide.</Empty>}

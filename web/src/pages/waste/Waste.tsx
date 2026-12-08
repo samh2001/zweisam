@@ -7,6 +7,7 @@ import { addDays, fmtDate } from '@shared/dates';
 import { STATES } from '@shared/holidays';
 import { WASTE_PRESETS } from '@shared/waste';
 import { act } from '../../lib/actions';
+import { burst, sounds } from '../../lib/fx';
 import { api, errorText } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -26,6 +27,10 @@ export function useWaste(days = 70) {
 }
 
 export async function markWaste(p: Pick, done: boolean) {
+  if (done) {
+    burst('sparkle');
+    sounds.done();
+  }
   await act('POST', '/api/waste/done', { typeId: p.typeId, date: p.date, done }, { topics: ['waste', 'tasks'], label: 'Müll rausgestellt', queue: true, ok: done ? 'Rausgestellt ✓' : undefined });
 }
 
@@ -44,7 +49,7 @@ export default function Waste() {
     <>
       <PageHead
         title="Müllkalender"
-        actions={
+        tabs={
           <Segmented
             value={tab}
             onChange={setTab}
@@ -109,7 +114,7 @@ function Upcoming({ data, onSetup }: { data: WasteData; onSetup: () => void }) {
               <div key={d} className="list-item" style={{ alignItems: 'flex-start' }}>
                 <div style={{ width: 92 }} className="small">
                   <div className="strong">{dayLabel(d)}</div>
-                  <div className="muted tiny">{fmtDate(d, { short: true })}</div>
+                  <div className="muted tiny">{new Date(`${d}T12:00:00`).toLocaleDateString('de-DE', { weekday: 'long' })}</div>
                 </div>
                 <div className="grow col" style={{ gap: 6 }}>
                   {ps.map((p) => (

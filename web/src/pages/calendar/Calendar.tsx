@@ -159,7 +159,7 @@ export default function Calendar() {
         actions={
           <>
             <Button variant="primary" icon="plus" aria-label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : anchor })}>
-              <span className="hide-s">Termin</span>
+              Termin
             </Button>
             <Menu
               items={[
@@ -168,6 +168,19 @@ export default function Calendar() {
               ]}
             />
           </>
+        }
+        tabs={
+          <Segmented<View>
+            value={view}
+            onChange={setView}
+            label="Ansicht"
+            options={[
+              { value: 'day', label: 'Tag' },
+              { value: 'week', label: 'Woche' },
+              { value: 'month', label: 'Monat' },
+              { value: 'agenda', label: 'Liste' },
+            ]}
+          />
         }
       />
       {reauth.length > 0 && (
@@ -188,30 +201,20 @@ export default function Calendar() {
         </div>
       )}
 
-      <div className="row wrap" style={{ marginBottom: 12, gap: 10 }}>
-        <Segmented<View>
-          value={view}
-          onChange={setView}
-          label="Ansicht"
-          options={[
-            { value: 'day', label: 'Tag' },
-            { value: 'week', label: 'Woche' },
-            { value: 'month', label: 'Monat' },
-            { value: 'agenda', label: 'Liste' },
-          ]}
-        />
-        <div className="row" style={{ gap: 4 }}>
-          <IconButton icon="chevron-left" label="Zurück" onClick={() => step(-1)} />
-          <Button size="small" variant="ghost" onClick={() => (setAnchor(today()), setSelDay(today()))}>
+      <div className="month-nav cal-nav">
+        <IconButton icon="chevron-left" label="Zurück" onClick={() => step(-1)} />
+        <div className="grow strong ellipsis">{title}</div>
+        {!(anchor === today() && selDay === today()) && (
+          <Button size="small" variant="soft" onClick={() => (setAnchor(today()), setSelDay(today()))}>
             Heute
           </Button>
-          <IconButton icon="chevron-right" label="Weiter" onClick={() => step(1)} />
-        </div>
-        <div className="strong grow" style={{ minWidth: 140 }}>
-          {title}
-        </div>
-        {members.length > 1 && (
+        )}
+        <IconButton icon="chevron-right" label="Weiter" onClick={() => step(1)} />
+      </div>
+      {members.length > 1 && (
+        <div style={{ marginBottom: 12 }}>
           <Chips
+            scroll
             value={who}
             onChange={(v) => setWho(who === v ? 'all' : v)}
             options={[
@@ -220,8 +223,8 @@ export default function Calendar() {
               { value: 'shared', label: 'Gemeinsam' },
             ]}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {q.isLoading && !q.data && <Skeleton rows={6} />}
       {q.error && !q.data && <ErrorBox error={q.error} retry={() => void q.refetch()} />}

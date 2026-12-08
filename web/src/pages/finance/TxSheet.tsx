@@ -4,6 +4,7 @@ import type { FinCategory, Person, Tx } from '@shared/types';
 import { computeShares, sumValues, type Cents, type SplitSpec, type TxItem } from '@shared/money';
 import { fmtDate } from '@shared/dates';
 import { act } from '../../lib/actions';
+import { fireworks } from '../../lib/fx';
 import { uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
@@ -484,7 +485,10 @@ export function SettleSheet({ from, to, amount, onClose }: { from: string; to: s
               { topics: ['finance'], label: 'Ausgleich', ok: 'Ausgleich gebucht', queue: true },
             );
             setBusy(false);
-            if (r.ok || ('queued' in r && r.queued)) onClose();
+            if (r.ok || ('queued' in r && r.queued)) {
+              onClose();
+              setTimeout(() => fireworks(), 200);
+            }
           }}
         >
           {person(payer)?.name} zahlt {value ? money(value) : '…'} an {person(receiver)?.name}

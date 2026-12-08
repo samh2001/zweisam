@@ -137,7 +137,7 @@ export async function runScenarios(c) {
   console.log('\nAufgaben');
   await check('Wiederkehrende Aufgabe zuweisen, abhaken, neu bereitstellen', async () => {
     await go(A, '/aufgaben');
-    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
+    await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
     const sh = A.locator('.sheet').last();
     await sh.getByPlaceholder('Was ist zu tun?').fill('Blumen gießen');
     await sh.getByRole('group', { name: 'Wer?' }).getByRole('button', { name: /Sam/ }).click();
@@ -165,7 +165,7 @@ export async function runScenarios(c) {
 
   await check('Private Aufgabe ist für die andere Person unsichtbar', async () => {
     await go(A, '/aufgaben');
-    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
+    await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
     const sh = A.locator('.sheet').last();
     await sh.getByPlaceholder('Was ist zu tun?').fill('Geschenk für Sam besorgen');
     const priv = sh.getByRole('switch', { name: /Privat/ });
@@ -195,8 +195,46 @@ export async function runScenarios(c) {
     await W.locator('.celebrate-pop').first().waitFor({ timeout: 6000 });
     await shot(W, 'wand-stern-animation');
     await go(W, '/sterne');
-    await W.getByText('Fahrrad repariert').first().waitFor({ timeout: 6000 });
+    await W.locator('.nb-star').first().waitFor({ timeout: 6000 });
+    await W.waitForTimeout(900);
+    await W.locator('.nb-star').first().click();
+    await W.locator('.nb-tip').getByText('Fahrrad repariert').waitFor({ timeout: 6000 });
     await shot(W, 'wand-sterne');
+  });
+
+  await check('Stern abkratzen (Schaufel) und wieder aufkleben', async () => {
+    await go(B, '/sterne');
+    await B.getByRole('button', { name: 'Stern abkratzen' }).click();
+    await B.locator('.nb-board.scraping .nb-star').first().click({ force: true });
+    await B.locator('.nb-shovel').waitFor({ timeout: 3000 });
+    await waitFor(async () => (await api(B, 'GET', '/api/stars')).json.stars.some((x) => x.revokedAt), { msg: 'Stern nicht abgekratzt' });
+    await B.getByRole('button', { name: 'Rückgängig' }).click();
+    await waitFor(async () => (await api(B, 'GET', '/api/stars')).json.stars.every((x) => !x.revokedAt), { msg: 'Stern nicht wieder aufgeklebt' });
+    await B.locator('.nb-star').first().waitFor({ timeout: 6000 });
+  });
+
+  console.log('\nBedienung');
+  await check('Blatt am Griff nach unten wischen schließt es (kurzes Ziehen federt zurück)', async () => {
+    await go(B, '/');
+    await B.getByRole('button', { name: 'Mehr' }).click();
+    const sheet = B.locator('.sheet').last();
+    await sheet.waitFor();
+    const cdp = await B.context().newCDPSession(B);
+    const grip = await B.locator('.sheet-grip').last().boundingBox();
+    const x = grip.x + grip.width / 2;
+    const y0 = grip.y + grip.height / 2;
+    const drag = async (dist) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (dist * i) / 8 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await B.waitForTimeout(350);
+    await drag(40);
+    await B.waitForTimeout(500);
+    assert(await sheet.isVisible(), 'kurzes Ziehen hat das Blatt geschlossen');
+    await drag(260);
+    await sheet.waitFor({ state: 'detached', timeout: 3000 });
+    await cdp.detach();
   });
 
   console.log('\nHaushaltsbüro');
