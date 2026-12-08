@@ -3898,3 +3898,24 @@ body { overflow-x: clip; }
 .dash.editing .w { padding-top: 52px; }
 .dash.editing .w-size { top: 14px; bottom: auto; left: 12px; }
 .dash.editing .w.dragging.lifted { opacity: 0.94; }
+
+/* Untere Leiste: Anzahl je Person wählbar (2–6 Felder inkl. „Mehr“) */
+.bottom-nav { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.bottom-nav a, .bottom-nav button { min-width: 0; }
+.bottom-nav[data-n='6'] { padding-left: 2px; padding-right: 2px; }
+.bottom-nav[data-n='6'] a, .bottom-nav[data-n='6'] button { font-size: 0.64rem; letter-spacing: -0.01em; }
+.bottom-nav a, .bottom-nav button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-preview {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.bar-preview > span { display: grid; place-items: center; gap: 2px; color: var(--text-2); min-width: 0; }
+.bar-preview small { font-size: 0.64rem; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips.wrap { flex-wrap: wrap; }
+.more-edit { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; text-decoration: none; }

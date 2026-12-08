@@ -57,6 +57,21 @@ export const MODULE_ORDER: ModuleKey[] = [
   'settings',
 ];
 
+/** Standard der unteren Leiste (Handy): Übersicht + die vier wichtigsten Bereiche */
+export const DEFAULT_BAR: ModuleKey[] = ['dashboard', 'calendar', 'tasks', 'shopping', 'meals'];
+export const BAR_MAX = 5;
+
+/** Untere Leiste: eigene Auswahl der Person oder Standard (Haushalts-Hervorhebung zuerst), nur aktive Bereiche */
+export function bottomBar(enabled: ModuleKey[], own: ModuleKey[] | null | undefined, highlight: ModuleKey[] = []): ModuleKey[] {
+  const ok = (k: ModuleKey) => enabled.includes(k);
+  if (own && own.length) {
+    const l = [...new Set(own)].filter(ok).slice(0, BAR_MAX);
+    if (l.length) return l;
+  }
+  const rest = enabled.filter((k) => k !== 'settings');
+  return [...new Set(['dashboard' as ModuleKey, ...highlight, ...DEFAULT_BAR, ...rest])].filter(ok).slice(0, BAR_MAX);
+}
+
 export type Palette = 'salbei' | 'ozean' | 'pfirsich' | 'lavendel' | 'graphit' | 'beere' | 'rose' | 'mint' | 'himmel' | 'flieder' | 'aprikose' | 'sand';
 
 /** Pastell-Farbwelten (zusätzlich, ersetzen nichts) */

@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 38 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 39 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
           auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 98 Servertests
+npx vitest run                      # 99 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 38/38.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 39/39.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -74,6 +74,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    über `useLongPress()` (kit.tsx) → kleines Menü (`Popover`), z. B. Einkauf (Menge ±, Abhaken, Bearbeiten, Entfernen).
    Übersicht verschieben am Touch-Gerät nur über den Greifpunkt `.w-grip` (Pointer-Events, kein HTML-Drag).
    Bedienelemente ohne Textmarkierung (`user-select:none`, `-webkit-touch-callout:none`), Eingaben ≥ 16 px (kein Zoom).
+9h. **Untere Leiste (Handy)** je Person: `users.nav_bar` (JSON, NULL = Standard), Logik `bottomBar()` in
+   shared/settings.ts (Standard `DEFAULT_BAR` = Übersicht, Kalender, Aufgaben, Einkauf, Essen; max. `BAR_MAX` 5 + „Mehr“).
+   Einstellung „Leiste unten – nur für dich“ unter Aussehen; Haushalts-„Menü“ bleibt die Reihenfolge für Seitenleiste/Mehr.
 9g. **Push:** `sw.js` zeigt mit Ton/Vibration (`silent:false`, `vibrate`, `renotify`), Badge `badge-96.png`, App-Zähler;
    Server sendet `urgency: 'high'`, VAPID-Absender `VAPID_SUBJECT` oder neutrale mailto (Apple lehnt lokale ab).
    Installierte App fragt einmal nach (`PushPrompt` in Shell). iPhone: nur als Home-Bildschirm-App (iOS ≥ 16.4).

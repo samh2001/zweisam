@@ -3,7 +3,7 @@ import { config } from '../config';
 import { db, nowIso, json } from '../db/db';
 import { randomToken, secretHash, uuid } from './crypto';
 import type { AuthContext } from './http';
-import { defaultWall, mergeDefaults, type WallSettings } from '@shared/settings';
+import { MODULES, defaultWall, mergeDefaults, type ModuleKey, type WallSettings } from '@shared/settings';
 import type { Person } from '@shared/types';
 
 export const COOKIE = 'zw_session';
@@ -132,6 +132,17 @@ interface UserRow {
   pin_hash: string | null;
   disabled: number;
   glyphs?: string;
+  nav_bar?: string | null;
+}
+
+function parseBar(v: string | null | undefined): ModuleKey[] | null {
+  if (!v) return null;
+  try {
+    const l = JSON.parse(v);
+    return Array.isArray(l) ? (l.filter((k) => typeof k === 'string' && k in MODULES) as ModuleKey[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function personDto(u: UserRow): Person {
@@ -147,6 +158,7 @@ export function personDto(u: UserRow): Person {
     role: u.role,
     hasPin: !!u.pin_hash,
     glyphs: u.glyphs === 'icons' || u.glyphs === 'emoji' ? u.glyphs : 'hybrid',
+    navBar: parseBar(u.nav_bar),
   };
 }
 

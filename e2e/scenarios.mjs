@@ -556,6 +556,27 @@ export async function runScenarios(c) {
     await A.getByRole('button', { name: 'Gemischt', exact: true }).click();
   });
 
+  await check('Untere Leiste je Person: Essen standardmäßig da, selbst wählen und sortieren', async () => {
+    const barLabels = async (pg) => (await pg.locator('.bottom-nav > a, .bottom-nav > button').allInnerTexts()).map((t) => t.replace(/\d+/g, '').trim());
+    await go(A, '/einstellungen/design');
+    let l = await barLabels(A);
+    assert(l.includes('Essen'), `Essen fehlt in der Leiste: ${l}`);
+    await A.getByRole('button', { name: 'Kalender aus der Leiste' }).click();
+    await waitFor(async () => !(await barLabels(A)).includes('Kalender'), { timeout: 5000, msg: 'Kalender noch in der Leiste' });
+    await A.getByRole('button', { name: 'Müll in die Leiste' }).click();
+    await waitFor(async () => (await barLabels(A)).includes('Müll'), { timeout: 5000, msg: 'Müll nicht in der Leiste' });
+    await A.getByRole('button', { name: 'Essen nach vorne' }).click();
+    await A.getByRole('button', { name: 'Essen nach vorne' }).click();
+    await waitFor(async () => (await barLabels(A)).indexOf('Essen') === 1, { timeout: 5000, msg: `Essen nicht an Stelle 2: ${await barLabels(A)}` });
+    await shot(A, 'handy-leiste-eigene');
+    await go(B, '/');
+    l = await barLabels(B);
+    assert(l.includes('Kalender') && !l.includes('Müll'), `Leiste von B verändert: ${l}`);
+    await go(A, '/einstellungen/design');
+    await A.getByRole('button', { name: 'Standard wiederherstellen' }).click();
+    await waitFor(async () => (await barLabels(A)).includes('Kalender'), { timeout: 5000, msg: 'Standard nicht wiederhergestellt' });
+  });
+
   console.log('\nRobustheit');
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');

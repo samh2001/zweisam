@@ -1,7 +1,7 @@
 /** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { MODULES, MODULE_LOOK, MODULE_ORDER, type ModuleKey } from '@shared/settings';
+import { MODULES, MODULE_LOOK, MODULE_ORDER, bottomBar, type ModuleKey } from '@shared/settings';
 import { Mascot } from '../ui/Mascot';
 import { Glyph, GlyphsAttr } from '../ui/Glyph';
 import { inWindow, nowIn } from '@shared/dates';
@@ -123,15 +123,13 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
   const { me } = useSession();
   const [more, setMore] = useState(false);
   const loc = useLocation();
-  const highlight = me.household.nav.highlight.filter((k) => modules.includes(k) && k !== 'dashboard' && k !== 'settings');
-  const rest = modules.filter((k) => k !== 'dashboard' && k !== 'settings');
-  const main: ModuleKey[] = ['dashboard', ...[...highlight, ...rest.filter((k) => !highlight.includes(k))].slice(0, 3)];
+  const main = bottomBar(modules, me.user?.navBar, me.household.nav.highlight);
   const others = modules.filter((k) => !main.includes(k));
   const moreActive = others.some((k) => loc.pathname.startsWith(MODULES[k].path)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
   return (
     <>
-      <nav className="bottom-nav" aria-label="Navigation">
+      <nav className="bottom-nav" aria-label="Navigation" data-n={main.length + 1}>
         {main.map((k) => (
           <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
             <ModIcon k={k} size={22} />
@@ -166,6 +164,11 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
             </NavLink>
           )}
         </div>
+        {me.kind === 'user' && (
+          <NavLink to="/einstellungen/design" className="tiny muted more-edit">
+            <Icon name="pencil" size={13} /> Leiste unten anpassen
+          </NavLink>
+        )}
       </Sheet>
     </>
   );

@@ -1,7 +1,7 @@
 /** Datenobjekte zwischen Server und Oberfläche. */
 import type { DateStr } from './dates';
 import type { Rule } from './recurrence';
-import type { HouseholdSettings, NotifyPrefs, WallSettings, NotifType } from './settings';
+import type { HouseholdSettings, ModuleKey, NotifyPrefs, WallSettings, NotifType } from './settings';
 import type { Cents, SplitSpec, TxKind, TxItem } from './money';
 import type { FormDef } from './forms';
 import type { WasteException, WasteSchedule, WasteType, Pickup } from './waste';
@@ -23,6 +23,8 @@ export interface Person {
   hasPin: boolean;
   /** Darstellung nur für diese Person: nur Icons, gemischt oder Emojis */
   glyphs: Glyphs;
+  /** eigene untere Leiste (Bereiche in Reihenfolge), null = Standard */
+  navBar: ModuleKey[] | null;
 }
 
 export type Glyphs = 'icons' | 'hybrid' | 'emoji';

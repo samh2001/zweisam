@@ -543,4 +543,8 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE users ADD COLUMN glyphs TEXT NOT NULL DEFAULT 'hybrid';
   `,
+  // 3: persönliche untere Leiste (JSON-Liste der Bereiche, NULL = Standard)
+  `
+  ALTER TABLE users ADD COLUMN nav_bar TEXT;
+  `,
 ];

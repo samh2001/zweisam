@@ -33,6 +33,17 @@ describe('Konten, Sitzungen, Zugriff', () => {
     expect((await h.b.get('/api/me')).body.user.glyphs).toBe('hybrid');
   });
 
+  it('Untere Leiste je Person wählbar, sortierbar, zurücksetzbar', async () => {
+    expect((await h.a.get('/api/me')).body.user.navBar).toBe(null);
+    expect((await h.a.patch('/api/me/profile', { navBar: ['meals', 'shopping', 'dashboard'] })).status).toBe(200);
+    expect((await h.a.get('/api/me')).body.user.navBar).toEqual(['meals', 'shopping', 'dashboard']);
+    expect((await h.b.get('/api/me')).body.user.navBar).toBe(null);
+    expect((await h.a.patch('/api/me/profile', { navBar: ['meals', 'tasks', 'shopping', 'calendar', 'waste', 'board'] })).status).toBe(400);
+    expect((await h.a.patch('/api/me/profile', { navBar: ['gibtsnicht'] })).status).toBe(400);
+    expect((await h.a.patch('/api/me/profile', { navBar: null })).status).toBe(200);
+    expect((await h.a.get('/api/me')).body.user.navBar).toBe(null);
+  });
+
   it('Sitzungs-Cookie ist HttpOnly und SameSite', async () => {
     const c = new Client(h.app);
     const r = await c.post('/api/auth/login', { username: 'anna', password: PW_A });

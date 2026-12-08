@@ -2,12 +2,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import type { DesignSettings, HouseholdSettings, ModuleKey } from '@shared/settings';
-import { MODULES, MODULE_ORDER, PALETTES, PASTEL_PALETTES, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
+import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
 import { STATES } from '@shared/holidays';
 import { act } from '../../lib/actions';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/session';
-import { PageHead } from '../../shell/Shell';
+import { PageHead, useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
 import type { Glyphs } from '@shared/types';
@@ -284,6 +284,72 @@ function GlyphSetting() {
   );
 }
 
+/** Persönlich: welche Bereiche unten in der Leiste stehen und in welcher Reihenfolge */
+function NavBarSetting() {
+  const { me } = useSession();
+  const modules = useModules();
+  const u = me.user;
+  if (!u) return null;
+  const bar = bottomBar(modules, u.navBar, me.household.nav.highlight);
+  const others = modules.filter((k) => !bar.includes(k));
+  const save = (navBar: ModuleKey[] | null) => void act('PATCH', '/api/me/profile', { navBar }, { topics: ['users', 'me'], label: 'Leiste', ok: navBar ? undefined : 'Standard-Leiste wiederhergestellt' });
+  const move = (k: ModuleKey, dir: -1 | 1) => {
+    const l = [...bar];
+    const i = l.indexOf(k);
+    const j = i + dir;
+    if (j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    save(l);
+  };
+  const glyph = (k: ModuleKey) => <Glyph emoji={MODULE_LOOK[k].emoji} icon={MODULES[k].icon} size={20} level="nav" />;
+  return (
+    <div className="card col" style={{ gap: 8 }}>
+      <Field label="Leiste unten – nur für dich" help={`Bis zu ${BAR_MAX} Bereiche, in deiner Reihenfolge. Alles andere findest du unter „Mehr“. Gilt am Handy.`}>
+        <div className="bar-preview" aria-hidden>
+          {bar.map((k) => (
+            <span key={k}>
+              {glyph(k)}
+              <small>{MODULES[k].short}</small>
+            </span>
+          ))}
+          <span>
+            <Icon name="grid" size={20} />
+            <small>Mehr</small>
+          </span>
+        </div>
+      </Field>
+      <div className="col" role="list" aria-label="In der Leiste">
+        {bar.map((k, i) => (
+          <div key={k} role="listitem" className="row nav-order-row">
+            <span className="muted">{glyph(k)}</span>
+            <span className="grow">{MODULES[k].title}</span>
+            <IconButton icon="chevron-up" label={`${MODULES[k].short} nach vorne`} size="small" disabled={i === 0} onClick={() => move(k, -1)} />
+            <IconButton icon="chevron-down" label={`${MODULES[k].short} nach hinten`} size="small" disabled={i === bar.length - 1} onClick={() => move(k, 1)} />
+            <IconButton icon="minus" label={`${MODULES[k].short} aus der Leiste`} size="small" disabled={bar.length <= 1} onClick={() => save(bar.filter((x) => x !== k))} />
+          </div>
+        ))}
+      </div>
+      {others.length > 0 && (
+        <>
+          <div className="palette-sub">{bar.length >= BAR_MAX ? `Leiste ist voll (${BAR_MAX}) – erst einen Bereich herausnehmen` : 'Hinzufügen'}</div>
+          <div className="chips wrap">
+            {others.map((k) => (
+              <button key={k} type="button" className="chip" disabled={bar.length >= BAR_MAX} aria-label={`${MODULES[k].short} in die Leiste`} onClick={() => save([...bar, k])}>
+                <Icon name="plus" size={14} /> {MODULES[k].short}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {u.navBar && (
+        <Button size="small" variant="ghost" onClick={() => save(null)}>
+          Standard wiederherstellen
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Design() {
   const { me } = useSession();
   const [d, setD] = useState<DesignSettings>(me.household.design);
@@ -296,6 +362,7 @@ function Design() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <GlyphSetting />
+      <NavBarSetting />
       <div className="card col" style={{ gap: 12 }}>
         <Field label="Hell oder dunkel">
           <Segmented<DesignSettings['theme']>

@@ -31,6 +31,7 @@ import { auth, badRequest, forbidden, notFound, parse, requireUser, tooMany, una
 import { getHousehold, setHousehold, getMeta, setMeta, integrations } from '../lib/settings';
 import { dropSession, emit } from '../lib/bus';
 import { logActivity } from '../lib/activity';
+import { BAR_MAX, MODULES, type ModuleKey } from '@shared/settings';
 import { assertFile } from '../lib/files';
 import { seedHousehold } from '../services/seed';
 import { vapidPublicKey } from '../services/push';
@@ -73,6 +74,7 @@ const zProfile = z.object({
   emoji: z.string().max(16).nullable().optional(),
   avatar: z.string().max(64).nullable().optional(),
   glyphs: z.enum(['icons', 'hybrid', 'emoji']).optional(),
+  navBar: z.array(z.enum(Object.keys(MODULES) as [ModuleKey, ...ModuleKey[]])).min(1).max(BAR_MAX).nullable().optional(),
 });
 
 export function buildMe(req: FastifyRequest): Me {
@@ -248,7 +250,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (b.avatar) assertFile(b.avatar);
     const cur = db().prepare('SELECT * FROM users WHERE id = ?').get(uid) as Record<string, string | null>;
     db()
-      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, glyphs = ?, updated_at = ? WHERE id = ?')
+      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, glyphs = ?, nav_bar = ?, updated_at = ? WHERE id = ?')
       .run(
         b.name ?? cur.name,
         b.color ?? cur.color,
@@ -257,6 +259,7 @@ export async function authRoutes(app: FastifyInstance) {
         b.emoji !== undefined ? b.emoji : cur.emoji,
         b.avatar !== undefined ? b.avatar : cur.avatar_file,
         b.glyphs ?? cur.glyphs ?? 'hybrid',
+        b.navBar !== undefined ? (b.navBar ? JSON.stringify([...new Set(b.navBar)]) : null) : cur.nav_bar,
         nowIso(),
         uid,
       );
