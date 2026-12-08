@@ -7,6 +7,7 @@ import { actor, auth, badRequest, conflict, idParam, notFound, parse, zDate, zId
 import { assertFile } from '../lib/files';
 import { addItem, itemDto } from './shopping';
 import { addDays } from '@shared/dates';
+import { importRecipe } from '../services/recipeImport';
 import type { Dish, Ingredient, Meal } from '@shared/types';
 
 interface DishRow {
@@ -18,6 +19,9 @@ interface DishRow {
   favorite: number;
   tags: string;
   notes: string | null;
+  servings: number;
+  prep_minutes: number | null;
+  steps: string;
   version: number;
   deleted_at: string | null;
 }
@@ -29,6 +33,8 @@ interface MealRow {
   title: string;
   note: string | null;
   sort: number;
+  servings: number | null;
+  shopped_at: string | null;
   version: number;
 }
 
@@ -43,19 +49,23 @@ function dishDto(r: DishRow): Dish {
     favorite: !!r.favorite,
     tags: json<string[]>(r.tags, []),
     notes: r.notes,
+    servings: r.servings || 2,
+    prepMinutes: r.prep_minutes,
+    steps: json<string[]>(r.steps, []),
     lastPlanned: stats.last,
     timesPlanned: stats.n,
     version: r.version,
   };
 }
 
-const mealDto = (r: MealRow): Meal => ({ id: r.id, date: r.date, slot: r.slot, dishId: r.dish_id, title: r.title, note: r.note, sort: r.sort, version: r.version });
+const mealDto = (r: MealRow): Meal => ({ id: r.id, date: r.date, slot: r.slot, dishId: r.dish_id, title: r.title, note: r.note, sort: r.sort, servings: r.servings, shoppedAt: r.shopped_at, version: r.version });
 
 const zIngredient = z.object({
   name: z.string().trim().min(1).max(100),
   qty: z.number().positive().max(100000).nullable().optional().default(null),
   unit: z.string().trim().max(20).nullable().optional().default(null),
   category: z.string().trim().max(60).nullable().optional(),
+  note: z.string().trim().max(120).nullable().optional(),
 });
 const zDish = z.object({
   name: z.string().trim().min(1).max(120),
@@ -71,7 +81,11 @@ const zDish = z.object({
   favorite: z.boolean().optional(),
   tags: z.array(z.string().trim().max(30)).max(10).optional(),
   notes: z.string().max(2000).nullable().optional(),
+  servings: z.number().int().min(1).max(50).optional(),
+  prepMinutes: z.number().int().min(1).max(2000).nullable().optional(),
+  steps: z.array(z.string().trim().min(1).max(2000)).max(40).optional(),
 });
+const zServings = z.number().int().min(1).max(50).nullable().optional();
 const zSlot = z.enum(['breakfast', 'lunch', 'dinner', 'any']);
 
 export async function mealRoutes(app: FastifyInstance) {
@@ -98,9 +112,24 @@ export async function mealRoutes(app: FastifyInstance) {
     const now = nowIso();
     db()
       .prepare(
-        `INSERT INTO dishes (id, name, ingredients, recipe_url, photo_file, favorite, tags, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO dishes (id, name, ingredients, recipe_url, photo_file, favorite, tags, notes, servings, prep_minutes, steps, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, b.name, JSON.stringify(b.ingredients), b.recipeUrl ?? null, b.photo ?? null, b.favorite ? 1 : 0, JSON.stringify(b.tags ?? []), b.notes ?? null, now, now);
+      .run(
+        id,
+        b.name,
+        JSON.stringify(b.ingredients),
+        b.recipeUrl ?? null,
+        b.photo ?? null,
+        b.favorite ? 1 : 0,
+        JSON.stringify(b.tags ?? []),
+        b.notes ?? null,
+        b.servings ?? 2,
+        b.prepMinutes ?? null,
+        JSON.stringify(b.steps ?? []),
+        now,
+        now,
+      );
     emit(['meals']);
     return dishDto(db().prepare('SELECT * FROM dishes WHERE id = ?').get(id) as DishRow);
   });
@@ -115,7 +144,8 @@ export async function mealRoutes(app: FastifyInstance) {
     if (b.photo) assertFile(b.photo);
     db()
       .prepare(
-        `UPDATE dishes SET name = ?, ingredients = ?, recipe_url = ?, photo_file = ?, favorite = ?, tags = ?, notes = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+        `UPDATE dishes SET name = ?, ingredients = ?, recipe_url = ?, photo_file = ?, favorite = ?, tags = ?, notes = ?, servings = ?, prep_minutes = ?, steps = ?,
+         version = version + 1, updated_at = ? WHERE id = ?`,
       )
       .run(
         b.name ?? cur.name,
@@ -125,12 +155,22 @@ export async function mealRoutes(app: FastifyInstance) {
         b.favorite === undefined ? cur.favorite : b.favorite ? 1 : 0,
         b.tags ? JSON.stringify(b.tags) : cur.tags,
         b.notes !== undefined ? b.notes : cur.notes,
+        b.servings ?? cur.servings,
+        b.prepMinutes !== undefined ? b.prepMinutes : cur.prep_minutes,
+        b.steps ? JSON.stringify(b.steps) : cur.steps,
         nowIso(),
         id,
       );
     if (b.name && b.name !== cur.name) db().prepare('UPDATE meals SET title = ? WHERE dish_id = ?').run(b.name, id);
     emit(['meals']);
     return dishDto(db().prepare('SELECT * FROM dishes WHERE id = ?').get(id) as DishRow);
+  });
+
+  /** Rezept von einer Webseite übernehmen (nur Entwurf – gespeichert wird erst im Editor) */
+  app.post('/api/dishes/import', async (req) => {
+    auth(req);
+    const b = parse(z.object({ url: z.string().trim().min(8).max(500) }), req.body);
+    return importRecipe(b.url);
   });
 
   app.delete('/api/dishes/:id', async (req) => {
@@ -159,6 +199,7 @@ export async function mealRoutes(app: FastifyInstance) {
         dishId: zId.nullable().optional(),
         title: z.string().trim().max(120).optional(),
         note: z.string().trim().max(300).nullable().optional(),
+        servings: zServings,
       }),
       req.body,
     );
@@ -175,8 +216,8 @@ export async function mealRoutes(app: FastifyInstance) {
     const sort = (db().prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM meals WHERE date = ? AND slot = ?').get(b.date, b.slot) as { n: number }).n;
     const now = nowIso();
     db()
-      .prepare('INSERT INTO meals (id, date, slot, dish_id, title, note, sort, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, b.date, b.slot, b.dishId ?? null, title, b.note ?? null, sort, actor(req), now, now);
+      .prepare('INSERT INTO meals (id, date, slot, dish_id, title, note, sort, servings, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, b.date, b.slot, b.dishId ?? null, title, b.note ?? null, sort, b.servings ?? null, actor(req), now, now);
     emit(['meals']);
     return mealDto(db().prepare('SELECT * FROM meals WHERE id = ?').get(id) as MealRow);
   });
@@ -191,6 +232,8 @@ export async function mealRoutes(app: FastifyInstance) {
         dishId: zId.nullable().optional(),
         title: z.string().trim().max(120).optional(),
         note: z.string().trim().max(300).nullable().optional(),
+        servings: zServings,
+        shopped: z.boolean().optional(),
         baseVersion: z.number().int().optional(),
       }),
       req.body,
@@ -205,8 +248,18 @@ export async function mealRoutes(app: FastifyInstance) {
       title = d.name;
     }
     db()
-      .prepare('UPDATE meals SET date = ?, slot = ?, dish_id = ?, title = ?, note = ?, version = version + 1, updated_at = ? WHERE id = ?')
-      .run(b.date ?? cur.date, b.slot ?? cur.slot, b.dishId !== undefined ? b.dishId : cur.dish_id, title, b.note !== undefined ? b.note : cur.note, nowIso(), id);
+      .prepare('UPDATE meals SET date = ?, slot = ?, dish_id = ?, title = ?, note = ?, servings = ?, shopped_at = ?, version = version + 1, updated_at = ? WHERE id = ?')
+      .run(
+        b.date ?? cur.date,
+        b.slot ?? cur.slot,
+        b.dishId !== undefined ? b.dishId : cur.dish_id,
+        title,
+        b.note !== undefined ? b.note : cur.note,
+        b.servings !== undefined ? b.servings : cur.servings,
+        b.shopped === undefined ? cur.shopped_at : b.shopped ? (cur.shopped_at ?? nowIso()) : null,
+        nowIso(),
+        id,
+      );
     emit(['meals']);
     return mealDto(db().prepare('SELECT * FROM meals WHERE id = ?').get(id) as MealRow);
   });
@@ -239,13 +292,18 @@ export async function mealRoutes(app: FastifyInstance) {
   /** Ausgewählte Zutaten auf die Einkaufsliste */
   app.post('/api/meals/to-shopping', async (req) => {
     auth(req);
-    const b = parse(z.object({ items: z.array(zIngredient).min(1).max(80) }), req.body);
-    const res = tx(() =>
-      b.items.map((i) =>
+    const b = parse(z.object({ items: z.array(zIngredient).max(120), mealIds: z.array(zId).max(60).optional() }), req.body);
+    if (!b.items.length && !b.mealIds?.length) throw badRequest('Keine Zutaten ausgewählt');
+    const res = tx(() => {
+      const r = b.items.map((i) =>
         addItem({ name: i.name, qty: i.qty ?? null, unit: i.unit ?? null, category: i.category ?? undefined, via: 'meal', by: actor(req) }),
-      ),
-    )();
-    emit(['shopping']);
+      );
+      // geplante Essen als „eingekauft“ markieren, damit nichts doppelt auf die Liste kommt
+      const now = nowIso();
+      for (const id of b.mealIds ?? []) db().prepare('UPDATE meals SET shopped_at = ?, version = version + 1, updated_at = ? WHERE id = ?').run(now, now, id);
+      return r;
+    })();
+    emit(['shopping', 'meals']);
     return { items: res.map((r) => itemDto(r.item)), merged: res.filter((r) => r.merged).length };
   });
 }

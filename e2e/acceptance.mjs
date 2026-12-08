@@ -36,6 +36,7 @@ const appEnv = {
   WHATSAPP_PHONE_NUMBER_ID: '100000000000001',
   WHATSAPP_TOKEN: 'e2e-nur-fuer-tests',
   ANTHROPIC_BASE_URL: mock.base,
+  RECIPE_IMPORT_ALLOW_LOCAL: '1',
 };
 const env = { ...process.env, ...appEnv };
 delete env.ANTHROPIC_API_KEY;

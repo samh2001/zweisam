@@ -179,6 +179,8 @@ export interface Ingredient {
   qty: number | null;
   unit: string | null;
   category?: string | null;
+  /** z. B. „fein gehackt“ */
+  note?: string | null;
 }
 
 export interface Dish {
@@ -190,6 +192,12 @@ export interface Dish {
   favorite: boolean;
   tags: string[];
   notes: string | null;
+  /** Portionen, für die die Mengen gelten */
+  servings: number;
+  /** Zubereitungszeit in Minuten */
+  prepMinutes: number | null;
+  /** Zubereitungsschritte */
+  steps: string[];
   lastPlanned: DateStr | null;
   timesPlanned: number;
   version: number;
@@ -203,6 +211,10 @@ export interface Meal {
   title: string;
   note: string | null;
   sort: number;
+  /** Portionen für dieses Essen (null = wie im Rezept) */
+  servings: number | null;
+  /** Zutaten schon auf die Einkaufsliste gesetzt */
+  shoppedAt: string | null;
   version: number;
 }
 

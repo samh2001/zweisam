@@ -547,4 +547,12 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE users ADD COLUMN nav_bar TEXT;
   `,
+  // 4: Rezepte (Portionen, Zeit, Schritte) und Portionen/Einkaufsstatus je geplantem Essen
+  `
+  ALTER TABLE dishes ADD COLUMN servings INTEGER NOT NULL DEFAULT 2;
+  ALTER TABLE dishes ADD COLUMN prep_minutes INTEGER;
+  ALTER TABLE dishes ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE meals ADD COLUMN servings INTEGER;
+  ALTER TABLE meals ADD COLUMN shopped_at TEXT;
+  `,
 ];

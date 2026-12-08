@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 39 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 42 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
           auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 99 Servertests
+npx vitest run                      # 106 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 39/39.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 42/42.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -80,6 +80,14 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 9g. **Push:** `sw.js` zeigt mit Ton/Vibration (`silent:false`, `vibrate`, `renotify`), Badge `badge-96.png`, App-Zähler;
    Server sendet `urgency: 'high'`, VAPID-Absender `VAPID_SUBJECT` oder neutrale mailto (Apple lehnt lokale ab).
    Installierte App fragt einmal nach (`PushPrompt` in Shell). iPhone: nur als Home-Bildschirm-App (iOS ≥ 16.4).
+9i. **Rezepte** (`web/src/pages/meals/Recipe.tsx`, Fachlogik `shared/meals.ts`): Gericht = Rezept mit `servings`,
+   `prepMinutes`, `steps[]`, Zutaten `{name, qty, unit, note}`. Zutaten immer über `parseIngredientLine(s)` erfassen
+   („200 g Mehl“, „½ Bund Petersilie, gehackt“), Anzeige mit `formatQtyUnit`, Umrechnen mit `scaleQty`. Einkauf nur über
+   `collectIngredients(meals, dishes)` (rechnet Portionen um, fasst g/kg + ml/l zusammen, Vorrat `isPantry` nicht
+   vorausgewählt) → `POST /api/meals/to-shopping {items, mealIds}` setzt `meals.shopped_at`. Essen kann eigene
+   Portionen haben (`meals.servings`, NULL = Rezept). Import `POST /api/dishes/import` liest schema.org/Recipe (JSON-LD)
+   über `safeFetchText` (nur https, keine privaten Adressen; Test: `RECIPE_IMPORT_ALLOW_LOCAL=1`), speichert nichts.
+   `Sheet` darf beim Tippen nie den Fokus holen (Effekt hängt nur an `open`, `onClose` über Ref) – sonst geht die Tastatur zu.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

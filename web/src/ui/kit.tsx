@@ -85,6 +85,10 @@ export function Sheet({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // onClose ist oft eine Inline-Funktion: über eine Ref lesen, sonst läuft der Effekt bei jedem Tastendruck neu,
+  // holt den Fokus ins Blatt zurück und schließt am Handy die Tastatur.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     openSheets++;
@@ -93,19 +97,23 @@ export function Sheet({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && dismissable) {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
     // Fokus in das Blatt (nicht auf Eingabefelder, damit die Tastatur am Handy nicht aufspringt)
-    setTimeout(() => ref.current?.focus({ preventScroll: true }), 30);
+    const t = setTimeout(() => {
+      // nur, wenn nicht schon ein Feld im Blatt fokussiert ist (z. B. autoFocus)
+      if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
+    }, 30);
     return () => {
+      clearTimeout(t);
       window.removeEventListener('keydown', onKey);
       openSheets--;
       if (!openSheets) document.body.style.overflow = '';
       prev?.focus?.({ preventScroll: true });
     };
-  }, [open, onClose, dismissable]);
+  }, [open, dismissable]);
   useSwipeDown(ref, open && dismissable, onClose);
   if (!open) return null;
   return createPortal(
@@ -338,6 +346,24 @@ export interface MenuItem {
   onClick: () => void;
   hidden?: boolean;
 }
+/** Zahl mit − / + (z. B. Portionen) */
+export function Stepper({ value, onChange, min = 1, max = 99, label, unit }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string; unit?: (v: number) => string }) {
+  return (
+    <div className="stepper" role="group" aria-label={label}>
+      <button type="button" className="icon-btn" aria-label={`${label} weniger`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}>
+        <Icon name="minus" size={18} />
+      </button>
+      <span className="stepper-v num" aria-live="polite">
+        {value}
+        {unit && <small> {unit(value)}</small>}
+      </span>
+      <button type="button" className="icon-btn" aria-label={`${label} mehr`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}>
+        <Icon name="plus" size={18} />
+      </button>
+    </div>
+  );
+}
+
 /** Lange gedrückt halten (Touch) oder Rechtsklick → Menü. Unterdrückt danach den normalen Klick. */
 export function useLongPress(onLong: (el: HTMLElement) => void, ms = 460) {
   const st = useRef<{ t: number | null; x: number; y: number; fired: boolean }>({ t: null, x: 0, y: 0, fired: false });

@@ -117,6 +117,15 @@ export function startMock() {
     }
     if (url.pathname === '/v1/search') return send(200, { results: [{ name: 'Musterstadt', latitude: 50.1, longitude: 8.6, admin1: 'Hessen', country: 'Deutschland' }] });
 
+    // ---- Rezeptseite mit schema.org-Daten (Rezept-Import)
+    if (url.pathname === '/rezept/linsensuppe') {
+      const ld = { '@context': 'https://schema.org', '@type': 'Recipe', name: 'Rote Linsensuppe', recipeYield: '4 Portionen', totalTime: 'PT35M',
+        recipeIngredient: ['250 g rote Linsen', '1 Zwiebel', '2 EL Olivenöl', '800 ml Gemüsebrühe', '1 Dose Kokosmilch (400 ml)', '1 TL Kreuzkümmel'],
+        recipeInstructions: [{ '@type': 'HowToStep', text: 'Zwiebel würfeln und im Öl glasig dünsten.' }, { '@type': 'HowToStep', text: 'Linsen und Brühe dazu, 20 Minuten köcheln.' }, { '@type': 'HowToStep', text: 'Kokosmilch einrühren, pürieren, abschmecken.' }] };
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Linsensuppe</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body>Rezept</body></html>`);
+    }
+
     // ---- WhatsApp Cloud API
     const wm = /^\/([^/]+)\/messages$/.exec(url.pathname);
     if (wm && req.method === 'POST') {

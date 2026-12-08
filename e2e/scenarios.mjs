@@ -577,6 +577,113 @@ export async function runScenarios(c) {
     await waitFor(async () => (await barLabels(A)).includes('Kalender'), { timeout: 5000, msg: 'Standard nicht wiederhergestellt' });
   });
 
+  await check('Rezept anlegen: Titel tippen ohne Fokusverlust, Zutaten eintippen und einfügen, Schritte', async () => {
+    await go(A, '/essen');
+    await A.getByRole('button', { name: 'Rezepte', exact: true }).click();
+    await A.getByRole('button', { name: 'Neues Rezept' }).click();
+    const title = A.getByLabel('Name des Rezepts');
+    await title.click();
+    await title.pressSequentially('Ofengemüse mit Feta', { delay: 15 });
+    assert(await title.evaluate((el) => document.activeElement === el), 'Titelfeld hat beim Tippen den Fokus verloren');
+    assert((await title.inputValue()) === 'Ofengemüse mit Feta', `Titel: ${await title.inputValue()}`);
+    await A.getByRole('button', { name: 'Portionen mehr' }).click(); // 3
+    await A.getByRole('button', { name: 'Portionen weniger' }).click(); // 2
+    await A.getByRole('button', { name: '45', exact: true }).click();
+    const ing = A.getByLabel('Zutat hinzufügen');
+    await ing.fill('500 g Kartoffeln');
+    await A.getByText('Wird zu:').waitFor({ timeout: 3000 });
+    await ing.press('Enter');
+    await ing.fill('1 Pck. Feta, gewürfelt');
+    await ing.press('Enter');
+    assert(await ing.evaluate((el) => document.activeElement === el), 'Zutatenfeld verliert nach Enter den Fokus');
+    // mehrere Zeilen einfügen
+    await ing.evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', '2 Paprika\n½ Bund Thymian\n3 EL Olivenöl');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await waitFor(async () => (await A.locator('.ing-row').count()) === 5, { timeout: 3000, msg: `Zutaten: ${await A.locator('.ing-row').count()}` });
+    await A.locator('.ing-rows').scrollIntoViewIfNeeded();
+    await shot(A, 'handy-rezept-zutaten');
+    await A.getByLabel('Neuer Schritt').fill('Gemüse schneiden, mit Öl und Thymian mischen.');
+    await A.getByRole('button', { name: 'Schritt hinzufügen' }).click();
+    await A.getByLabel('Neuer Schritt').fill('40 Minuten bei 200 °C backen, Feta zerbröseln und 10 Minuten mitbacken.');
+    await A.getByRole('button', { name: 'Schritt hinzufügen' }).click();
+    await A.getByRole('button', { name: 'vegetarisch', exact: true }).click();
+    await shot(A, 'handy-rezept-editor');
+    await A.getByRole('button', { name: 'Speichern' }).click();
+    // nach dem Speichern öffnet sich die Ansicht
+    await A.locator('.ing-list li').first().waitFor({ timeout: 5000 });
+    const d = (await api(A, 'GET', '/api/dishes')).json.find((x) => x.name === 'Ofengemüse mit Feta');
+    assert(d && d.servings === 2 && d.prepMinutes === 45 && d.steps.length === 2 && d.tags.includes('vegetarisch'), `Rezept: ${JSON.stringify(d)}`);
+    const k = d.ingredients.find((i) => i.name === 'Kartoffeln');
+    const f = d.ingredients.find((i) => i.name === 'Feta');
+    assert(k?.qty === 500 && k.unit === 'g', `Kartoffeln: ${JSON.stringify(k)}`);
+    assert(f?.unit === 'Pck' && f.note === 'gewürfelt', `Feta: ${JSON.stringify(f)}`);
+    assert(d.ingredients.find((i) => i.name === 'Thymian')?.qty === 0.5, 'halber Bund nicht erkannt');
+    // Portionen verdoppeln rechnet Mengen um
+    await A.getByRole('button', { name: 'Portionen mehr' }).click();
+    await A.getByRole('button', { name: 'Portionen mehr' }).click();
+    await waitFor(async () => (await A.locator('.ing-list li', { hasText: 'Kartoffeln' }).innerText()).includes('1 kg'), { timeout: 3000, msg: 'Menge nicht umgerechnet' });
+    await shot(A, 'handy-rezept-ansicht');
+    await A.getByRole('button', { name: 'Schließen' }).last().click();
+    await A.locator('.recipe-card', { hasText: 'Ofengemüse mit Feta' }).waitFor({ timeout: 5000 });
+    await shot(A, 'handy-rezepte');
+  });
+
+  await check('Rezept von Webseite übernehmen', async () => {
+    await go(A, '/essen');
+    await A.getByRole('button', { name: 'Rezepte', exact: true }).click();
+    await A.getByRole('button', { name: 'Neues Rezept' }).click();
+    await A.getByRole('button', { name: /Rezept von Webseite übernehmen/ }).click();
+    await A.getByLabel('Link zum Rezept').fill(`${mock.base}/rezept/linsensuppe`);
+    await A.getByRole('button', { name: 'Übernehmen' }).click();
+    await waitFor(async () => (await A.getByLabel('Name des Rezepts').inputValue()) === 'Rote Linsensuppe', { timeout: 8000, msg: 'Titel nicht übernommen' });
+    assert((await A.locator('.ing-row').count()) === 6, `Zutaten ${await A.locator('.ing-row').count()}`);
+    assert((await A.locator('.step-edit:not(.step-new)').count()) === 3, 'Schritte fehlen');
+    await A.getByRole('button', { name: 'Speichern' }).click();
+    await A.locator('.ing-list li').first().waitFor({ timeout: 5000 });
+    const d = (await api(A, 'GET', '/api/dishes')).json.find((x) => x.name === 'Rote Linsensuppe');
+    assert(d?.servings === 4 && d.prepMinutes === 35, `Import: ${JSON.stringify(d)}`);
+    await A.getByRole('button', { name: 'Schließen' }).last().click();
+  });
+
+  await check('Rezepte für die Woche planen und Zutaten zusammengefasst auf die Einkaufsliste', async () => {
+    const dishes = (await api(A, 'GET', '/api/dishes')).json;
+    const soup = dishes.find((x) => x.name === 'Rote Linsensuppe');
+    // Suppe per API für 2 statt 4 Portionen, Ofengemüse über die Oberfläche
+    const r = await api(A, 'POST', '/api/meals', { id: crypto.randomUUID(), date: isoToday(), slot: 'any', dishId: soup.id, servings: 2 });
+    assert(r.status === 200 || r.status === 201, `Suppe planen ${r.status}`);
+    await go(A, '/essen');
+    await A.getByRole('button', { name: 'Rezepte', exact: true }).click();
+    await A.locator('.recipe-card', { hasText: 'Ofengemüse mit Feta' }).click();
+    await A.getByRole('button', { name: 'Planen' }).click();
+    await A.locator('.day-pick button').first().click();
+    await A.getByRole('button', { name: 'Woche', exact: true }).click();
+    await A.locator('.shop-banner').waitFor({ timeout: 8000 });
+    assert((await A.locator('.shop-banner').innerText()).includes('2 Essen'), `Banner: ${await A.locator('.shop-banner').innerText()}`);
+    await A.waitForTimeout(600);
+    await shot(A, 'handy-essen-woche');
+    await A.locator('.shop-banner').click();
+    const sheet = A.locator('.sheet').last();
+    await sheet.getByText('Kartoffeln').waitFor({ timeout: 5000 });
+    const olive = sheet.locator('.shop-pick', { hasText: 'Olivenöl' });
+    // Olivenöl kommt in beiden Rezepten vor (EL) → zusammengefasst, als Vorrat nicht vorausgewählt
+    assert((await olive.count()) === 1, `Olivenöl ${await olive.count()}×`);
+    assert((await olive.locator('.check').getAttribute('aria-checked')) === 'false', 'Vorrat ist vorausgewählt');
+    assert((await olive.innerText()).includes('Ofengemüse') && (await olive.innerText()).includes('Linsensuppe'), 'Herkunft fehlt');
+    const lentils = await sheet.locator('.shop-pick').filter({ has: A.getByText('Rote Linsen', { exact: true }) }).innerText();
+    assert(lentils.includes('125 g'), `Linsen nicht halbiert: ${lentils}`);
+    await A.waitForTimeout(600);
+    await shot(A, 'handy-essen-einkauf');
+    await sheet.getByRole('button', { name: /auf die Liste/ }).click();
+    await waitFor(async () => (await shoppingItems(A)).some((i) => i.name === 'Kartoffeln' && i.status === 'open'), { timeout: 8000, msg: 'Kartoffeln nicht auf der Liste' });
+    const items = await shoppingItems(A);
+    assert(!items.some((i) => i.name === 'Olivenöl' && i.status === 'open'), 'Vorrat trotzdem auf der Liste');
+    await A.locator('.shop-banner.done').waitFor({ timeout: 8000 });
+    assert((await A.locator('.meal-shopped').count()) >= 2, 'Essen nicht als eingekauft markiert');
+  });
+
   console.log('\nRobustheit');
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');
