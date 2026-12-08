@@ -1,0 +1,70 @@
+/** Farbwelt, Hell/Dunkel (auch nach Uhrzeit), Dichte und Bewegung als Attribute/Variablen am <html>. */
+import { PALETTES, type DesignSettings } from '@shared/settings';
+import { inWindow, nowIn, parseTime } from '@shared/dates';
+
+function hexToRgb(h: string): [number, number, number] {
+  const m = h.replace('#', '');
+  const v = m.length === 3 ? m.split('').map((c) => c + c).join('') : m;
+  return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
+}
+function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** Schrift auf Akzentfarbe: weiß oder dunkel, je nach Kontrast */
+export function inkFor(hex: string): string {
+  try {
+    return luminance(hex) > 0.42 ? '#14201b' : '#ffffff';
+  } catch {
+    return '#ffffff';
+  }
+}
+
+export function isDarkNow(d: DesignSettings, tz: string): boolean {
+  if (d.theme === 'dark') return true;
+  if (d.theme === 'light') return false;
+  if (d.theme === 'time') {
+    const n = nowIn(tz);
+    return inWindow(n.minutes, d.darkFrom, d.darkTo);
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+export function applyTheme(d: DesignSettings, tz: string, opts: { wall: boolean }) {
+  const root = document.documentElement;
+  const dark = isDarkNow(d, tz);
+  const pal = PALETTES[d.palette] ?? PALETTES.salbei;
+  const accent = d.accent ?? (dark ? pal.accentDark : pal.accent);
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-ink', inkFor(accent));
+  root.style.setProperty('--bg', dark ? pal.tintDark : pal.tint);
+  root.style.setProperty('--fs', String(Math.min(1.4, Math.max(0.85, d.fontScale || 1))));
+  root.dataset.bg = d.background;
+  root.dataset.cards = d.cardStyle;
+  root.dataset.density = d.density;
+  // „volle Bewegung“ respektiert trotzdem die Systemeinstellung „Bewegung reduzieren“
+  root.dataset.motion = d.animations === 'full' ? 'auto' : d.animations;
+  if (opts.wall) root.dataset.wall = '1';
+  else delete root.dataset.wall;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? pal.tintDark : pal.tint);
+}
+
+export function motionAllowed(): boolean {
+  const m = document.documentElement.dataset.motion;
+  if (m === 'off' || m === 'reduced') return false;
+  return !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+}
+
+/** Minuten bis zum nächsten Hell/Dunkel-Wechsel nach Uhrzeit (für Zeitgeber) */
+export function msUntilNextSwitch(d: DesignSettings, tz: string): number {
+  if (d.theme !== 'time') return 10 * 60_000;
+  const n = nowIn(tz);
+  const now = n.minutes;
+  const cand = [parseTime(d.darkFrom), parseTime(d.darkTo)].map((t) => (t - now + 1440) % 1440 || 1440);
+  return Math.max(30_000, Math.min(...cand) * 60_000 - n.ss * 1000 + 1000);
+}

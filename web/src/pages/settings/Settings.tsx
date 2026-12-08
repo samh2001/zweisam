@@ -1,0 +1,743 @@
+/** Einstellungen: übersichtlich gruppiert, Details erst beim Öffnen eines Bereichs. */
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import type { DesignSettings, HouseholdSettings, ModuleKey } from '@shared/settings';
+import { MODULES, MODULE_ORDER, PALETTES, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
+import { STATES } from '@shared/holidays';
+import { act } from '../../lib/actions';
+import { api } from '../../lib/api';
+import { useSession } from '../../lib/session';
+import { PageHead } from '../../shell/Shell';
+import { Icon } from '../../ui/icons';
+import { Avatar, Button, Chips, Field, IconButton, Segmented, Sheet, ToggleRow, confirmDialog } from '../../ui/kit';
+import { PhotoField } from '../../ui/PhotoField';
+import { ProfileFields, type ProfileDraft } from '../auth/ProfileFields';
+import { PasswordInput, passwordHint } from '../auth/PasswordInput';
+import { CalendarSettings } from '../calendar/Calendar';
+import { logoutAndClear } from '../../App';
+import { NotifySettings } from './Notify';
+import { DevicesSettings, PeopleSettings, SessionsSettings, WallSettingsPage } from './Devices';
+import { DataSettings, IntegrationsSettings } from './Data';
+
+interface SectionDef {
+  path: string;
+  title: string;
+  icon: string;
+  sub: string;
+  user?: boolean;
+  owner?: boolean;
+}
+
+const SECTIONS: SectionDef[] = [
+  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Passwort, PIN', user: true },
+  { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
+  { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Hell/Dunkel, Farben, Schrift' },
+  { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
+  { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Sterne, Finanzen …' },
+  { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' },
+  { path: 'benachrichtigungen', title: 'Benachrichtigungen', icon: 'bell', sub: 'Push, WhatsApp, Ruhezeiten' },
+  { path: 'wandtablet', title: 'Wandtablet', icon: 'tablet', sub: 'Scanner, Privatsphäre, Nachtmodus' },
+  { path: 'sitzungen', title: 'Geräte & Anmeldungen', icon: 'smartphone', sub: 'Wo du angemeldet bist', user: true },
+  { path: 'verbindungen', title: 'Verbindungen', icon: 'plug', sub: 'Google, WhatsApp, Belegerkennung', user: true },
+  { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Sicherung, Export, Löschen', user: true },
+];
+
+export default function Settings() {
+  return (
+    <Routes>
+      <Route index element={<Index />} />
+      <Route path="profil" element={<Page title="Profil & Sicherheit"><Profile /></Page>} />
+      <Route path="personen" element={<Page title="Personen"><PeopleSettings /></Page>} />
+      <Route path="design" element={<Page title="Aussehen"><Design /></Page>} />
+      <Route path="haushalt" element={<Page title="Haushalt"><Household /></Page>} />
+      <Route path="module" element={<Page title="Module"><Modules /></Page>} />
+      <Route path="kalender" element={<Page title="Kalender"><CalendarSettings /></Page>} />
+      <Route path="benachrichtigungen" element={<Page title="Benachrichtigungen"><NotifySettings /></Page>} />
+      <Route path="wandtablet" element={<Page title="Wandtablet"><WallOrDevices /></Page>} />
+      <Route path="sitzungen" element={<Page title="Geräte & Anmeldungen"><SessionsSettings /></Page>} />
+      <Route path="verbindungen" element={<Page title="Verbindungen"><IntegrationsSettings /></Page>} />
+      <Route path="daten" element={<Page title="Daten & Sicherung"><DataSettings /></Page>} />
+      <Route path="*" element={<Navigate to="/einstellungen" replace />} />
+    </Routes>
+  );
+}
+
+function WallOrDevices() {
+  const { isWall } = useSession();
+  return isWall ? <WallSettingsPage /> : <DevicesSettings />;
+}
+
+function Page({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <PageHead title={title} back="/einstellungen" />
+      <div className="settings-page">{children}</div>
+    </>
+  );
+}
+
+function Index() {
+  const { me, isWall } = useSession();
+  const list = SECTIONS.filter((s) => !(s.user && isWall));
+  return (
+    <>
+      <PageHead title="Einstellungen" />
+      {me.user && (
+        <Link to="profil" className="card row settings-me">
+          <Avatar person={me.user} size="big" />
+          <div className="grow">
+            <div className="strong">{me.user.name}</div>
+            <div className="small muted">@{me.user.username}</div>
+          </div>
+          <Icon name="chevron-right" size={18} className="muted" />
+        </Link>
+      )}
+      <div className="settings-list">
+        {list.map((s) => (
+          <Link key={s.path} to={s.path} className="settings-item">
+            <span className="settings-ico">
+              <Icon name={s.icon} size={20} />
+            </span>
+            <span className="grow">
+              <span className="strong">{s.title}</span>
+              <span className="small muted">{s.sub}</span>
+            </span>
+            <Icon name="chevron-right" size={18} className="muted" />
+          </Link>
+        ))}
+      </div>
+      {me.user && (
+        <Button variant="ghost" icon="log-out" block onClick={() => void logoutAndClear()} style={{ marginTop: 16 }}>
+          Abmelden
+        </Button>
+      )}
+      <div className="tiny muted center" style={{ marginTop: 18 }}>
+        Zweisam · Version {me.version}
+      </div>
+    </>
+  );
+}
+
+/** Haushaltseinstellung speichern (PIN am Wandtablet wird bei Bedarf abgefragt) */
+export function saveHousehold(patch: Partial<Record<keyof HouseholdSettings, unknown>>, ok = 'Gespeichert') {
+  return act('PATCH', '/api/settings/household', patch, { topics: ['settings', 'me'], label: 'Einstellungen', ok });
+}
+
+// ---------------------------------------------------------------- Profil
+
+function Profile() {
+  const { me } = useSession();
+  const u = me.user!;
+  const [p, setP] = useState<ProfileDraft>({ name: u.name, color: u.color, emoji: u.emoji });
+  const [avatar, setAvatar] = useState<string | null>(u.avatar);
+  const [pw, setPw] = useState(false);
+  const [pin, setPin] = useState(false);
+  const dirty = p.name !== u.name || p.color !== u.color || p.emoji !== u.emoji || avatar !== u.avatar;
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <div className="card col" style={{ gap: 12 }}>
+        <ProfileFields value={p} onChange={setP} />
+        <Field label="Foto (optional)">
+          <PhotoField value={avatar} onChange={setAvatar} label="Profilfoto" />
+        </Field>
+        <Button
+          variant="primary"
+          disabled={!dirty || !p.name.trim()}
+          onClick={() => void act('PATCH', '/api/me/profile', { name: p.name.trim(), color: p.color, accent: p.color, emoji: p.emoji, avatar }, { topics: ['users'], label: 'Profil', ok: 'Profil gespeichert' })}
+        >
+          Speichern
+        </Button>
+      </div>
+      <div className="card col" style={{ gap: 4 }}>
+        <button type="button" className="settings-item" onClick={() => setPw(true)}>
+          <span className="settings-ico">
+            <Icon name="key" size={20} />
+          </span>
+          <span className="grow">
+            <span className="strong">Passwort ändern</span>
+          </span>
+          <Icon name="chevron-right" size={18} className="muted" />
+        </button>
+        <button type="button" className="settings-item" onClick={() => setPin(true)}>
+          <span className="settings-ico">
+            <Icon name="lock" size={20} />
+          </span>
+          <span className="grow">
+            <span className="strong">PIN fürs Wandtablet</span>
+            <span className="small muted">{u.hasPin ? 'festgelegt' : 'noch keine PIN'}</span>
+          </span>
+          <Icon name="chevron-right" size={18} className="muted" />
+        </button>
+      </div>
+      {pw && <PasswordSheet onClose={() => setPw(false)} />}
+      {pin && <PinSheet has={u.hasPin} onClose={() => setPin(false)} />}
+    </div>
+  );
+}
+
+function PasswordSheet({ onClose }: { onClose: () => void }) {
+  const { me } = useSession();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [rep, setRep] = useState('');
+  const hint = next ? passwordHint(next, me.user!.username) : null;
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Passwort ändern"
+      footer={
+        <Button
+          variant="primary"
+          block
+          disabled={!cur || !next || !!hint || next !== rep}
+          onClick={async () => {
+            const r = await act<{ endedSessions: number }>('POST', '/api/me/password', { current: cur, next }, { topics: [], label: 'Passwort', silent: false });
+            if (r.ok) onClose();
+          }}
+        >
+          Ändern
+        </Button>
+      }
+    >
+      <Field label="Aktuelles Passwort">
+        <PasswordInput value={cur} onChange={setCur} autoComplete="current-password" />
+      </Field>
+      <Field label="Neues Passwort" error={hint}>
+        <PasswordInput value={next} onChange={setNext} autoComplete="new-password" />
+      </Field>
+      <Field label="Wiederholen" error={rep && rep !== next ? 'stimmt nicht überein' : null}>
+        <PasswordInput value={rep} onChange={setRep} autoComplete="new-password" />
+      </Field>
+      <div className="small muted">Andere Geräte werden dabei abgemeldet (das Wandtablet nicht).</div>
+    </Sheet>
+  );
+}
+
+function PinSheet({ has, onClose }: { has: boolean; onClose: () => void }) {
+  const [pin, setPin] = useState('');
+  const [password, setPassword] = useState('');
+  const save = async (value: string | null) => {
+    const r = await act('POST', '/api/me/pin', { pin: value, password }, { topics: ['users'], label: 'PIN', ok: value ? 'PIN gespeichert' : 'PIN entfernt' });
+    if (r.ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="PIN fürs Wandtablet"
+      footer={
+        <div className="row" style={{ width: '100%' }}>
+          {has && (
+            <Button variant="ghost" disabled={!password} onClick={() => void save(null)}>
+              PIN entfernen
+            </Button>
+          )}
+          <span className="spacer" />
+          <Button variant="primary" disabled={!/^\d{4,8}$/.test(pin) || !password} onClick={() => void save(pin)}>
+            Speichern
+          </Button>
+        </div>
+      }
+    >
+      <Field label="PIN (4–8 Ziffern)" help="Am Wandtablet schützt die PIN Finanzen, private Einträge und Einstellungen.">
+        <input className="input input-big" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} style={{ letterSpacing: '0.4em' }} />
+      </Field>
+      <Field label="Zur Bestätigung: dein Passwort">
+        <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
+      </Field>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Aussehen
+
+function Design() {
+  const { me } = useSession();
+  const [d, setD] = useState<DesignSettings>(me.household.design);
+  useEffect(() => setD(me.household.design), [me.household.design]);
+  const set = (patch: Partial<DesignSettings>) => {
+    const next = { ...d, ...patch };
+    setD(next);
+    void saveHousehold({ design: patch }, 'Aussehen gespeichert');
+  };
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <div className="card col" style={{ gap: 12 }}>
+        <Field label="Hell oder dunkel">
+          <Segmented<DesignSettings['theme']>
+            value={d.theme}
+            onChange={(theme) => set({ theme })}
+            options={[
+              { value: 'light', label: 'Hell', icon: 'sun' },
+              { value: 'dark', label: 'Dunkel', icon: 'moon' },
+              { value: 'system', label: 'Gerät' },
+              { value: 'time', label: 'Nach Uhrzeit', icon: 'clock' },
+            ]}
+          />
+        </Field>
+        {d.theme === 'time' && (
+          <div className="grid-2">
+            <Field label="Dunkel ab">
+              <input className="input" type="time" value={d.darkFrom} onChange={(e) => e.target.value && set({ darkFrom: e.target.value })} />
+            </Field>
+            <Field label="Hell ab">
+              <input className="input" type="time" value={d.darkTo} onChange={(e) => e.target.value && set({ darkTo: e.target.value })} />
+            </Field>
+          </div>
+        )}
+      </div>
+      <div className="card col" style={{ gap: 12 }}>
+        <Field label="Farbwelt">
+          <div className="palette-grid">
+            {(Object.keys(PALETTES) as Array<keyof typeof PALETTES>).map((k) => (
+              <button key={k} type="button" className="palette-pick" aria-pressed={d.palette === k && !d.accent} onClick={() => set({ palette: k, accent: null })}>
+                <span className="palette-dot" style={{ background: PALETTES[k].accent }} />
+                {PALETTES[k].name}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label="Hintergrund">
+          <Segmented<DesignSettings['background']>
+            value={d.background}
+            onChange={(background) => set({ background })}
+            options={[
+              { value: 'plain', label: 'Schlicht' },
+              { value: 'soft', label: 'Weich' },
+              { value: 'dots', label: 'Punkte' },
+              { value: 'paper', label: 'Papier' },
+            ]}
+          />
+        </Field>
+        <Field label="Karten">
+          <Segmented<DesignSettings['cardStyle']>
+            value={d.cardStyle}
+            onChange={(cardStyle) => set({ cardStyle })}
+            options={[
+              { value: 'soft', label: 'Schatten' },
+              { value: 'flat', label: 'Flach' },
+              { value: 'outline', label: 'Rahmen' },
+            ]}
+          />
+        </Field>
+      </div>
+      <div className="card col" style={{ gap: 12 }}>
+        <Field label={`Schriftgröße ${Math.round(d.fontScale * 100)} %`}>
+          <input type="range" min={0.85} max={1.4} step={0.05} value={d.fontScale} onChange={(e) => setD({ ...d, fontScale: Number(e.target.value) })} onPointerUp={() => set({ fontScale: d.fontScale })} onKeyUp={() => set({ fontScale: d.fontScale })} />
+        </Field>
+        <Field label="Abstände">
+          <Segmented<DesignSettings['density']>
+            value={d.density}
+            onChange={(density) => set({ density })}
+            options={[
+              { value: 'compact', label: 'Kompakt' },
+              { value: 'normal', label: 'Normal' },
+              { value: 'comfy', label: 'Luftig' },
+            ]}
+          />
+        </Field>
+        <Field label="Bewegung" help="„Reduziert“ folgt auch der Systemeinstellung „Bewegung reduzieren“.">
+          <Segmented<DesignSettings['animations']>
+            value={d.animations}
+            onChange={(animations) => set({ animations })}
+            options={[
+              { value: 'full', label: 'Voll' },
+              { value: 'reduced', label: 'Reduziert' },
+              { value: 'off', label: 'Aus' },
+            ]}
+          />
+        </Field>
+        <ToggleRow label="Töne" checked={d.sounds} onChange={(sounds) => set({ sounds })} />
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Haushalt
+
+interface GeoResult {
+  name: string;
+  lat: number;
+  lon: number;
+  detail: string;
+}
+
+function Household() {
+  const { me } = useSession();
+  const h = me.household;
+  const [name, setName] = useState(h.name);
+  const [tz, setTz] = useState(h.timezone);
+  const [geoQ, setGeoQ] = useState('');
+  const [geo, setGeo] = useState<GeoResult[] | null>(null);
+  const [order, setOrder] = useState<ModuleKey[]>(h.nav.order);
+  useEffect(() => setOrder(h.nav.order), [h.nav.order]);
+  const search = async () => {
+    if (geoQ.trim().length < 2) return;
+    try {
+      setGeo(await api<GeoResult[]>('GET', `/api/geocode?q=${encodeURIComponent(geoQ.trim())}`));
+    } catch {
+      setGeo([]);
+    }
+  };
+  const moveNav = (k: ModuleKey, dir: -1 | 1) => {
+    const l = [...order];
+    const i = l.indexOf(k);
+    const j = i + dir;
+    if (j < 1 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    setOrder(l);
+    void saveHousehold({ nav: { order: l } }, 'Menü gespeichert');
+  };
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <div className="card col" style={{ gap: 12 }}>
+        <Field label="Name des Haushalts">
+          <div className="row" style={{ gap: 6 }}>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+            {name !== h.name && name.trim() && (
+              <Button variant="primary" onClick={() => void saveHousehold({ name: name.trim() })}>
+                OK
+              </Button>
+            )}
+          </div>
+        </Field>
+        <Field label="Zeitzone" help="Alle Termine, Erinnerungen und Tageswechsel richten sich danach.">
+          <div className="row" style={{ gap: 6 }}>
+            <input className="input" value={tz} onChange={(e) => setTz(e.target.value)} list="tz-all" />
+            {tz !== h.timezone && (
+              <Button variant="primary" onClick={() => void saveHousehold({ timezone: tz.trim() })}>
+                OK
+              </Button>
+            )}
+          </div>
+          <datalist id="tz-all">
+            {(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Europe/Berlin']).map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
+        </Field>
+      </div>
+      <div className="card col" style={{ gap: 12 }}>
+        <ToggleRow label="Wetter anzeigen" sub={h.location ? h.location.name : 'Ort festlegen'} checked={h.weatherEnabled} onChange={(v) => void saveHousehold({ weatherEnabled: v })} disabled={!h.location} help="Wetterdaten kommen von Open-Meteo; übertragen wird nur der Ort." />
+        <Field label="Ort">
+          <form
+            className="row"
+            style={{ gap: 6 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void search();
+            }}
+          >
+            <input className="input" value={geoQ} onChange={(e) => setGeoQ(e.target.value)} placeholder={h.location?.name ?? 'Stadt oder PLZ'} />
+            <IconButton icon="search" label="Suchen" variant="filled" type="submit" />
+          </form>
+          {geo && geo.length === 0 && <div className="small muted">Nichts gefunden</div>}
+          {geo?.map((g) => (
+            <button
+              key={`${g.lat},${g.lon}`}
+              type="button"
+              className="settings-item"
+              onClick={() => {
+                void saveHousehold({ location: { name: g.name, lat: g.lat, lon: g.lon }, weatherEnabled: true }, `Ort: ${g.name}`);
+                setGeo(null);
+                setGeoQ('');
+              }}
+            >
+              <Icon name="map-pin" size={18} />
+              <span className="grow">
+                <span className="strong">{g.name}</span>
+                <span className="small muted">{g.detail}</span>
+              </span>
+            </button>
+          ))}
+        </Field>
+      </div>
+      <div className="card col" style={{ gap: 6 }}>
+        <div className="row">
+          <h3 className="grow">Menü</h3>
+          <span className="small muted">Reihenfolge</span>
+        </div>
+        {order
+          .filter((k) => MODULES[k])
+          .map((k, i) => (
+            <div key={k} className="row nav-order-row">
+              <Icon name={MODULES[k].icon} size={18} className="muted" />
+              <span className="grow">{MODULES[k].title}</span>
+              {k !== 'dashboard' && k !== 'settings' && (
+                <>
+                  <IconButton icon="chevron-up" label="Nach oben" size="small" disabled={i <= 1} onClick={() => moveNav(k, -1)} />
+                  <IconButton icon="chevron-down" label="Nach unten" size="small" disabled={i >= order.length - 1} onClick={() => moveNav(k, 1)} />
+                </>
+              )}
+            </div>
+          ))}
+        <Button size="small" variant="ghost" onClick={() => void saveHousehold({ nav: { order: [...MODULE_ORDER] } }, 'Menü zurückgesetzt')}>
+          Standardreihenfolge
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Module
+
+function ListEditor({ value, onSave, suggestions, label }: { value: string[]; onSave: (v: string[]) => void; suggestions?: string[]; label: string }) {
+  const [list, setList] = useState(value);
+  const [text, setText] = useState('');
+  useEffect(() => setList(value), [value]);
+  const dirty = JSON.stringify(list) !== JSON.stringify(value);
+  return (
+    <Field label={label}>
+      <div className="chips">
+        {list.map((c) => (
+          <span key={c} className="chip" aria-pressed>
+            {c}
+            <button type="button" className="chip-x" aria-label={`${c} entfernen`} onClick={() => setList(list.filter((x) => x !== c))}>
+              <Icon name="x" size={13} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <form
+        className="row"
+        style={{ gap: 6 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const t = text.trim();
+          if (t && !list.includes(t)) setList([...list, t]);
+          setText('');
+        }}
+      >
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Neu …" maxLength={40} />
+        <IconButton icon="plus" label="Hinzufügen" variant="filled" type="submit" />
+      </form>
+      <div className="row">
+        {suggestions && JSON.stringify(list) !== JSON.stringify(suggestions) && (
+          <Button size="small" variant="ghost" onClick={() => setList(suggestions)}>
+            Standard
+          </Button>
+        )}
+        <span className="spacer" />
+        {dirty && (
+          <Button size="small" variant="primary" onClick={() => onSave(list)} disabled={!list.length}>
+            Speichern
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+function Modules() {
+  const { me, members } = useSession();
+  const h = me.household;
+  const [open, setOpen] = useState<string | null>(null);
+  const block = (key: string, title: string, icon: string, body: ReactNode) => (
+    <div className="card">
+      <button type="button" className="settings-item" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
+        <span className="settings-ico">
+          <Icon name={icon} size={20} />
+        </span>
+        <span className="grow strong">{title}</span>
+        <Icon name={open === key ? 'chevron-up' : 'chevron-down'} size={18} className="muted" />
+      </button>
+      {open === key && <div className="col" style={{ gap: 12, marginTop: 10 }}>{body}</div>}
+    </div>
+  );
+  const pct = h.finance.defaultPercent ?? Object.fromEntries(members.map((m) => [m.id, 50]));
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      {block(
+        'tasks',
+        'Aufgaben',
+        'check-circle',
+        <ListEditor label="Kategorien" value={h.tasks.categories} suggestions={TASK_CATEGORIES} onSave={(categories) => void saveHousehold({ tasks: { categories } })} />,
+      )}
+      {block(
+        'shopping',
+        'Einkauf & Scanner',
+        'shopping-cart',
+        <>
+          <Field label="Wenn ein Produkt schon auf der Liste steht" help="Gilt für Scans am Wandtablet und am Handy.">
+            <Segmented
+              value={h.shopping.scanRule}
+              onChange={(scanRule) => void saveHousehold({ shopping: { scanRule } })}
+              options={[
+                { value: 'increment', label: 'Menge +1' },
+                { value: 'ignore', label: 'Nichts tun' },
+                { value: 'separate', label: 'Neu eintragen' },
+              ]}
+            />
+          </Field>
+          <ToggleRow
+            label="Unbekannte Barcodes online nachschlagen"
+            checked={h.shopping.productLookup}
+            onChange={(productLookup) => void saveHousehold({ shopping: { productLookup } })}
+            help="Fragt Open Food Facts nach dem Produktnamen. Übertragen wird nur der Barcode. Gefundene Namen werden dir zur Bestätigung angezeigt, nie automatisch übernommen."
+          />
+          <ListEditor label="Kategorien (Reihenfolge wie im Laden)" value={h.shopping.categories} suggestions={SHOPPING_CATEGORIES} onSave={(categories) => void saveHousehold({ shopping: { categories } })} />
+        </>,
+      )}
+      {block(
+        'waste',
+        'Müll',
+        'trash-2',
+        <>
+          <div className="grid-2">
+            <Field label="Erinnerung am Vorabend">
+              <input className="input" type="time" value={h.waste.reminderTimes.eve} onChange={(e) => e.target.value && void saveHousehold({ waste: { reminderTimes: { eve: e.target.value } } })} />
+            </Field>
+            <Field label="Erinnerung am Abholtag">
+              <input className="input" type="time" value={h.waste.reminderTimes.day} onChange={(e) => e.target.value && void saveHousehold({ waste: { reminderTimes: { day: e.target.value } } })} />
+            </Field>
+          </div>
+          <ToggleRow label="Feiertage berücksichtigen" checked={h.waste.shift.enabled} onChange={(enabled) => void saveHousehold({ waste: { shift: { enabled } } })} />
+          {h.waste.shift.enabled && (
+            <Field label="Bundesland">
+              <select className="input" value={h.waste.shift.state ?? ''} onChange={(e) => void saveHousehold({ waste: { shift: { state: e.target.value || null } } })}>
+                <option value="">nur bundesweite Feiertage</option>
+                {Object.entries(STATES).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </>,
+      )}
+      {block(
+        'meals',
+        'Essen',
+        'utensils',
+        <>
+          <ToggleRow label="Mahlzeiten getrennt planen" sub="Frühstück, Mittag, Abend" checked={h.meals.useSlots} onChange={(useSlots) => void saveHousehold({ meals: { useSlots } })} />
+          {h.meals.useSlots && (
+            <Chips
+              multi
+              value={h.meals.slots}
+              onChange={(s) => {
+                const next = h.meals.slots.includes(s) ? h.meals.slots.filter((x) => x !== s) : (['breakfast', 'lunch', 'dinner'] as const).filter((x) => x === s || h.meals.slots.includes(x));
+                if (next.length) void saveHousehold({ meals: { slots: next } });
+              }}
+              options={[
+                { value: 'breakfast', label: 'Frühstück' },
+                { value: 'lunch', label: 'Mittag' },
+                { value: 'dinner', label: 'Abend' },
+              ]}
+            />
+          )}
+        </>,
+      )}
+      {block(
+        'stars',
+        'Gute-Nudel-Board',
+        'star',
+        <>
+          <Field label="Board">
+            <Segmented
+              value={h.stars.boardStyle}
+              onChange={(boardStyle) => void saveHousehold({ stars: { boardStyle } })}
+              options={[
+                { value: 'cork', label: 'Kork' },
+                { value: 'felt', label: 'Filz' },
+                { value: 'chalk', label: 'Tafel' },
+                { value: 'linen', label: 'Leinen' },
+                { value: 'night', label: 'Nacht' },
+              ]}
+            />
+          </Field>
+          <Field label="Sternfarbe">
+            <Segmented
+              value={h.stars.starColor}
+              onChange={(starColor) => void saveHousehold({ stars: { starColor } })}
+              options={[
+                { value: 'gold', label: 'Gold' },
+                { value: 'rose', label: 'Rosé' },
+                { value: 'silver', label: 'Silber' },
+                { value: 'rainbow', label: 'Regenbogen' },
+              ]}
+            />
+          </Field>
+          <Field label="Monatsziel">
+            <input className="input" type="number" min={0} max={500} value={h.stars.monthlyGoal ?? ''} placeholder="kein Ziel" onChange={(e) => void saveHousehold({ stars: { monthlyGoal: e.target.value ? Math.max(1, Number(e.target.value)) : null } })} />
+          </Field>
+          <ToggleRow label="Konfetti" checked={h.stars.confetti} onChange={(confetti) => void saveHousehold({ stars: { confetti } })} />
+          <ToggleRow label="Ton" checked={h.stars.sound} onChange={(sound) => void saveHousehold({ stars: { sound } })} />
+          <ToggleRow label="Lob-Formulare vergeben Sterne" checked={h.stars.praiseStars} onChange={(praiseStars) => void saveHousehold({ stars: { praiseStars } })} />
+          <ListEditor label="Schnellgründe" value={h.stars.quickReasons} onSave={(quickReasons) => void saveHousehold({ stars: { quickReasons } })} />
+        </>,
+      )}
+      {block(
+        'finance',
+        'Finanzen & Belege',
+        'wallet',
+        <>
+          {members.length > 1 && (
+            <Field label="Standard-Aufteilung gemeinsamer Ausgaben">
+              <Segmented
+                value={h.finance.defaultSplit}
+                onChange={(defaultSplit) => void saveHousehold({ finance: { defaultSplit, ...(defaultSplit === 'percent' ? { defaultPercent: pct } : {}) } })}
+                options={[
+                  { value: 'equal', label: 'Hälfte' },
+                  { value: 'percent', label: 'Prozent' },
+                ]}
+              />
+              {h.finance.defaultSplit === 'percent' && (
+                <PercentEditor value={pct} onSave={(defaultPercent) => void saveHousehold({ finance: { defaultPercent } })} />
+              )}
+            </Field>
+          )}
+          <Field label="Belegerkennung" help="Lokal: Texterkennung auf dem eigenen Server, nichts verlässt das Haus. Claude: genauer, das Belegbild wird dafür an Anthropic übertragen. Erkannte Werte werden immer erst zur Prüfung angezeigt.">
+            <Segmented
+              value={h.receipts.engine}
+              onChange={async (engine) => {
+                if (engine === 'claude' && !(await confirmDialog({ title: 'Belege mit Claude erkennen?', text: 'Belegbilder werden dann zur Erkennung an Anthropic (Claude) übertragen.', ok: 'Einverstanden' }))) return;
+                void saveHousehold({ receipts: { engine } });
+              }}
+              options={[
+                { value: 'local', label: 'Lokal' },
+                { value: 'claude', label: 'Claude' },
+                { value: 'off', label: 'Aus' },
+              ]}
+            />
+            {h.receipts.engine === 'claude' && !me.features.receiptsClaude && <div className="small" style={{ color: 'var(--warn)' }}>Noch kein Schlüssel hinterlegt (Verbindungen).</div>}
+            {h.receipts.engine === 'local' && !me.features.receiptsLocal && <div className="small" style={{ color: 'var(--warn)' }}>Lokale Erkennung ist auf diesem Server nicht installiert.</div>}
+          </Field>
+        </>,
+      )}
+      {block(
+        'documents',
+        'Pinnwand & Dokumente',
+        'sticky-note',
+        <ToggleRow label="Dokumente-Bereich" sub="Wichtige Unterlagen mit Ablaufdatum" checked={h.documents.enabled} onChange={(enabled) => void saveHousehold({ documents: { enabled } })} />,
+      )}
+    </div>
+  );
+}
+
+function PercentEditor({ value, onSave }: { value: Record<string, number>; onSave: (v: Record<string, number>) => void }) {
+  const { members } = useSession();
+  const [v, setV] = useState(value);
+  const ids = members.map((m) => m.id);
+  const a = v[ids[0]] ?? 50;
+  return (
+    <div className="col" style={{ gap: 6, marginTop: 8 }}>
+      <input type="range" min={0} max={100} step={5} value={a} onChange={(e) => setV({ [ids[0]]: Number(e.target.value), [ids[1]]: 100 - Number(e.target.value) })} />
+      <div className="row small">
+        <span className="grow">
+          {members[0].name}: {a} %
+        </span>
+        <span>
+          {members[1].name}: {100 - a} %
+        </span>
+      </div>
+      {JSON.stringify(v) !== JSON.stringify(value) && (
+        <Button size="small" variant="primary" onClick={() => onSave(v)}>
+          Übernehmen
+        </Button>
+      )}
+    </div>
+  );
+}

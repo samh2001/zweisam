@@ -1,0 +1,332 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { db, nowIso, tx } from '../db/db';
+import { uuid } from '../lib/crypto';
+import { emit } from '../lib/bus';
+import { logActivity, activityFor } from '../lib/activity';
+import { memberIds, memberName } from '../lib/auth';
+import { assertFile, setFilePrivacy } from '../lib/files';
+import {
+  actor,
+  auth,
+  badRequest,
+  canSeePrivate,
+  conflict,
+  forbidden,
+  idParam,
+  notFound,
+  parse,
+  requireSensitive,
+  zDate,
+  zId,
+  zRule,
+  zTime,
+} from '../lib/http';
+import { getTaskRow, spawnNext, taskDto, unspawn, type TaskRow } from '../services/tasks';
+import { cancelPending } from '../services/notify';
+import { householdTz } from '../lib/settings';
+import { addDays, todayIn } from '@shared/dates';
+import { validateRule } from '@shared/recurrence';
+
+const zAssignee = z.union([zId, z.literal('both'), z.null()]);
+const zRepeat = z
+  .object({
+    rule: zRule,
+    basis: z.enum(['schedule', 'completion']).default('schedule'),
+    rotation: z.array(zId).max(4).nullable().optional(),
+  })
+  .nullable();
+
+const zTaskFields = z.object({
+  title: z.string().trim().min(1, 'Titel fehlt').max(200),
+  description: z.string().max(5000).optional(),
+  category: z.string().trim().max(60).nullable().optional(),
+  priority: z.number().int().min(0).max(3).optional(),
+  dueDate: zDate.nullable().optional(),
+  dueTime: zTime.nullable().optional(),
+  assignee: zAssignee.optional(),
+  visibility: z.enum(['shared', 'private']).optional(),
+  photo: z.string().max(64).nullable().optional(),
+  remind: z.boolean().optional(),
+  subtasks: z.array(z.object({ id: zId.optional(), title: z.string().trim().min(1).max(200), done: z.boolean().optional() })).max(50).optional(),
+  repeat: zRepeat.optional(),
+});
+
+function visible(req: FastifyRequest, r: TaskRow) {
+  return r.visibility !== 'private' || canSeePrivate(req, r.owner_id);
+}
+
+function loadVisible(req: FastifyRequest, id: string): TaskRow {
+  auth(req);
+  const r = getTaskRow(id);
+  if (!r || r.deleted_at) throw notFound('Aufgabe nicht gefunden');
+  if (!visible(req, r)) throw notFound('Aufgabe nicht gefunden');
+  return r;
+}
+
+function checkAssignee(a: string | null | undefined) {
+  if (a && a !== 'both' && !memberIds().includes(a)) throw badRequest('Unbekannte Person');
+}
+
+function replaceSubtasks(taskId: string, list: Array<{ id?: string; title: string; done?: boolean }>) {
+  db().prepare('DELETE FROM subtasks WHERE task_id = ?').run(taskId);
+  list.forEach((s, i) =>
+    db()
+      .prepare('INSERT INTO subtasks (id, task_id, title, done, sort) VALUES (?, ?, ?, ?, ?)')
+      .run(s.id && /^[A-Za-z0-9_-]{6,64}$/.test(s.id) ? s.id : uuid(), taskId, s.title, s.done ? 1 : 0, i),
+  );
+}
+
+function upsertSeries(seriesId: string | null, repeat: NonNullable<z.infer<typeof zRepeat>>): string {
+  const err = validateRule(repeat.rule);
+  if (err) throw badRequest(err);
+  const rotation = repeat.rotation?.filter((u) => memberIds().includes(u)) ?? null;
+  if (seriesId) {
+    db()
+      .prepare('UPDATE task_series SET rule = ?, basis = ?, rotation = ?, active = 1 WHERE id = ?')
+      .run(JSON.stringify(repeat.rule), repeat.basis, rotation?.length ? JSON.stringify(rotation) : null, seriesId);
+    return seriesId;
+  }
+  const id = uuid();
+  db()
+    .prepare('INSERT INTO task_series (id, rule, basis, rotation, rotation_index, active, created_at) VALUES (?, ?, ?, ?, 0, 1, ?)')
+    .run(id, JSON.stringify(repeat.rule), repeat.basis, rotation?.length ? JSON.stringify(rotation) : null, nowIso());
+  return id;
+}
+
+export async function taskRoutes(app: FastifyInstance) {
+  app.get('/api/tasks', async (req) => {
+    auth(req);
+    const q = parse(z.object({ doneDays: z.coerce.number().int().min(0).max(3650).default(30) }), req.query);
+    const since = new Date(Date.now() - q.doneDays * 86400000).toISOString();
+    const rows = db()
+      .prepare(
+        `SELECT * FROM tasks WHERE deleted_at IS NULL AND (status = 'open' OR done_at >= ?)
+         ORDER BY status, CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date, due_time, priority DESC, created_at`,
+      )
+      .all(since) as TaskRow[];
+    return rows.filter((r) => visible(req, r)).map(taskDto);
+  });
+
+  app.get('/api/tasks/:id', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const r = loadVisible(req, id);
+    return { task: taskDto(r), history: activityFor('task', id) };
+  });
+
+  app.post('/api/tasks', async (req) => {
+    const a = auth(req);
+    const b = parse(zTaskFields.extend({ id: zId.optional() }), req.body);
+    const id = b.id ?? uuid();
+    // Wiederholte Anlage mit derselben ID (Offline-Warteschlange) → vorhandene zurückgeben
+    const existing = getTaskRow(id);
+    if (existing) return taskDto(existing);
+    checkAssignee(b.assignee);
+    if (b.photo) assertFile(b.photo);
+    const owner = a.acting;
+    if (b.visibility === 'private' && !owner) throw forbidden('Für private Aufgaben bitte eine Person auswählen', 'person_required');
+    const now = nowIso();
+    let due = b.dueDate ?? null;
+    let assignee = b.assignee ?? null;
+    tx(() => {
+      let seriesId: string | null = null;
+      if (b.repeat) {
+        if (!due) due = b.repeat.rule.start;
+        b.repeat.rule.start = b.repeat.rule.start || due;
+        seriesId = upsertSeries(null, b.repeat);
+        const rot = b.repeat.rotation?.filter((u) => memberIds().includes(u));
+        if (rot && rot.length > 1 && !b.assignee) assignee = rot[0];
+      }
+      db()
+        .prepare(
+          `INSERT INTO tasks (id, title, description, category, priority, due_date, due_time, assignee, visibility, owner_id, photo_file,
+            series_id, status, remind, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          b.title,
+          b.description ?? '',
+          b.category ?? null,
+          b.priority ?? 0,
+          due,
+          b.dueTime ?? null,
+          assignee,
+          b.visibility ?? 'shared',
+          owner,
+          b.photo ?? null,
+          seriesId,
+          b.remind === false ? 0 : 1,
+          owner,
+          now,
+          now,
+        );
+      if (b.subtasks?.length) replaceSubtasks(id, b.subtasks);
+      if (b.photo) setFilePrivacy(b.photo, owner, b.visibility === 'private');
+      logActivity(req, 'task', id, 'create', `Aufgabe „${b.title}“ angelegt`);
+    })();
+    emit(['tasks']);
+    return taskDto(getTaskRow(id)!);
+  });
+
+  app.patch('/api/tasks/:id', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(zTaskFields.partial().extend({ baseVersion: z.number().int().optional() }), req.body);
+    const cur = loadVisible(req, id);
+    if (b.baseVersion !== undefined && b.baseVersion !== cur.version)
+      throw conflict('Diese Aufgabe wurde inzwischen geändert', taskDto(cur));
+    checkAssignee(b.assignee);
+    if (b.photo) assertFile(b.photo);
+    if (b.visibility === 'private' && cur.visibility !== 'private' && !actor(req))
+      throw forbidden('Für private Aufgaben bitte eine Person auswählen', 'person_required');
+    if (cur.visibility === 'private') requireSensitive(req, 'private');
+    const changes: string[] = [];
+    tx(() => {
+      const fields: Array<[string, unknown, string]> = [
+        ['title', b.title, 'Titel'],
+        ['description', b.description, 'Beschreibung'],
+        ['category', b.category, 'Kategorie'],
+        ['priority', b.priority, 'Priorität'],
+        ['due_date', b.dueDate, 'Fälligkeit'],
+        ['due_time', b.dueTime, 'Uhrzeit'],
+        ['assignee', b.assignee, 'Zuständigkeit'],
+        ['visibility', b.visibility, 'Sichtbarkeit'],
+        ['photo_file', b.photo, 'Foto'],
+        ['remind', b.remind === undefined ? undefined : b.remind ? 1 : 0, 'Erinnerung'],
+      ];
+      for (const [col, val, label] of fields) {
+        if (val === undefined) continue;
+        if ((cur as unknown as Record<string, unknown>)[col] === val) continue;
+        db().prepare(`UPDATE tasks SET ${col} = ? WHERE id = ?`).run(val, id);
+        changes.push(label);
+      }
+      if (b.visibility === 'private' && !cur.owner_id) db().prepare('UPDATE tasks SET owner_id = ? WHERE id = ?').run(actor(req), id);
+      if (b.subtasks) {
+        replaceSubtasks(id, b.subtasks);
+        changes.push('Teilaufgaben');
+      }
+      if (b.repeat !== undefined) {
+        if (b.repeat === null) {
+          if (cur.series_id) db().prepare('UPDATE task_series SET active = 0 WHERE id = ?').run(cur.series_id);
+          db().prepare('UPDATE tasks SET series_id = NULL WHERE id = ?').run(id);
+          changes.push('Wiederholung beendet');
+        } else {
+          if (!b.repeat.rule.start) b.repeat.rule.start = b.dueDate ?? cur.due_date ?? todayIn(householdTz());
+          const sid = upsertSeries(cur.series_id, b.repeat);
+          db().prepare('UPDATE tasks SET series_id = ? WHERE id = ?').run(sid, id);
+          if (!cur.due_date && !b.dueDate) db().prepare('UPDATE tasks SET due_date = ? WHERE id = ?').run(b.repeat.rule.start, id);
+          changes.push('Wiederholung');
+        }
+      }
+      db().prepare('UPDATE tasks SET version = version + 1, updated_at = ? WHERE id = ?').run(nowIso(), id);
+      if (changes.length) logActivity(req, 'task', id, 'update', `Geändert: ${changes.join(', ')}`);
+    })();
+    const row = getTaskRow(id)!;
+    if (row.photo_file) setFilePrivacy(row.photo_file, row.owner_id, row.visibility === 'private');
+    emit(['tasks']);
+    return taskDto(row);
+  });
+
+  app.post('/api/tasks/:id/complete', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const cur = loadVisible(req, id);
+    if (cur.status === 'done') return { task: taskDto(cur), next: cur.spawned_task_id ? taskDto(getTaskRow(cur.spawned_task_id)!) : null };
+    const who = actor(req);
+    let next: TaskRow | null = null;
+    tx(() => {
+      db()
+        .prepare("UPDATE tasks SET status = 'done', done_at = ?, done_by = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'open'")
+        .run(nowIso(), who, nowIso(), id);
+      const fresh = getTaskRow(id)!;
+      next = spawnNext(fresh, who);
+      if (fresh.source?.startsWith('waste:')) {
+        const [, typeId, date] = fresh.source.split(':');
+        db().prepare('INSERT OR IGNORE INTO waste_done (type_id, date, user_id, at) VALUES (?, ?, ?, ?)').run(typeId, date, who, nowIso());
+      }
+      logActivity(req, 'task', id, 'complete', `Erledigt${who ? ` von ${memberName(who)}` : ''}`);
+    })();
+    cancelPending(`task:${id}:`);
+    emit(next || cur.source ? ['tasks', 'waste'] : ['tasks']);
+    const n = next as TaskRow | null;
+    return { task: taskDto(getTaskRow(id)!), next: n ? taskDto(n) : null };
+  });
+
+  app.post('/api/tasks/:id/reopen', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const cur = loadVisible(req, id);
+    if (cur.status === 'open') return { task: taskDto(cur), removedNext: null };
+    let removed: string | null = null;
+    tx(() => {
+      removed = unspawn(cur);
+      db()
+        .prepare("UPDATE tasks SET status = 'open', done_at = NULL, done_by = NULL, version = version + 1, updated_at = ? WHERE id = ?")
+        .run(nowIso(), id);
+      if (cur.source?.startsWith('waste:')) {
+        const [, typeId, date] = cur.source.split(':');
+        db().prepare('DELETE FROM waste_done WHERE type_id = ? AND date = ?').run(typeId, date);
+      }
+      logActivity(req, 'task', id, 'reopen', 'Wieder geöffnet');
+    })();
+    emit(['tasks', 'waste']);
+    return { task: taskDto(getTaskRow(id)!), removedNext: removed };
+  });
+
+  app.post('/api/tasks/:id/subtasks/:sid/toggle', async (req) => {
+    const p = parse(z.object({ id: zId, sid: zId }), req.params);
+    const cur = loadVisible(req, p.id);
+    const s = db().prepare('SELECT done, title FROM subtasks WHERE id = ? AND task_id = ?').get(p.sid, p.id) as
+      | { done: number; title: string }
+      | undefined;
+    if (!s) throw notFound();
+    db().prepare('UPDATE subtasks SET done = ? WHERE id = ?').run(s.done ? 0 : 1, p.sid);
+    db().prepare('UPDATE tasks SET version = version + 1, updated_at = ? WHERE id = ?').run(nowIso(), cur.id);
+    emit(['tasks']);
+    return taskDto(getTaskRow(cur.id)!);
+  });
+
+  app.delete('/api/tasks/:id', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const q = parse(z.object({ series: z.enum(['0', '1']).optional() }), req.query);
+    const cur = loadVisible(req, id);
+    if (cur.visibility === 'private') requireSensitive(req, 'private');
+    requireSensitive(req, 'delete');
+    tx(() => {
+      db().prepare('UPDATE tasks SET deleted_at = ?, version = version + 1 WHERE id = ?').run(nowIso(), id);
+      if (q.series === '1' && cur.series_id) db().prepare('UPDATE task_series SET active = 0 WHERE id = ?').run(cur.series_id);
+      logActivity(req, 'task', id, 'delete', `Aufgabe „${cur.title}“ gelöscht`);
+    })();
+    cancelPending(`task:${id}:`);
+    emit(['tasks']);
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/restore', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const cur = getTaskRow(id);
+    if (!cur || !visible(req, cur)) throw notFound();
+    if (!cur.deleted_at) return taskDto(cur);
+    tx(() => {
+      // Kollision mit einer neuen Instanz derselben Serie vermeiden
+      const clash =
+        cur.series_id &&
+        db().prepare('SELECT 1 FROM tasks WHERE series_id = ? AND due_date = ? AND deleted_at IS NULL AND id <> ?').get(cur.series_id, cur.due_date, id);
+      if (clash) throw badRequest('Für diesen Tag gibt es schon eine Aufgabe dieser Serie');
+      db().prepare('UPDATE tasks SET deleted_at = NULL, version = version + 1 WHERE id = ?').run(id);
+      if (cur.series_id) db().prepare('UPDATE task_series SET active = 1 WHERE id = ?').run(cur.series_id);
+      logActivity(req, 'task', id, 'restore', 'Wiederhergestellt');
+    })();
+    emit(['tasks']);
+    return taskDto(getTaskRow(id)!);
+  });
+
+  /** Verlauf erledigter Aufgaben (für „Erledigt“-Ansicht mit älteren Einträgen) */
+  app.get('/api/tasks-history', async (req) => {
+    auth(req);
+    const q = parse(z.object({ before: zDate.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }), req.query);
+    const before = q.before ? `${addDays(q.before, 1)}T00:00:00.000Z` : '9999';
+    const rows = db()
+      .prepare("SELECT * FROM tasks WHERE deleted_at IS NULL AND status = 'done' AND done_at < ? ORDER BY done_at DESC LIMIT ?")
+      .all(before, q.limit) as TaskRow[];
+    return rows.filter((r) => visible(req, r)).map(taskDto);
+  });
+}

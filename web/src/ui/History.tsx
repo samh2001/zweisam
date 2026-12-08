@@ -1,0 +1,28 @@
+/** Verlauf (wer hat wann was geändert) – aus dem Aktivitätsprotokoll. */
+import type { ActivityEntry } from '@shared/types';
+import { useApi } from '../lib/query';
+import { useSession } from '../lib/session';
+import { when } from '../lib/format';
+
+export function History({ type, id, entries }: { type: string; id: string; entries?: ActivityEntry[] }) {
+  const { person } = useSession();
+  const q = useApi<ActivityEntry[]>(['activity', type, id], entries ? null : `/api/activity/${type}/${id}`);
+  const list = entries ?? q.data ?? [];
+  if (!list.length) return null;
+  return (
+    <details className="more">
+      <summary>Verlauf ({list.length})</summary>
+      <div className="timeline-list small">
+        {list.map((e) => (
+          <div key={e.id}>
+            <div>{e.summary}</div>
+            <div className="tiny muted">
+              {when(e.at)}
+              {e.userId ? ` · ${person(e.userId)?.name ?? ''}` : ''}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}

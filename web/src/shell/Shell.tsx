@@ -1,0 +1,411 @@
+/** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { MODULES, MODULE_ORDER, type ModuleKey } from '@shared/settings';
+import { inWindow, nowIn } from '@shared/dates';
+import { useSession } from '../lib/session';
+import { useApi } from '../lib/query';
+import { useConn, onCelebrate } from '../lib/sync';
+import { discard, outboxEntries, retryEntry, subscribeOutbox, flushOutbox } from '../lib/outbox';
+import { confetti, sounds, unlockAudio } from '../lib/fx';
+import { ago } from '../lib/format';
+import { Icon } from '../ui/icons';
+import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
+import { ScanHost } from './ScanHost';
+
+export function useOutbox() {
+  return useSyncExternalStore(subscribeOutbox, outboxEntries);
+}
+
+/** Module, die auf diesem Gerät sichtbar sind */
+export function useModules(): ModuleKey[] {
+  const { me, isWall, wall } = useSession();
+  return useMemo(() => {
+    const order = me.household.nav.order.filter((k) => MODULES[k]);
+    for (const k of MODULE_ORDER) if (!order.includes(k)) order.push(k);
+    return order.filter((k) => {
+      if (k === 'board' && false) return false;
+      if (isWall && wall?.modules[k] === false) return false;
+      return true;
+    });
+  }, [me.household.nav.order, isWall, wall]);
+}
+
+export function Shell() {
+  const { isWall, me } = useSession();
+  const modules = useModules();
+  useEffect(() => unlockAudio(), []);
+  const unread = useApi<{ unread: number }>(['notifications', 'unread'], isWall ? null : '/api/notifications/unread', { refetchInterval: 120_000 });
+  const badges: Partial<Record<ModuleKey, number>> = {};
+
+  return (
+    <div className="shell">
+      <Rail modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
+      <main className="main" id="main">
+        {isWall && <WallTopbar />}
+        <Outlet />
+      </main>
+      <BottomNav modules={modules} unread={unread.data?.unread ?? 0} />
+      <StatusStrip />
+      <Toasts />
+      <ConfirmHost />
+      <ScanHost />
+      <Celebrations />
+      {isWall && <WallHost />}
+      {!isWall && me.user && <PushNavigationBridge />}
+    </div>
+  );
+}
+
+function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
+  const { isWall, me } = useSession();
+  return (
+    <nav className="rail" aria-label="Hauptnavigation">
+      <div className="brand">
+        <img src="/icon.svg" alt="" />
+        <span>{me.household.name}</span>
+      </div>
+      {modules.map((k) => (
+        <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
+          <Icon name={MODULES[k].icon} size={21} />
+          <span>{isWall ? MODULES[k].short : MODULES[k].title}</span>
+          {!!badges[k] && <span className="count-dot">{badges[k]}</span>}
+        </NavLink>
+      ))}
+      <div className="rail-foot">
+        {isWall ? (
+          <PersonSwitch />
+        ) : (
+          <>
+            <NavLink to="/benachrichtigungen" className={({ isActive }) => (isActive ? 'active' : '')}>
+              <Icon name="bell" size={21} />
+              <span>Benachrichtigungen</span>
+              {unread > 0 && <span className="count-dot">{unread > 99 ? '99+' : unread}</span>}
+            </NavLink>
+            <NavLink to="/einstellungen/profil" className={({ isActive }) => (isActive ? 'active' : '')}>
+              <Avatar person={me.user} size="small" />
+              <span>{me.user?.name}</span>
+            </NavLink>
+          </>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }) {
+  const { me } = useSession();
+  const [more, setMore] = useState(false);
+  const loc = useLocation();
+  const highlight = me.household.nav.highlight.filter((k) => modules.includes(k) && k !== 'dashboard' && k !== 'settings');
+  const rest = modules.filter((k) => k !== 'dashboard' && k !== 'settings');
+  const main: ModuleKey[] = ['dashboard', ...[...highlight, ...rest.filter((k) => !highlight.includes(k))].slice(0, 3)];
+  const others = modules.filter((k) => !main.includes(k));
+  const moreActive = others.some((k) => loc.pathname.startsWith(MODULES[k].path)) || loc.pathname.startsWith('/benachrichtigungen');
+  useEffect(() => setMore(false), [loc.pathname]);
+  return (
+    <>
+      <nav className="bottom-nav" aria-label="Navigation">
+        {main.map((k) => (
+          <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
+            <Icon name={MODULES[k].icon} size={23} />
+            {MODULES[k].short}
+          </NavLink>
+        ))}
+        <button type="button" className={moreActive ? 'active' : ''} onClick={() => setMore(true)} aria-haspopup="dialog">
+          <Icon name="grid" size={23} />
+          Mehr
+          {unread > 0 && <span className="count-dot nav-badge">{unread > 9 ? '9+' : unread}</span>}
+        </button>
+      </nav>
+      <Sheet open={more} onClose={() => setMore(false)} title="Mehr">
+        <div className="more-grid">
+          {others.map((k) => (
+            <NavLink key={k} to={MODULES[k].path}>
+              <span className="ico">
+                <Icon name={MODULES[k].icon} size={22} />
+              </span>
+              {MODULES[k].short}
+            </NavLink>
+          ))}
+          {me.kind === 'user' && (
+            <NavLink to="/benachrichtigungen" style={{ position: 'relative' }}>
+              <span className="ico">
+                <Icon name="bell" size={22} />
+              </span>
+              Hinweise
+              {unread > 0 && (
+                <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
+                  {unread}
+                </span>
+              )}
+            </NavLink>
+          )}
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+/** Wandtablet: Wer bedient gerade? */
+export function PersonSwitch({ horizontal }: { horizontal?: boolean }) {
+  const { members, acting, setActing } = useSession();
+  return (
+    <div className="person-switch" style={horizontal ? { display: 'flex' } : undefined} role="group" aria-label="Wer bedient?">
+      {members.map((m) => (
+        <button key={m.id} type="button" aria-pressed={acting === m.id} style={{ '--pc': m.color } as CSSProperties} onClick={() => setActing(acting === m.id ? null : m.id)}>
+          <Avatar person={m} />
+          <span>{m.name.split(' ')[0]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function WallTopbar() {
+  return (
+    <div className="wall-topbar">
+      <PersonSwitch horizontal />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Status (offline / Warteschlange)
+
+function StatusStrip() {
+  const conn = useConn();
+  const queue = useOutbox();
+  const [open, setOpen] = useState(false);
+  const failed = queue.filter((e) => e.error);
+  const [showOnline, setShowOnline] = useState(false);
+  const [wasOffline, setWasOffline] = useState(false);
+
+  useEffect(() => {
+    if (conn === 'offline') setWasOffline(true);
+    if (conn === 'online' && wasOffline) {
+      setWasOffline(false);
+      setShowOnline(true);
+      const t = setTimeout(() => setShowOnline(false), 2500);
+      return () => clearTimeout(t);
+    }
+  }, [conn, wasOffline]);
+
+  let content: ReactNode = null;
+  let warn = false;
+  if (failed.length) {
+    warn = true;
+    content = (
+      <>
+        <Icon name="alert" size={16} /> {failed.length === 1 ? '1 Änderung' : `${failed.length} Änderungen`} nicht gespeichert
+      </>
+    );
+  } else if (conn === 'offline') {
+    content = (
+      <>
+        <span className="live-dot off" /> Offline{queue.length ? ` · ${queue.length} wartet` : ' · letzter Stand'}
+      </>
+    );
+  } else if (queue.length) {
+    content = (
+      <>
+        <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Wird gespeichert … ({queue.length})
+      </>
+    );
+  } else if (showOnline) {
+    content = (
+      <>
+        <span className="live-dot" /> Wieder verbunden
+      </>
+    );
+  }
+  return (
+    <>
+      {content && (
+        <button type="button" className={`status-strip${warn ? ' warn' : ''}`} onClick={() => setOpen(true)} style={{ border: 0 }}>
+          {content}
+        </button>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title="Verbindung">
+        <div className="row">
+          <span className={`live-dot${conn === 'online' ? '' : ' off'}`} />
+          <span className="strong">{conn === 'online' ? 'Verbunden – Änderungen erscheinen sofort' : conn === 'connecting' ? 'Verbinde …' : 'Offline – du siehst den letzten Stand'}</span>
+        </div>
+        {queue.length > 0 ? (
+          <div className="list">
+            {queue.map((e) => (
+              <div key={e.id} className="list-item">
+                <Icon name={e.error ? 'alert' : 'cloud-off'} className="muted" />
+                <div className="grow">
+                  <div className="strong ellipsis">{e.label}</div>
+                  <div className="small muted">{e.error ? `Nicht gespeichert: ${e.error}` : `wartet seit ${ago(new Date(e.createdAt).toISOString())}`}</div>
+                </div>
+                {e.error && <IconButton icon="refresh" label="Erneut senden" onClick={() => void retryEntry(e.id)} />}
+                <IconButton icon="x" label="Verwerfen" onClick={() => discard(e.id)} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted small">Alles gespeichert.</p>
+        )}
+        {queue.length > 0 && conn === 'online' && (
+          <Button icon="refresh" onClick={() => void flushOutbox()}>
+            Jetzt senden
+          </Button>
+        )}
+      </Sheet>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Feiern (Stern, Stempel)
+
+function Celebrations() {
+  const { me, members } = useSession();
+  const [stamp, setStamp] = useState<number | null>(null);
+  const [star, setStar] = useState<{ to: string; n: number } | null>(null);
+  useEffect(
+    () =>
+      onCelebrate((c) => {
+        const s = me.household.stars;
+        if (c.kind === 'star') {
+          if (s.confetti) confetti({ stars: true });
+          if (s.sound) sounds.star();
+          setStar({ to: c.to ?? '', n: Date.now() });
+          setTimeout(() => setStar(null), 2400);
+        } else if (c.kind === 'stamp') {
+          sounds.stamp();
+          setStamp(Date.now());
+          setTimeout(() => setStamp(null), 1400);
+        }
+      }),
+    [me.household.stars],
+  );
+  const p = members.find((m) => m.id === star?.to);
+  return (
+    <>
+      {star && p && (
+        <div className="celebrate-pop" key={star.n} aria-live="polite">
+          <svg viewBox="0 0 24 24" width="88" height="88" className="star new">
+            <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#f6c343" stroke="#d49a12" strokeWidth="1" />
+          </svg>
+          <div className="strong">Stern für {p.name}!</div>
+        </div>
+      )}
+      {stamp && (
+        <div className="celebrate-pop" key={stamp}>
+          <span className="stamp big slam" style={{ '--sc': 'var(--ok)' } as CSSProperties}>
+            Erledigt
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Wandtablet: Leerlauf, Nacht, Bildschirm an
+
+function WallHost() {
+  const { wall } = useSession();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [dim, setDim] = useState(0);
+  const [wokeAt, setWokeAt] = useState(0);
+
+  // Zurück zur Übersicht nach Leerlauf
+  useEffect(() => {
+    if (!wall?.idleReturnMinutes) return;
+    let last = Date.now();
+    const touch = () => (last = Date.now());
+    window.addEventListener('pointerdown', touch, true);
+    window.addEventListener('keydown', touch, true);
+    const t = setInterval(() => {
+      if (Date.now() - last > wall.idleReturnMinutes * 60_000 && !document.querySelector('.overlay')) {
+        if (loc.pathname !== '/') nav('/');
+        window.scrollTo({ top: 0 });
+        last = Date.now();
+      }
+    }, 10_000);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('pointerdown', touch, true);
+      window.removeEventListener('keydown', touch, true);
+    };
+  }, [wall?.idleReturnMinutes, loc.pathname, nav]);
+
+  // Nachtmodus: abdunkeln, Antippen weckt für 1 Minute
+  const { tz } = useSession();
+  useEffect(() => {
+    if (!wall?.night.enabled) {
+      setDim(0);
+      return;
+    }
+    const check = () => {
+      const n = nowIn(tz);
+      const night = inWindow(n.minutes, wall.night.from, wall.night.to);
+      setDim(night && Date.now() - wokeAt > 60_000 ? wall.night.dim : 0);
+    };
+    check();
+    const t = setInterval(check, 15_000);
+    return () => clearInterval(t);
+  }, [wall?.night, tz, wokeAt]);
+  useEffect(() => {
+    if (!dim) return;
+    const wake = () => setWokeAt(Date.now());
+    window.addEventListener('pointerdown', wake, true);
+    return () => window.removeEventListener('pointerdown', wake, true);
+  }, [dim]);
+
+  // Bildschirm anlassen
+  useEffect(() => {
+    if (!wall?.wakeLock || !('wakeLock' in navigator)) return;
+    let lock: { release(): Promise<void> } | null = null;
+    const req = async () => {
+      try {
+        lock = await (navigator as unknown as { wakeLock: { request(t: string): Promise<{ release(): Promise<void> }> } }).wakeLock.request('screen');
+      } catch {
+        /* nicht erlaubt (z. B. ohne Bedienung) – beim nächsten Antippen erneut */
+      }
+    };
+    void req();
+    const onVis = () => document.visibilityState === 'visible' && void req();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pointerdown', onVis, { once: true });
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [wall?.wakeLock]);
+
+  return <div className="night-dim" style={{ opacity: dim }} aria-hidden="true" />;
+}
+
+/** Klick auf Push-Benachrichtigung → Seite öffnen */
+function PushNavigationBridge() {
+  const nav = useNavigate();
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'navigate' && typeof e.data.link === 'string' && e.data.link.startsWith('/')) nav(e.data.link);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, [nav]);
+  return null;
+}
+
+// ---------------------------------------------------------------- Seitenkopf
+
+export function PageHead({ title, back, actions, sub }: { title: ReactNode; back?: string | true; actions?: ReactNode; sub?: ReactNode }) {
+  const nav = useNavigate();
+  return (
+    <header className="page-head">
+      <div className="ph-main">
+        {back && <IconButton icon="arrow-left" label="Zurück" onClick={() => (back === true ? nav(-1) : nav(back))} />}
+        <div className="grow">
+          <h1 className="ellipsis">{title}</h1>
+          {sub && <div className="small muted ellipsis">{sub}</div>}
+        </div>
+      </div>
+      {actions && <div className="ph-actions">{actions}</div>}
+    </header>
+  );
+}

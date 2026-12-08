@@ -1,0 +1,531 @@
+// Abnahmeszenarien §19 – echte Oberfläche an Handy und Wandtablet.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { check, assert, shot, waitFor, api } from './lib.mjs';
+import { PRODUCTS, UNKNOWN_CODE } from './mock.mjs';
+
+const KNOWN = Object.keys(PRODUCTS)[0]; // Hafermilch (Produktdatenbank)
+const CAMERA = Object.keys(PRODUCTS)[1]; // Spaghetti (vor die Handykamera gehalten)
+
+function isoToday(offset = 0) {
+  const d = new Date(Date.now() + offset * 86400000);
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(d);
+}
+
+async function go(page, p) {
+  await page.goto(page.url().replace(/^(https?:\/\/[^/]+).*$/, '$1') + p);
+  await page.waitForLoadState('domcontentloaded');
+  await page.locator('.page-head, .auth-card, .dash, .welcome, h1').first().waitFor({ timeout: 10000 });
+}
+
+/** Am Wandtablet eine Person als „bedient gerade“ wählen */
+async function actAs(W, name) {
+  const btn = W.locator('.person-switch button', { hasText: name }).first();
+  if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
+}
+
+async function enterPin(page, pin) {
+  const dlg = page.locator('.pin-dots').first();
+  await dlg.waitFor({ timeout: 5000 });
+  for (const d of pin) await page.locator('.pinpad button', { hasText: new RegExp(`^${d}$`) }).first().click();
+  const ok = page.getByRole('button', { name: 'Bestätigen' });
+  if ((await ok.count()) && (await ok.isEnabled().catch(() => false))) await ok.click().catch(() => undefined);
+}
+
+async function shoppingItems(page) {
+  const r = await api(page, 'GET', '/api/shopping');
+  return r.json.items ?? r.json;
+}
+
+export async function runScenarios(c) {
+  const { A, B, W, ids, field, mock, PW_A } = c;
+
+  console.log('\nEchtzeit & Einkauf');
+  await check('Handy → Wand ohne Neuladen (Einkauf)', async () => {
+    await go(W, '/einkauf');
+    await go(A, '/einkauf');
+    await A.getByLabel('Produkt hinzufügen').fill('Äpfel');
+    await A.getByLabel('Produkt hinzufügen').press('Enter');
+    await W.locator('.list-item', { hasText: 'Äpfel' }).waitFor({ timeout: 6000 });
+  });
+
+  await check('Wand → Handy ohne Neuladen (Aufgabe)', async () => {
+    await go(B, '/aufgaben');
+    await actAs(W, 'Alex');
+    await go(W, '/aufgaben');
+    await W.getByLabel('Neue Aufgabe').fill('Fenster putzen');
+    await W.getByLabel('Neue Aufgabe').press('Enter');
+    await B.locator('.list-item', { hasText: 'Fenster putzen' }).waitFor({ timeout: 6000 });
+  });
+
+  await check('Scanner am Wandtablet, während anderer Bereich offen ist → genau einmal auf der Liste', async () => {
+    await go(W, '/kalender');
+    await W.keyboard.type(KNOWN, { delay: 8 });
+    await W.keyboard.press('Enter');
+    await W.locator('.scan-flash-card', { hasText: 'Hafermilch' }).waitFor({ timeout: 8000 });
+    await shot(W, 'wand-scan-erkannt');
+    // derselbe Code sofort noch einmal (Scanner prellt) → nicht doppelt
+    await W.keyboard.type(KNOWN, { delay: 8 });
+    await W.keyboard.press('Enter');
+    await W.waitForTimeout(1200);
+    const items = (await shoppingItems(A)).filter((i) => i.name.includes('Hafermilch') && i.status === 'open');
+    assert(items.length === 1, `Hafermilch ${items.length}× offen`);
+    assert((items[0].qty ?? 1) === 1, `Menge ${items[0].qty}`);
+    assert(W.url().endsWith('/kalender'), 'Bereich gewechselt');
+  });
+
+  await check('Scanner stört Texteingabe nicht', async () => {
+    await go(W, '/aufgaben');
+    const inp = W.getByLabel('Neue Aufgabe');
+    await inp.click();
+    await inp.pressSequentially('Müll', { delay: 90 });
+    await W.waitForTimeout(400); // realistische Pause zwischen Tippen und Scannen
+    await W.keyboard.type(KNOWN, { delay: 8 });
+    await W.keyboard.press('Enter');
+    await W.waitForTimeout(600);
+    const v = await inp.inputValue();
+    assert(v === 'Müll', `Eingabefeld enthält „${v}“`);
+    await inp.fill('');
+  });
+
+  await check('Unbekannter Barcode → zuordnen → beim nächsten Scan erkannt', async () => {
+    await go(W, '/einkauf');
+    await W.keyboard.type(UNKNOWN_CODE, { delay: 8 });
+    await W.keyboard.press('Enter');
+    const sheet = W.locator('.sheet', { hasText: UNKNOWN_CODE });
+    await sheet.waitFor({ timeout: 8000 });
+    await shot(W, 'wand-scan-unbekannt');
+    await sheet.locator('input').first().fill('Spülmittel');
+    await sheet.getByRole('button', { name: 'Merken + hinzufügen' }).click();
+    await W.locator('.list-item', { hasText: 'Spülmittel' }).waitFor({ timeout: 6000 });
+    // abhaken und erneut scannen → wird ohne Nachfrage erkannt
+    const items = await shoppingItems(A);
+    const sp = items.find((i) => i.name === 'Spülmittel');
+    assert(sp, 'Spülmittel fehlt');
+    await api(A, 'POST', `/api/shopping/${sp.id}/check`, { done: true });
+    await W.waitForTimeout(2500); // Scanner-Prellschutz: gleicher Code innerhalb von 2 s zählt nicht
+    await W.keyboard.type(UNKNOWN_CODE, { delay: 8 });
+    await W.keyboard.press('Enter');
+    await W.locator('.scan-flash-card', { hasText: 'Spülmittel' }).waitFor({ timeout: 8000 });
+    const again = (await shoppingItems(A)).filter((i) => i.name === 'Spülmittel' && i.status === 'open');
+    assert(again.length === 1, `Spülmittel ${again.length}× offen`);
+  });
+
+  await check('Handy-Kamera scannt dauerhaft – Produkt genau einmal', async () => {
+    await go(B, '/einkauf');
+    await B.getByRole('button', { name: 'Scannen' }).click();
+    await B.locator('.scan-flash-card', { hasText: 'Spaghetti' }).waitFor({ timeout: 20000 });
+    await B.waitForTimeout(4000); // Code bleibt sichtbar → darf nicht erneut zählen
+    await shot(B, 'handy-kamera-scan');
+    const items = (await shoppingItems(B)).filter((i) => i.name.includes('Spaghetti') && i.status === 'open');
+    assert(items.length === 1 && (items[0].qty ?? 1) === 1, `Spaghetti: ${JSON.stringify(items.map((i) => i.qty))}`);
+    await B.keyboard.press('Escape');
+    await B.locator('.sheet').first().waitFor({ state: 'detached', timeout: 4000 }).catch(() => undefined);
+  });
+
+  await check('Handy hakt ab → verschwindet zeitgleich aus offener Liste am Tablet', async () => {
+    await go(W, '/einkauf');
+    await go(B, '/einkauf');
+    const rowW = W.locator('.list-item', { hasText: 'Äpfel' }).filter({ has: W.getByRole('checkbox', { name: 'Abhaken' }) });
+    await rowW.waitFor();
+    await B.locator('.list-item', { hasText: 'Äpfel' }).getByRole('checkbox', { name: 'Abhaken' }).click();
+    await waitFor(async () => (await rowW.count()) === 0, { timeout: 5000, msg: 'Äpfel noch offen am Tablet' });
+    await shot(W, 'wand-einkauf');
+  });
+
+  console.log('\nAufgaben');
+  await check('Wiederkehrende Aufgabe zuweisen, abhaken, neu bereitstellen', async () => {
+    await go(A, '/aufgaben');
+    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByPlaceholder('Was ist zu tun?').fill('Blumen gießen');
+    await sh.getByRole('group', { name: 'Wer?' }).getByRole('button', { name: /Sam/ }).click();
+    await sh.getByRole('button', { name: 'Wöchentl.' }).click();
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await sh.waitFor({ state: 'detached' });
+    await go(B, '/aufgaben');
+    const row = B.locator('.list-item', { hasText: 'Blumen gießen' });
+    await row.waitFor();
+    await row.getByRole('checkbox', { name: 'Erledigen' }).click();
+    const t = await waitFor(
+      async () => {
+        const list = (await api(B, 'GET', '/api/tasks')).json;
+        const all = Array.isArray(list) ? list : list.items;
+        const open = all.filter((x) => x.title === 'Blumen gießen' && x.status === 'open');
+        return open.length === 1 && open[0].dueDate > isoToday() ? open[0] : null;
+      },
+      { msg: 'keine neue Fälligkeit' },
+    );
+    assert(t.dueDate === isoToday(7), `nächste Fälligkeit ${t.dueDate}, erwartet ${isoToday(7)}`);
+    assert(t.assignee === ids.b || t.assignees?.includes?.(ids.b) || t.assignedTo === ids.b, `zuständig: ${JSON.stringify(t.assignee ?? t.assignees ?? t.assignedTo)}`);
+    const hist = (await api(B, 'GET', '/api/tasks-history')).json;
+    assert(JSON.stringify(hist).includes('Blumen gießen'), 'Verlauf fehlt');
+  });
+
+  await check('Private Aufgabe ist für die andere Person unsichtbar', async () => {
+    await go(A, '/aufgaben');
+    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByPlaceholder('Was ist zu tun?').fill('Geschenk für Sam besorgen');
+    const priv = sh.getByRole('switch', { name: /Privat/ });
+    if (!(await priv.count())) {
+      await sh.getByText('Mehr').click();
+    }
+    await sh.getByRole('switch', { name: /Privat/ }).click();
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await sh.waitFor({ state: 'detached' });
+    await A.locator('.list-item', { hasText: 'Geschenk für Sam' }).waitFor();
+    const list = (await api(B, 'GET', '/api/tasks')).json;
+    assert(!JSON.stringify(list).includes('Geschenk'), 'B sieht private Aufgabe');
+    await go(B, '/aufgaben');
+    assert((await B.getByText('Geschenk für Sam').count()) === 0, 'B sieht private Aufgabe in der Oberfläche');
+    await go(W, '/aufgaben');
+    assert((await W.getByText('Geschenk für Sam').count()) === 0, 'Wand zeigt private Aufgabe');
+  });
+
+  console.log('\nGute-Nudel-Board');
+  await check('Stern vom Handy → Animation und Historie am Wandtablet', async () => {
+    await go(W, '/');
+    await go(B, '/sterne');
+    await B.getByRole('button', { name: 'Stern geben' }).first().click();
+    const sh = B.locator('.sheet').last();
+    await sh.getByPlaceholder('Oder eigener Grund').fill('Fahrrad repariert');
+    await sh.getByRole('button', { name: 'Stern geben' }).click();
+    await W.locator('.celebrate-pop').first().waitFor({ timeout: 6000 });
+    await shot(W, 'wand-stern-animation');
+    await go(W, '/sterne');
+    await W.getByText('Fahrrad repariert').first().waitFor({ timeout: 6000 });
+    await shot(W, 'wand-sterne');
+  });
+
+  console.log('\nHaushaltsbüro');
+  let caseId;
+  await check('Reparaturauftrag mit Foto einreichen, zuweisen, erinnern, erledigen', async () => {
+    const img = path.join(os.tmpdir(), 'zweisam-e2e-foto.png');
+    fs.writeFileSync(img, await A.screenshot({ clip: { x: 0, y: 0, width: 300, height: 200 } }));
+    await go(A, '/buero');
+    await A.getByRole('button', { name: /Neu|Neuer Vorgang|Einreichen/ }).first().click();
+    await A.locator('.sheet, .dialog').last().getByText('Reparaturauftrag').first().click();
+    const sh = A.locator('.sheet').last();
+    await sh.locator('.field', { hasText: 'Gegenstand' }).locator('input').fill('Wasserhahn Küche');
+    await sh.locator('.field', { hasText: 'Defekt' }).locator('textarea').fill('Tropft seit gestern');
+    await sh.locator('input[type=file]').first().setInputFiles(img);
+    await sh.locator('img').first().waitFor({ timeout: 8000 });
+    await sh.getByRole('button', { name: 'Einreichen' }).click();
+    await A.waitForURL(/\/buero\/[0-9a-f-]{36}/, { timeout: 8000 });
+    caseId = A.url().split('/').pop();
+    const cs = (await api(B, 'GET', `/api/cases/${caseId}`)).json.case;
+    assert(cs.assignee === ids.b || cs.assignees?.includes?.(ids.b), `zuständig ${JSON.stringify(cs.assignee ?? cs.assignees)}`);
+    assert(JSON.stringify(cs.data).includes('Wasserhahn'), 'Daten fehlen');
+    assert(cs.reminder?.enabled !== false, 'Erinnerung aus');
+    await shot(A, 'handy-vorgang');
+    // Sam erledigt
+    await go(B, `/buero/${caseId}`);
+    await B.getByRole('button', { name: 'Erledigt', exact: true }).click();
+    await B.locator('.sheet').last().getByRole('button', { name: /Stempeln: REPARIERT/ }).click();
+    await B.getByText('REPARIERT').first().waitFor({ timeout: 6000 });
+    await shot(B, 'handy-vorgang-erledigt');
+    const after = (await api(B, 'GET', `/api/cases/${caseId}`)).json.case;
+    assert(after.statusKind === 'closed', `nicht geschlossen: ${after.status}`);
+    assert(!after.reminder?.nextAt, `weitere Erinnerung geplant: ${after.reminder?.nextAt}`);
+  });
+
+  await check('Eigenes Formular ohne Programmierung erstellen und benutzen', async () => {
+    await go(A, '/buero/formulare/neu');
+    await A.getByPlaceholder('Name, z. B. Urlaubsantrag').fill('Pflanzenpflege');
+    await A.getByRole('button', { name: 'Feld hinzufügen' }).click();
+    await A.getByPlaceholder('Beschriftung').last().fill('Welche Pflanze?');
+    await A.getByRole('button', { name: 'Speichern' }).first().click();
+    await A.waitForURL((u) => !u.pathname.endsWith('/neu'), { timeout: 8000 });
+    await go(B, '/buero');
+    await B.getByRole('button', { name: /Neu|Neuer Vorgang|Einreichen/ }).first().click();
+    await B.locator('.sheet, .dialog').last().getByText('Pflanzenpflege').first().click();
+    const sh = B.locator('.sheet').last();
+    await sh.locator('.field', { hasText: 'Betreff' }).locator('input').fill('Pflanzen gießen im Urlaub');
+    await sh.locator('.field', { hasText: 'Welche Pflanze?' }).locator('input').fill('Monstera');
+    await sh.getByRole('button', { name: 'Einreichen' }).click();
+    await B.waitForURL(/\/buero\/[0-9a-f-]{36}/, { timeout: 8000 });
+    await B.getByText('Monstera').first().waitFor();
+    await shot(B, 'handy-eigenes-formular');
+  });
+
+  console.log('\nFinanzen');
+  await check('Kassenzettel fotografieren → erkennen → korrigieren → aufteilen → archivieren; 60/20/40 → Sam schuldet 40 €, nach Ausgleich 0', async () => {
+    const receipt = path.join(os.tmpdir(), 'zweisam-e2e-beleg.png');
+    const dmy = isoToday().split('-').reverse().join('.');
+    const png = await A.evaluate(async (dateText) => {
+      const lines = ['TESTMARKT', 'Musterstrasse 1', `Datum ${dateText}`, '', 'Kaffeebohnen       18,90', 'Olivenoel          12,50', 'Waschmittel        15,99', 'Hafermilch          2,49', 'Kaese              10,12', '', 'SUMME EUR          60,00', 'BAR                60,00'];
+      const cv = document.createElement('canvas');
+      cv.width = 760;
+      cv.height = 70 + lines.length * 46;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, cv.width, cv.height);
+      g.fillStyle = '#111';
+      g.font = '34px monospace';
+      lines.forEach((l, i) => g.fillText(l, 40, 60 + i * 46));
+      return cv.toDataURL('image/png');
+    }, dmy);
+    fs.writeFileSync(receipt, Buffer.from(png.split(',')[1], 'base64'));
+    await go(A, '/finanzen');
+    const chooser = A.waitForEvent('filechooser');
+    await A.getByRole('button', { name: 'Beleg fotografieren' }).click();
+    await (await chooser).setFiles(receipt);
+    const sh = A.locator('.sheet', { hasText: 'Beleg prüfen' });
+    await sh.waitFor({ timeout: 10000 });
+    await sh.getByText(/Lokal erkannt|nicht erkannt|Erkannt/).first().waitFor({ timeout: 90000 });
+    await shot(A, 'handy-beleg-erkannt');
+    const totalInput = sh.locator('.field', { hasText: 'Summe' }).locator('input');
+    const recognized = await totalInput.inputValue();
+    // korrigieren: Händlername und (falls nötig) Summe
+    await sh.locator('.field', { hasText: 'Händler' }).locator('input').fill('Testmarkt');
+    if (recognized.replace(/\s|€/g, '') !== '60,00') await totalInput.fill('60,00');
+    await sh.getByRole('button', { name: 'Weiter zur Buchung' }).click();
+    const tx = A.locator('.sheet').last();
+    await tx.getByRole('button', { name: '€', exact: true }).click();
+    const alexAmt = tx.locator('.field', { hasText: /^Alex/ }).locator('input');
+    const samAmt = tx.locator('.field', { hasText: /^Sam/ }).locator('input');
+    await alexAmt.fill('20,00');
+    await samAmt.fill('40,00');
+    await samAmt.blur();
+    await tx.getByRole('button', { name: 'Speichern' }).click();
+    await tx.waitFor({ state: 'detached', timeout: 8000 });
+    await go(A, '/finanzen');
+    const card = A.locator('.balance-card');
+    await card.getByText(/Sam\s*schuldet\s*Alex/).waitFor({ timeout: 6000 });
+    const amount = await card.locator('.balance-amount').innerText();
+    assert(/^40,00\s€$/.test(amount.trim()), `Saldo „${amount}“`);
+    const bal = (await api(A, 'GET', '/api/finance/balance')).json;
+    assert(bal.owes?.amount === 4000 && bal.owes.from === ids.b && bal.owes.to === ids.a, `API-Saldo ${JSON.stringify(bal.owes)}`);
+    await shot(A, 'handy-finanzen-saldo');
+    // Ausgleich
+    await card.getByRole('button', { name: 'Ausgleichen' }).click();
+    await A.locator('.sheet').last().getByRole('button', { name: /Sam zahlt 40,00\s€ an Alex/ }).click();
+    await card.getByText('Ihr seid quitt').waitFor({ timeout: 6000 });
+    const bal2 = (await api(A, 'GET', '/api/finance/balance')).json;
+    assert(!bal2.owes || bal2.owes.amount === 0, `nach Ausgleich ${JSON.stringify(bal2.owes)}`);
+    const rep = (await api(A, 'GET', `/api/finance/report?year=${isoToday().slice(0, 4)}`)).json;
+    const month = rep.months[Number(isoToday().slice(5, 7)) - 1];
+    assert(month.spent === 6000, `Haushaltsausgabe ${month.spent} statt 6000 (Ausgleich darf nicht zählen)`);
+    const rc = (await api(A, 'GET', '/api/finance/receipts')).json;
+    const list = Array.isArray(rc) ? rc : rc.items;
+    assert(list.some((r) => r.status === 'booked'), 'Beleg nicht als gebucht archiviert');
+    await shot(A, 'handy-finanzen-quitt');
+  });
+
+  await check('Finanzbeträge am Wandtablet verborgen, mit PIN sichtbar', async () => {
+    await go(W, '/finanzen');
+    await W.getByRole('button', { name: 'Mit PIN anzeigen' }).waitFor({ timeout: 6000 });
+    assert((await W.getByText(/60,00\s€/).count()) === 0, 'Betrag sichtbar ohne PIN');
+    const sum = await api(W, 'GET', '/api/finance/summary');
+    assert(sum.json?.hidden === true || sum.status === 403, `Wand-API zeigt Beträge: ${sum.status}`);
+    await shot(W, 'wand-finanzen-gesperrt');
+    await W.getByRole('button', { name: 'Mit PIN anzeigen' }).click();
+    const sheet = W.locator('.sheet').last();
+    await sheet.waitFor();
+    if (await sheet.getByText('Wer bist du?').count()) await sheet.getByRole('button', { name: /Alex/ }).click();
+    await enterPin(W, '1357');
+    await W.locator('.balance-card').waitFor({ timeout: 6000 });
+    await W.getByText('Ihr seid quitt').waitFor({ timeout: 6000 });
+  });
+
+  console.log('\nKalender (Google)');
+  await check('Beide Google-Kalender verbinden, gemeinsam anzeigen, gemeinsamer Termin nur einmal', async () => {
+    const D = isoToday(3);
+    mock.state.events['alex@zweisam.example'] = [
+      { id: 'a1', etag: '"1"', iCalUID: 'hochzeit@zweisam.example', summary: 'Hochzeit Lisa', start: { dateTime: `${D}T14:00:00+01:00` }, end: { dateTime: `${D}T20:00:00+01:00` } },
+      { id: 'a2', etag: '"1"', iCalUID: 'zahn@zweisam.example', summary: 'Zahnarzt', start: { dateTime: `${isoToday(1)}T08:30:00+01:00` }, end: { dateTime: `${isoToday(1)}T09:00:00+01:00` } },
+    ];
+    mock.state.events['sam@zweisam.example'] = [
+      { id: 's1', etag: '"1"', iCalUID: 'hochzeit@zweisam.example', summary: 'Hochzeit Lisa', start: { dateTime: `${D}T14:00:00+01:00` }, end: { dateTime: `${D}T20:00:00+01:00` } },
+      { id: 's2', etag: '"1"', iCalUID: 'kicker@zweisam.example', summary: 'Kicker-Abend', start: { dateTime: `${isoToday(2)}T19:00:00+01:00` }, end: { dateTime: `${isoToday(2)}T21:00:00+01:00` } },
+      { id: 's3', etag: '"1"', iCalUID: 'arzt@zweisam.example', summary: 'Hautarzt', visibility: 'private', start: { dateTime: `${isoToday(2)}T09:00:00+01:00` }, end: { dateTime: `${isoToday(2)}T09:30:00+01:00` } },
+    ];
+    for (const [p, who] of [
+      [A, 'alex'],
+      [B, 'sam'],
+    ]) {
+      await go(p, '/einstellungen/kalender');
+      await p.getByRole('button', { name: 'Mit Google verbinden' }).click();
+      await p.getByText(`${who}@zweisam.example`).click();
+      await p.waitForURL(/\/einstellungen\/kalender/, { timeout: 10000 });
+      await p.getByText(`${who}@zweisam.example`).first().waitFor({ timeout: 10000 });
+    }
+    await shot(A, 'handy-kalender-verbunden');
+    await go(W, '/kalender');
+    await W.getByRole('button', { name: 'Liste', exact: true }).click();
+    await W.getByText('Kicker-Abend').first().waitFor({ timeout: 10000 });
+    await W.getByText('Zahnarzt').first().waitFor();
+    const n = await W.getByText('Hochzeit Lisa').count();
+    assert(n === 1, `Hochzeit ${n}× angezeigt`);
+    assert((await W.getByText('Hautarzt').count()) === 0, 'privater Termin mit Titel sichtbar');
+    await W.getByText('Beschäftigt').first().waitFor();
+    await shot(W, 'wand-kalender-agenda');
+  });
+
+  await check('Termin in der App anlegen, ändern, löschen → in Google übernommen; externe Änderung übernommen', async () => {
+    await go(A, '/kalender');
+    await A.getByRole('button', { name: 'Neuer Termin' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByPlaceholder('Titel').fill('Elternabend');
+    const calChip = sh.locator('.field', { hasText: 'Kalender' }).getByRole('button', { name: 'Alex' });
+    if (await calChip.count()) await calChip.click();
+    await sh.locator('.field', { hasText: 'Beginn' }).locator('input[type=date]').fill(isoToday(4));
+    await sh.locator('.field', { hasText: 'Beginn' }).locator('input[type=time]').fill('19:00');
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await waitFor(() => mock.state.writes.some((w) => w.startsWith('POST alex@zweisam.example Elternabend')), { msg: 'nicht in Google angelegt' });
+    // ändern
+    await go(A, '/kalender');
+    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await A.getByText('Elternabend').first().click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Bearbeiten' }).click();
+    const ed = A.locator('.sheet').last();
+    await ed.getByPlaceholder('Titel').fill('Elternabend Klasse 3');
+    await ed.getByRole('button', { name: 'Speichern' }).click();
+    await waitFor(() => mock.state.writes.some((w) => w.startsWith('PATCH alex@zweisam.example') && w.endsWith('Elternabend Klasse 3')), { msg: 'Änderung nicht in Google' });
+    // extern geändert (z. B. am Rechner in Google Kalender)
+    const ext = mock.state.events['sam@zweisam.example'].find((e) => e.id === 's2');
+    ext.summary = 'Kicker-Abend (verschoben)';
+    ext.etag = '"2"';
+    ext.start = { dateTime: `${isoToday(5)}T19:00:00+01:00` };
+    ext.end = { dateTime: `${isoToday(5)}T21:00:00+01:00` };
+    await api(B, 'POST', '/api/google/sync', {});
+    await go(W, '/kalender');
+    await W.getByRole('button', { name: 'Liste', exact: true }).click();
+    await W.getByText('Kicker-Abend (verschoben)').first().waitFor({ timeout: 8000 });
+    // löschen
+    await go(A, '/kalender');
+    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await A.getByText('Elternabend Klasse 3').first().click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Löschen' }).click();
+    await A.locator('.sheet', { hasText: 'Termin löschen?' }).getByRole('button', { name: 'Löschen' }).click();
+    await waitFor(() => mock.state.writes.some((w) => w.startsWith('DELETE alex@zweisam.example')), { msg: 'Löschung nicht in Google' });
+    await W.getByText('Elternabend Klasse 3').first().waitFor({ state: 'detached', timeout: 8000 }).catch(() => undefined);
+    assert((await W.getByText('Elternabend Klasse 3').count()) === 0, 'gelöschter Termin noch am Tablet');
+  });
+
+  console.log('\nMüll');
+  await check('Müllintervall + Sondertermin → richtige nächste Abholungen', async () => {
+    const types = (await api(A, 'GET', '/api/waste')).json;
+    let type = types.types?.find((t) => /Rest/.test(t.name));
+    if (!type) {
+      const r = await api(A, 'POST', '/api/waste/types', { name: 'Restmüll', color: '#5b6770', icon: 'trash-2' });
+      type = r.json;
+    }
+    const start = isoToday(1);
+    const sch = await api(A, 'POST', '/api/waste/schedules', { typeId: type.id, rule: { freq: 'week', interval: 2, start }, start, holidayShift: false });
+    assert(sch.status === 200, `Intervall ${sch.status} ${JSON.stringify(sch.json)}`);
+    // Sondertermin: zweite Abholung um einen Tag verschoben
+    const moved = await api(A, 'POST', '/api/waste/exceptions', { typeId: type.id, date: isoToday(15), kind: 'move', to: isoToday(16) });
+    assert(moved.status === 200, `Sondertermin ${moved.status} ${JSON.stringify(moved.json)}`);
+    await go(A, '/muell');
+    await shot(A, 'handy-muell');
+    const w = (await api(A, 'GET', '/api/waste')).json;
+    const dates = (w.pickups ?? w.upcoming ?? []).filter((p) => p.typeId === type.id).map((p) => p.date);
+    assert(dates.includes(start), `erste Abholung fehlt: ${dates.slice(0, 4)}`);
+    assert(!dates.includes(isoToday(15)) && dates.includes(isoToday(16)), `Sondertermin falsch: ${dates.slice(0, 4)}`);
+    assert(dates.includes(isoToday(29)), `Intervall falsch: ${dates.slice(0, 4)}`);
+  });
+
+  console.log('\nBenachrichtigungen');
+  await check('WhatsApp: Testnachricht ehrlich, fehlende Berechtigung korrekt angezeigt', async () => {
+    await go(B, '/einstellungen/benachrichtigungen');
+    await B.locator('.card', { hasText: 'Handynummer' }).getByText('aus', { exact: true }).waitFor({ timeout: 6000 });
+    assert((await B.getByRole('button', { name: 'WhatsApp', exact: true }).count()) === 0, 'WhatsApp-Kanal wählbar ohne Einwilligung');
+    await shot(B, 'handy-benachrichtigungen-ohne-whatsapp');
+    const r = await api(A, 'PUT', '/api/me/whatsapp', { phone: '+49 151 00000000', consent: true });
+    assert(r.status === 200, `Nummer ${r.status} ${JSON.stringify(r.json)}`);
+    await go(A, '/einstellungen/benachrichtigungen');
+    const before = mock.state.whatsapp.length;
+    await A.locator('.card', { hasText: 'Testen' }).getByRole('button', { name: 'WhatsApp' }).click();
+    await waitFor(() => mock.state.whatsapp.length > before, { msg: 'keine WhatsApp-Nachricht an die API' });
+    await A.getByText(/gesendet|zugestellt/i).first().waitFor({ timeout: 8000 });
+    await shot(A, 'handy-benachrichtigungen');
+    const ch = (await api(B, 'GET', '/api/notify/channels')).json;
+    assert(ch.whatsapp.consent === false || !ch.whatsapp.phone, 'B hat ungefragt WhatsApp');
+  });
+
+  console.log('\nAnpassung');
+  await check('Farbe/Symbol ändern; Widget entfernen löscht keine Daten', async () => {
+    const before = (await shoppingItems(A)).length;
+    await go(A, '/einstellungen/profil');
+    await A.locator('.swatch').nth(5).click();
+    await A.getByRole('button', { name: 'Speichern' }).first().click().catch(() => undefined);
+    await go(A, '/');
+    await A.getByRole('button', { name: 'Übersicht anpassen' }).click();
+    const widget = A.locator('[aria-label="Einkauf"], [aria-label="Einkaufsliste"]').first();
+    await widget.waitFor();
+    await widget.getByRole('button', { name: 'Entfernen' }).click({ force: true });
+    await A.getByRole('button', { name: 'Speichern' }).click();
+    await A.waitForTimeout(600);
+    const lay = (await api(A, 'GET', '/api/layouts')).json;
+    const types = [...lay.phone.layout.widgets, ...(lay.personal?.layout.widgets ?? [])].map((w) => w.type);
+    assert(!types.includes('shopping') || lay.personal, `Widget noch im Layout: ${types}`);
+    const after = (await shoppingItems(A)).length;
+    assert(after === before, `Einkaufsliste ${before} → ${after}`);
+    await shot(A, 'handy-dashboard-ohne-einkauf');
+  });
+
+  console.log('\nRobustheit');
+  await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
+    await go(A, '/einkauf');
+    await c.ctxA.setOffline(true);
+    await A.getByLabel('Produkt hinzufügen').fill('Brot');
+    await A.getByLabel('Produkt hinzufügen').press('Enter');
+    await A.getByText(/Offline|wartet|nicht gespeichert|Warteschlange/i).first().waitFor({ timeout: 5000 });
+    await shot(A, 'handy-offline');
+    const viaB = (await shoppingItems(B)).filter((i) => i.name === 'Brot');
+    assert(viaB.length === 0, 'Server hat Brot schon, obwohl offline');
+    // Neuladen, während offline (Warteschlange bleibt erhalten)
+    await A.reload().catch(() => undefined);
+    await A.waitForTimeout(800);
+    await c.ctxA.setOffline(false);
+    await waitFor(async () => (await shoppingItems(B)).filter((i) => i.name === 'Brot').length === 1, { timeout: 15000, msg: 'Brot nicht übertragen' });
+    await A.waitForTimeout(1500);
+    const n = (await shoppingItems(B)).filter((i) => i.name === 'Brot').length;
+    assert(n === 1, `Brot ${n}×`);
+  });
+
+  await check('Gleichzeitige Bearbeitung: keine stillen Überschreibungen', async () => {
+    const list = (await api(A, 'GET', '/api/tasks')).json;
+    const t = (Array.isArray(list) ? list : list.items).find((x) => x.title === 'Fenster putzen');
+    const r1 = await api(A, 'PATCH', `/api/tasks/${t.id}`, { title: 'Fenster putzen (innen)', baseVersion: t.version });
+    const r2 = await api(B, 'PATCH', `/api/tasks/${t.id}`, { title: 'Fenster putzen (außen)', baseVersion: t.version });
+    assert(r1.status === 200 && r2.status === 409, `Status ${r1.status}/${r2.status}`);
+  });
+
+  await check('Server-Neustart: Wandtablet verbindet sich wieder, Daten vollständig, keine Duplikate', async () => {
+    await go(W, '/einkauf');
+    await c.stopServer();
+    const t0 = Date.now();
+    try {
+      await W.getByText(/Offline/).first().waitFor({ timeout: 40000 });
+    } finally {
+      console.log(`    (Offline-Anzeige nach ${Math.round((Date.now() - t0) / 1000)} s)`);
+      await c.startServer();
+    }
+    const t1 = Date.now();
+    await waitFor(async () => (await W.locator('.live-dot.off').count()) === 0 && (await W.getByText(/Offline/).count()) === 0, { timeout: 40000, msg: 'keine Wiederverbindung' });
+    console.log(`    (wieder verbunden nach ${Math.round((Date.now() - t1) / 1000)} s)`);
+    await go(A, '/einkauf');
+    await A.getByLabel('Produkt hinzufügen').fill('Butter');
+    await A.getByLabel('Produkt hinzufügen').press('Enter');
+    await W.locator('.list-item', { hasText: 'Butter' }).waitFor({ timeout: 8000 });
+    const names = (await shoppingItems(A)).filter((i) => i.status === 'open').map((i) => i.name);
+    assert(new Set(names).size === names.length, `Duplikate: ${names}`);
+  });
+
+  await check('Abmelden sperrt Zugriff; falsches Passwort wird abgewiesen', async () => {
+    const tmp = await c.browser.newContext();
+    const p = await tmp.newPage();
+    const bad = await api(p, 'POST', '/api/auth/login', { username: 'alex', password: 'falsch-falsch' });
+    assert(bad.status === 401, `falsches Passwort ${bad.status}`);
+    const ok = await api(p, 'POST', '/api/auth/login', { username: 'alex', password: PW_A });
+    assert(ok.status === 200, `Anmeldung ${ok.status}`);
+    await api(p, 'POST', '/api/auth/logout', {});
+    const after = await api(p, 'GET', '/api/tasks');
+    assert(after.status === 401, `nach Abmelden ${after.status}`);
+    await tmp.close();
+  });
+}

@@ -1,0 +1,12 @@
+**/node_modules
+dist
+var
+deploy
+docs
+e2e
+demo
+*.log
+.env
+**/.env
+Dockerfile
+server/test

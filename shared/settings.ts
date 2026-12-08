@@ -1,0 +1,307 @@
+/** Einstellungen (Haushalt, Wandgerät, Benachrichtigungen) mit sinnvollen Standardwerten. */
+import type { HolidayShift } from './waste';
+
+export type ModuleKey =
+  | 'dashboard'
+  | 'calendar'
+  | 'tasks'
+  | 'shopping'
+  | 'waste'
+  | 'meals'
+  | 'stars'
+  | 'office'
+  | 'finance'
+  | 'board'
+  | 'settings';
+
+export const MODULES: Record<ModuleKey, { title: string; short: string; icon: string; path: string }> = {
+  dashboard: { title: 'Übersicht', short: 'Übersicht', icon: 'layout-dashboard', path: '/' },
+  calendar: { title: 'Kalender', short: 'Kalender', icon: 'calendar', path: '/kalender' },
+  tasks: { title: 'Aufgaben', short: 'Aufgaben', icon: 'check-circle', path: '/aufgaben' },
+  shopping: { title: 'Einkaufsliste', short: 'Einkauf', icon: 'shopping-cart', path: '/einkauf' },
+  waste: { title: 'Müllkalender', short: 'Müll', icon: 'trash-2', path: '/muell' },
+  meals: { title: 'Essensplanung', short: 'Essen', icon: 'utensils', path: '/essen' },
+  stars: { title: 'Gute-Nudel-Board', short: 'Sterne', icon: 'star', path: '/sterne' },
+  office: { title: 'Haushaltsbüro', short: 'Büro', icon: 'stamp', path: '/buero' },
+  finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
+  board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
+  settings: { title: 'Einstellungen', short: 'Einstellungen', icon: 'settings', path: '/einstellungen' },
+};
+
+export const MODULE_ORDER: ModuleKey[] = [
+  'dashboard',
+  'calendar',
+  'tasks',
+  'shopping',
+  'waste',
+  'meals',
+  'stars',
+  'office',
+  'finance',
+  'board',
+  'settings',
+];
+
+export type Palette = 'salbei' | 'ozean' | 'pfirsich' | 'lavendel' | 'graphit' | 'beere';
+
+export const PALETTES: Record<Palette, { name: string; accent: string; accentDark: string; tint: string; tintDark: string }> = {
+  salbei: { name: 'Salbei', accent: '#2f7d68', accentDark: '#5fbf9f', tint: '#f3f5f1', tintDark: '#14171a' },
+  ozean: { name: 'Ozean', accent: '#2f63c9', accentDark: '#7aa5f5', tint: '#f2f4f8', tintDark: '#12161d' },
+  pfirsich: { name: 'Pfirsich', accent: '#d0603e', accentDark: '#f2966f', tint: '#f8f4f0', tintDark: '#1a1614' },
+  lavendel: { name: 'Lavendel', accent: '#6b55c4', accentDark: '#a996f2', tint: '#f5f3f9', tintDark: '#16141c' },
+  graphit: { name: 'Graphit', accent: '#3b4250', accentDark: '#c4cad6', tint: '#f4f4f5', tintDark: '#131416' },
+  beere: { name: 'Beere', accent: '#b03a6a', accentDark: '#ec86ad', tint: '#f8f3f5', tintDark: '#1a1418' },
+};
+
+export interface DesignSettings {
+  /** light, dark, system (Gerät) oder time (nach Uhrzeit) */
+  theme: 'light' | 'dark' | 'system' | 'time';
+  darkFrom: string;
+  darkTo: string;
+  palette: Palette;
+  /** eigene Akzentfarbe statt Farbwelt */
+  accent: string | null;
+  background: 'plain' | 'soft' | 'dots' | 'paper';
+  cardStyle: 'soft' | 'flat' | 'outline';
+  fontScale: number;
+  density: 'compact' | 'normal' | 'comfy';
+  animations: 'full' | 'reduced' | 'off';
+  sounds: boolean;
+}
+
+export interface HouseholdSettings {
+  name: string;
+  timezone: string;
+  location: { name: string; lat: number; lon: number } | null;
+  weatherEnabled: boolean;
+  design: DesignSettings;
+  nav: { order: ModuleKey[]; highlight: ModuleKey[] };
+  tasks: { categories: string[] };
+  shopping: {
+    categories: string[];
+    /** Was passiert, wenn ein Produkt gescannt wird, das schon offen auf der Liste steht */
+    scanRule: 'increment' | 'ignore' | 'separate';
+    /** Online-Produktdatenbank (Open Food Facts) für unbekannte Barcodes */
+    productLookup: boolean;
+  };
+  waste: { shift: HolidayShift; reminderTimes: { eve: string; day: string } };
+  meals: { slots: Array<'breakfast' | 'lunch' | 'dinner'>; useSlots: boolean };
+  stars: {
+    boardStyle: 'cork' | 'felt' | 'chalk' | 'linen' | 'night';
+    starColor: 'gold' | 'rose' | 'silver' | 'rainbow';
+    monthlyGoal: number | null;
+    quickReasons: string[];
+    confetti: boolean;
+    sound: boolean;
+    /** Lobmeldungen dürfen einen Stern auslösen */
+    praiseStars: boolean;
+  };
+  finance: {
+    categoriesSeeded: boolean;
+    /** Gewichtung „gemeinsam“ (Standard gleich) – uid → Gewicht */
+    jointWeights: Record<string, number> | null;
+    defaultSplit: 'equal' | 'percent';
+    defaultPercent: Record<string, number> | null;
+  };
+  receipts: { engine: 'local' | 'claude' | 'off' };
+  documents: { enabled: boolean };
+}
+
+export function defaultDesign(): DesignSettings {
+  return {
+    theme: 'system',
+    darkFrom: '20:30',
+    darkTo: '06:30',
+    palette: 'salbei',
+    accent: null,
+    background: 'soft',
+    cardStyle: 'soft',
+    fontScale: 1,
+    density: 'normal',
+    animations: 'full',
+    sounds: true,
+  };
+}
+
+export const SHOPPING_CATEGORIES = [
+  'Obst & Gemüse',
+  'Brot & Backwaren',
+  'Milch & Käse',
+  'Fleisch & Fisch',
+  'Kühlregal',
+  'Tiefkühl',
+  'Vorrat & Konserven',
+  'Gewürze & Backen',
+  'Süßes & Snacks',
+  'Getränke',
+  'Drogerie',
+  'Haushalt',
+  'Tier',
+  'Sonstiges',
+];
+
+export const TASK_CATEGORIES = ['Küche', 'Bad', 'Wäsche', 'Putzen', 'Garten', 'Einkauf', 'Verwaltung', 'Reparatur', 'Sonstiges'];
+
+export function defaultHousehold(): HouseholdSettings {
+  return {
+    name: 'Unser Zuhause',
+    timezone: 'Europe/Berlin',
+    location: null,
+    weatherEnabled: false,
+    design: defaultDesign(),
+    nav: { order: [...MODULE_ORDER], highlight: [] },
+    tasks: { categories: [...TASK_CATEGORIES] },
+    shopping: { categories: [...SHOPPING_CATEGORIES], scanRule: 'increment', productLookup: true },
+    waste: { shift: { enabled: false, state: null, mode: 'week' }, reminderTimes: { eve: '19:00', day: '06:30' } },
+    meals: { slots: ['lunch', 'dinner'], useSlots: false },
+    stars: {
+      boardStyle: 'cork',
+      starColor: 'gold',
+      monthlyGoal: null,
+      quickReasons: ['Abwasch gemacht', 'Lieb gewesen', 'Gekocht', 'Aufgeräumt', 'Einkauf erledigt', 'Mitgedacht'],
+      confetti: true,
+      sound: true,
+      praiseStars: true,
+    },
+    finance: { categoriesSeeded: false, jointWeights: null, defaultSplit: 'equal', defaultPercent: null },
+    receipts: { engine: 'local' },
+    documents: { enabled: true },
+  };
+}
+
+// ---------------------------------------------------------------- Wandgerät
+
+export interface WallSettings {
+  name: string;
+  /** Private Inhalte am Wandtablet: verbergen, nur als „Beschäftigt“ oder anzeigen */
+  privateVisibility: 'hide' | 'busy' | 'show';
+  /** Finanzbeträge am Wandtablet sichtbar */
+  financeAmounts: boolean;
+  /** Welche Aktionen eine PIN der handelnden Person verlangen */
+  pinFor: { finance: boolean; settings: boolean; private: boolean; delete: boolean };
+  scanner: {
+    enabled: boolean;
+    hid: boolean;
+    camera: boolean;
+    cameraId: string | null;
+    /** ms zwischen zwei Kamerabildern */
+    interval: number;
+    /** Sekunden, die ein Code verschwunden sein muss, bevor er erneut zählt */
+    cooldown: number;
+    sound: boolean;
+  };
+  night: { enabled: boolean; from: string; to: string; dim: number };
+  wakeLock: boolean;
+  /** nach x Minuten ohne Bedienung zurück zur Übersicht (0 = aus) */
+  idleReturnMinutes: number;
+  /** nach x Sekunden ohne Bedienung wieder „Haushalt“ statt Person */
+  personTimeoutSec: number;
+  modules: Partial<Record<ModuleKey, boolean>>;
+}
+
+export function defaultWall(): WallSettings {
+  return {
+    name: 'Wandtablet',
+    privateVisibility: 'busy',
+    financeAmounts: false,
+    pinFor: { finance: true, settings: true, private: true, delete: false },
+    scanner: { enabled: true, hid: true, camera: false, cameraId: null, interval: 350, cooldown: 3, sound: true },
+    night: { enabled: false, from: '22:30', to: '06:00', dim: 0.35 },
+    wakeLock: true,
+    idleReturnMinutes: 5,
+    personTimeoutSec: 90,
+    modules: {},
+  };
+}
+
+// ---------------------------------------------------------------- Benachrichtigungen
+
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board';
+
+export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
+  calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
+  waste: { label: 'Müllabholung', hint: 'Am Vorabend und/oder am Abholtag' },
+  task: { label: 'Aufgaben', hint: 'Bei Fälligkeit, auf Wunsch wiederholt bis erledigt', lead: true, repeat: true },
+  case: { label: 'Neue Anträge & Formulare', hint: 'Sobald dir jemand etwas einreicht' },
+  case_reminder: { label: 'Offene Anträge', hint: 'Wiederkehrend nach Regel des Formulartyps' },
+  star: { label: 'Gute-Nudel-Sterne', hint: 'Wenn du einen Stern bekommst' },
+  finance: { label: 'Finanzen', hint: 'Fixkosten gebucht, Budget überschritten' },
+  board: { label: 'Pinnwand', hint: 'Neue Notizen für dich' },
+};
+
+export interface ChannelSet {
+  app: boolean;
+  push: boolean;
+  whatsapp: boolean;
+}
+
+export interface TypePref {
+  enabled: boolean;
+  channels: ChannelSet;
+  /** Vorlauf in Minuten (Termine, Aufgaben mit Uhrzeit) */
+  leadMinutes?: number;
+  /** Wiederholen alle x Stunden bis erledigt (Aufgaben); null = nicht */
+  repeatHours?: number | null;
+  /** höchstens so viele Wiederholungen */
+  maxRepeats?: number;
+}
+
+export interface NotifyPrefs {
+  types: Record<NotifType, TypePref>;
+  quiet: { enabled: boolean; from: string; to: string };
+  muteUntil: string | null;
+  digest: {
+    enabled: boolean;
+    time: string;
+    channels: ChannelSet;
+    include: { calendar: boolean; waste: boolean; tasks: boolean; cases: boolean; meals: boolean };
+  };
+  /** Inhalte ohne sensible Details (Beträge, private Titel) */
+  reduceSensitive: boolean;
+  /** Sammelmeldung: mehrere Hinweise innerhalb weniger Minuten zusammenfassen (Push/WhatsApp) */
+  bundle: boolean;
+  timezone: string | null;
+}
+
+const ch = (app: boolean, push: boolean, whatsapp = false): ChannelSet => ({ app, push, whatsapp });
+
+export function defaultNotifyPrefs(): NotifyPrefs {
+  return {
+    types: {
+      calendar: { enabled: false, channels: ch(true, true), leadMinutes: 30 },
+      waste: { enabled: true, channels: ch(true, true) },
+      task: { enabled: true, channels: ch(true, true), leadMinutes: 0, repeatHours: null, maxRepeats: 5 },
+      case: { enabled: true, channels: ch(true, true) },
+      case_reminder: { enabled: true, channels: ch(true, true) },
+      star: { enabled: true, channels: ch(true, true) },
+      finance: { enabled: true, channels: ch(true, false) },
+      board: { enabled: true, channels: ch(true, false) },
+    },
+    quiet: { enabled: true, from: '22:00', to: '07:00' },
+    muteUntil: null,
+    digest: {
+      enabled: false,
+      time: '07:00',
+      channels: ch(false, true, false),
+      include: { calendar: true, waste: true, tasks: true, cases: true, meals: true },
+    },
+    reduceSensitive: false,
+    bundle: false,
+    timezone: null,
+  };
+}
+
+/** Tiefes Zusammenführen gespeicherter Werte mit Standardwerten (neue Felder bekommen Defaults). */
+export function mergeDefaults<T>(def: T, saved: unknown): T {
+  if (saved === undefined || saved === null) return def;
+  if (Array.isArray(def)) return (Array.isArray(saved) ? saved : def) as T;
+  if (typeof def === 'object' && def !== null) {
+    if (typeof saved !== 'object' || Array.isArray(saved)) return def;
+    const out: Record<string, unknown> = { ...(def as Record<string, unknown>) };
+    for (const [k, v] of Object.entries(saved as Record<string, unknown>)) {
+      out[k] = k in out ? mergeDefaults(out[k], v) : v;
+    }
+    return out as T;
+  }
+  return (typeof saved === typeof def || def === null ? saved : def) as T;
+}

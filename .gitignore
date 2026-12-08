@@ -1,0 +1,11 @@
+node_modules/
+dist/
+var/
+*.log
+test-results/
+playwright-report/
+e2e/screenshots/
+deploy/heimnetz/zertifikate/
+.env
+deploy/data/
+deploy/heimnetz/data/

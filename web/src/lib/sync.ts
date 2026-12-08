@@ -1,0 +1,162 @@
+/**
+ * Live-Verbindung zum Server (Server-Sent Events).
+ * - Meldet nur geänderte Bereiche → betroffene Abfragen neu laden
+ * - Wachhund: bleibt der Herzschlag aus (Standby, WLAN-Wechsel), wird neu verbunden
+ * - Nach jeder Wiederverbindung: alles neu laden und Warteschlange senden
+ */
+import { useSyncExternalStore } from 'react';
+import { invalidateTopics, qc } from './query';
+import { flushOutbox, setOutboxSavedHandler, outboxEntries } from './outbox';
+
+export type Conn = 'connecting' | 'online' | 'offline';
+
+export interface Celebration {
+  kind: 'star' | 'stamp';
+  to?: string;
+  from?: string | null;
+  id?: string;
+}
+
+let state: Conn = 'connecting';
+let es: EventSource | null = null;
+let lastBeat = 0;
+let watchdog: ReturnType<typeof setInterval> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let backoff = 1000;
+let started = false;
+let everConnected = false;
+let serverVersion: string | null = null;
+const subs = new Set<() => void>();
+const celebrateSubs = new Set<(c: Celebration) => void>();
+let lastSeen = Date.now();
+
+function set(s: Conn) {
+  if (s === state) return;
+  state = s;
+  subs.forEach((f) => f());
+}
+
+export function useConn(): Conn {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => state,
+  );
+}
+export const connState = () => state;
+
+export function onCelebrate(fn: (c: Celebration) => void) {
+  celebrateSubs.add(fn);
+  return () => {
+    celebrateSubs.delete(fn);
+  };
+}
+export function celebrate(c: Celebration) {
+  celebrateSubs.forEach((f) => f(c));
+}
+
+function open() {
+  if (es) es.close();
+  set(state === 'online' ? 'online' : 'connecting');
+  es = new EventSource('/api/stream');
+  es.addEventListener('hello', (ev) => {
+    lastBeat = Date.now();
+    backoff = 1000;
+    const wasOffline = state !== 'online';
+    set('online');
+    try {
+      const v = JSON.parse((ev as MessageEvent).data).version as string;
+      if (serverVersion && v !== serverVersion) {
+        // Neue Version auf dem Server: neu laden, sobald nichts aussteht
+        if (!outboxEntries().length) window.location.reload();
+      }
+      serverVersion = v;
+    } catch {
+      /* egal */
+    }
+    if (everConnected || wasOffline) {
+      // Verpasste Änderungen nachholen
+      invalidateTopics(['all']);
+    }
+    everConnected = true;
+    void flushOutbox();
+  });
+  es.addEventListener('ping', () => {
+    lastBeat = Date.now();
+  });
+  es.onmessage = (ev) => {
+    lastBeat = Date.now();
+    try {
+      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration };
+      if (m.reload) {
+        qc.clear();
+        window.location.reload();
+        return;
+      }
+      invalidateTopics(m.t);
+      if (m.celebrate) celebrate(m.celebrate);
+    } catch {
+      /* unlesbar → ignorieren */
+    }
+  };
+  es.onerror = () => {
+    // EventSource versucht es selbst erneut; bei dauerhaften Fehlern (401, Server weg) selbst übernehmen
+    if (es?.readyState === EventSource.CLOSED) scheduleReconnect();
+    else if (Date.now() - lastBeat > 10_000) set('offline');
+  };
+}
+
+function scheduleReconnect() {
+  set('offline');
+  es?.close();
+  es = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (navigator.onLine !== false) open();
+    else scheduleReconnect();
+  }, backoff);
+  backoff = Math.min(backoff * 2, 30_000);
+}
+
+/** Startet die Live-Verbindung (einmal nach Anmeldung). */
+export function startSync() {
+  if (started) return;
+  started = true;
+  setOutboxSavedHandler((topics) => invalidateTopics(topics));
+  open();
+  lastBeat = Date.now();
+  watchdog = setInterval(() => {
+    const now = Date.now();
+    // Gerät war im Standby (Timer standen still) → sofort neu verbinden
+    const slept = now - lastSeen > 20_000;
+    lastSeen = now;
+    if (slept || (now - lastBeat > 75_000 && state !== 'connecting')) {
+      backoff = 1000;
+      scheduleReconnect();
+    }
+  }, 5000);
+  window.addEventListener('online', () => {
+    backoff = 1000;
+    if (state !== 'online') scheduleReconnect();
+    void flushOutbox();
+  });
+  window.addEventListener('offline', () => set('offline'));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastBeat > 40_000) {
+      backoff = 1000;
+      scheduleReconnect();
+    }
+  });
+}
+
+export function stopSync() {
+  started = false;
+  es?.close();
+  es = null;
+  if (watchdog) clearInterval(watchdog);
+  if (retryTimer) clearTimeout(retryTimer);
+  watchdog = null;
+}

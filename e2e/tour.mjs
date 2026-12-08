@@ -1,0 +1,78 @@
+// Rundgang durch alle Bereiche auf Handy, Wandtablet (quer + hoch) und PC: Layout-Prüfung + Bildschirmfotos.
+import { check, assert, shot, layoutProblems, PC } from './lib.mjs';
+
+const PAGES = [
+  ['/', 'uebersicht'],
+  ['/kalender', 'kalender'],
+  ['/aufgaben', 'aufgaben'],
+  ['/einkauf', 'einkauf'],
+  ['/muell', 'muell'],
+  ['/essen', 'essen'],
+  ['/sterne', 'sterne'],
+  ['/buero', 'buero'],
+  ['/finanzen', 'finanzen'],
+  ['/finanzen/buchungen', 'finanzen-buchungen'],
+  ['/finanzen/auswertung', 'finanzen-auswertung'],
+  ['/pinnwand', 'pinnwand'],
+  ['/benachrichtigungen', 'benachrichtigungen'],
+  ['/einstellungen', 'einstellungen'],
+  ['/einstellungen/benachrichtigungen', 'einstellungen-benachrichtigungen'],
+  ['/einstellungen/design', 'einstellungen-design'],
+  ['/einstellungen/daten', 'einstellungen-daten'],
+];
+
+async function tour(page, prefix, pages) {
+  const problems = [];
+  for (const [p, name] of pages) {
+    await page.goto(page.url().replace(/^(https?:\/\/[^/]+).*$/, '$1') + p);
+    await page.locator('.page-head, .dash, h1').first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(450);
+    const pr = await layoutProblems(page);
+    if (pr.length) problems.push(`${p}: ${pr.join(' | ')}`);
+    await shot(page, `${prefix}-${name}`);
+  }
+  return problems;
+}
+
+export async function runTour(c) {
+  const { A, W, browser, BASE } = c;
+  console.log('\nRundgang (Layout)');
+  await check('Handy 390 px: alle Bereiche ohne Überlappung/Überlauf', async () => {
+    const pr = await tour(A, 'handy', PAGES);
+    assert(pr.length === 0, pr.join('\n'));
+  });
+  await check('Wandtablet quer 1280×800: alle Bereiche ohne Überlappung/Überlauf', async () => {
+    const pr = await tour(
+      W,
+      'wand',
+      PAGES.filter(([p]) => !p.startsWith('/einstellungen/daten')),
+    );
+    assert(pr.length === 0, pr.join('\n'));
+  });
+  await check('Wandtablet hochkant 800×1280', async () => {
+    await W.setViewportSize({ width: 800, height: 1280 });
+    const pr = await tour(W, 'wand-hoch', PAGES.slice(0, 9));
+    await W.setViewportSize({ width: 1280, height: 800 });
+    assert(pr.length === 0, pr.join('\n'));
+  });
+  await check('PC 1440 px', async () => {
+    const ctx = await browser.newContext({ ...PC, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    const p = await ctx.newPage();
+    await p.goto(BASE + '/');
+    await p.locator('.field').first().waitFor();
+    await p.locator('.field').nth(0).locator('input').fill('sam');
+    await p.locator('.field').nth(1).locator('input').fill(c.PW_B);
+    await p.getByRole('button', { name: 'Anmelden' }).click();
+    await p.locator('.dash, .page-head').first().waitFor({ timeout: 10000 });
+    const pr = await tour(p, 'pc', PAGES.slice(0, 12));
+    await ctx.close();
+    assert(pr.length === 0, pr.join('\n'));
+  });
+  await check('Dunkelmodus (Handy)', async () => {
+    await A.emulateMedia({ colorScheme: 'dark' });
+    await A.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    const pr = await tour(A, 'handy-dunkel', [PAGES[0], PAGES[3], PAGES[8]]);
+    await A.emulateMedia({ colorScheme: 'light' });
+    assert(pr.length === 0, pr.join('\n'));
+  });
+}

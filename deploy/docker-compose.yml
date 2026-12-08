@@ -1,0 +1,58 @@
+# Zweisam – Haushalts- und Paardashboard auf dem FluentLine-Server (neben FluentStoring).
+#   Einrichtung:  ./install.sh      (erzeugt .env, Caddy-Eintrag und startet)
+#   Update:       ./update.sh       (Sicherung → git pull → bauen → starten → prüfen)
+#   Logs:         docker compose logs -f zweisam
+#   Werkzeuge:    docker compose exec zweisam node dist/server/cli.js status
+#
+# Kein offener Port: Caddy (aus deploy/hetzner) leitet über das Netz „fluentline-apps“ weiter.
+# Container schreibgeschützt, ohne Linux-Capabilities, mit begrenzten Ressourcen.
+name: zweisam
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  zweisam:
+    build:
+      context: ..
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+    image: zweisam:${APP_VERSION:-1.0.0}
+    container_name: zweisam
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PUBLIC_URL: https://${ZWEISAM_DOMAIN:?ZWEISAM_DOMAIN fehlt in .env}
+      # Genau ein vertrauenswürdiger Proxy (Caddy) davor
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "true"
+      PORT: "8080"
+      TZ: ${TZ:-Europe/Berlin}
+      DATA_DIR: /data
+      # Nur Warnungen/Fehler protokollieren (keine Zugriffsprotokolle mit Adressen)
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+    volumes:
+      - ./data:/data
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: ${ZWEISAM_MEMORY:-768m}
+    cpus: ${ZWEISAM_CPUS:-1.0}
+    logging: *logging
+    networks: [fluentline-apps]
+
+networks:
+  # Gemeinsames Netz mit Caddy (angelegt von deploy/hetzner/docker-compose.yml)
+  fluentline-apps:
+    external: true

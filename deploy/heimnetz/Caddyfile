@@ -1,0 +1,47 @@
+# Zweisam im Heimnetz. Adresse kommt aus .env (ZWEISAM_HOST, z. B. 192.168.178.50).
+{
+	# Zertifikate von Caddys eigener Zertifizierungsstelle – keine Anfragen an Let's Encrypt (Heimnetz ist von außen nicht erreichbar)
+	local_certs
+	skip_install_trust
+	# Aufrufe über die IP-Adresse senden keinen Servernamen mit – im Container sähe Caddy sonst eine andere IP
+	default_sni {$ZWEISAM_HOST}
+}
+
+(sicher) {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+}
+
+https://{$ZWEISAM_HOST} {
+	import sicher
+	# Belegfotos/PDFs und Sicherungen (Wiederherstellen)
+	request_body {
+		max_size 500MB
+	}
+	reverse_proxy zweisam:8080 {
+		# Live-Aktualisierung (Server-Sent Events) ohne Pufferung
+		flush_interval -1
+	}
+}
+
+# Unverschlüsselt nur: Hilfeseite zum Einrichten der Geräte und das Zertifikat zum Herunterladen.
+http://{$ZWEISAM_HOST} {
+	import sicher
+	handle /zertifikat.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		file_server
+	}
+	handle / {
+		root * /srv/hilfe
+		file_server
+	}
+	handle {
+		redir https://{host}{uri} 302
+	}
+}

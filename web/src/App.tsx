@@ -1,0 +1,210 @@
+/** Einstieg: Einrichtung → Anmeldung → App. Routen der Module. */
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { useQuery } from '@tanstack/react-query';
+import type { Me } from '@shared/types';
+import { ApiError, get, onApiEvent } from './lib/api';
+import { makePersister, qc, shouldPersist } from './lib/query';
+import { SessionProvider } from './lib/session';
+import { startSync, stopSync } from './lib/sync';
+import { clearOutbox } from './lib/outbox';
+import { applyTheme } from './lib/theme';
+import { defaultDesign } from '@shared/settings';
+import { Shell } from './shell/Shell';
+import { ConfirmHost, Toasts } from './ui/kit';
+import { Login } from './pages/auth/Login';
+import { SetupWizard } from './pages/auth/Setup';
+import { InvitePage } from './pages/auth/Invite';
+import Dashboard from './pages/dashboard/Dashboard';
+
+import Calendar from './pages/calendar/Calendar';
+import Tasks from './pages/tasks/Tasks';
+import Waste from './pages/waste/Waste';
+import Meals from './pages/meals/Meals';
+import Stars from './pages/stars/Stars';
+import Office from './pages/office/Office';
+import Board from './pages/board/Board';
+
+// Seltener genutzte Bereiche als eigene Dateien; nach dem Start im Leerlauf vorgeladen,
+// damit der Service Worker sie zwischenspeichert und sie auch offline öffnen.
+const loaders = {
+  shopping: () => import('./pages/shopping/Shopping'),
+  caseDetail: () => import('./pages/office/CaseDetail'),
+  formEditor: () => import('./pages/office/FormEditor'),
+  finance: () => import('./pages/finance/Finance'),
+  notifications: () => import('./pages/notifications/Notifications'),
+  settings: () => import('./pages/settings/Settings'),
+  welcome: () => import('./pages/auth/Welcome'),
+};
+const Shopping = lazy(loaders.shopping);
+const CaseDetail = lazy(loaders.caseDetail);
+const FormEditor = lazy(loaders.formEditor);
+const Finance = lazy(loaders.finance);
+const Notifications = lazy(loaders.notifications);
+const Settings = lazy(loaders.settings);
+const Welcome = lazy(loaders.welcome);
+
+function preloadChunks() {
+  const run = () => Object.values(loaders).forEach((l) => void l().catch(() => undefined));
+  if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 8000 });
+  else setTimeout(run, 3000);
+}
+
+const WALL_KEY = 'zw.wall';
+
+export function App() {
+  const wall = localStorage.getItem(WALL_KEY) === '1';
+  return (
+    <PersistQueryClientProvider
+      client={qc}
+      persistOptions={{
+        persister: makePersister(),
+        maxAge: 1000 * 60 * 60 * 24 * 14,
+        buster: __BUILD__,
+        dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && shouldPersist(q.queryKey, wall) },
+      }}
+    >
+      <BrowserRouter>
+        <Gate />
+      </BrowserRouter>
+    </PersistQueryClientProvider>
+  );
+}
+
+function Gate() {
+  const loc = useLocation();
+  const [authKick, setAuthKick] = useState(0);
+  useEffect(() => {
+    applyTheme(defaultDesign(), 'Europe/Berlin', { wall: localStorage.getItem(WALL_KEY) === '1' });
+  }, []);
+  const setup = useQuery({ queryKey: ['setup-status'], queryFn: () => get<{ setUp: boolean }>('/api/setup/status'), staleTime: Infinity, gcTime: 0, networkMode: 'always' });
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: () => get<Me>('/api/me'),
+    enabled: setup.data?.setUp === true || setup.isError,
+    retry: (n, e) => !(e instanceof ApiError) && n < 3,
+    staleTime: 60_000,
+  });
+  useEffect(
+    () =>
+      onApiEvent((e) => {
+        if (e.type === 'unauthorized') setAuthKick((n) => n + 1);
+      }),
+    [],
+  );
+  useEffect(() => {
+    // Nur wenn man angemeldet war (Sitzung abgelaufen/abgemeldet): Status neu holen → Anmeldemaske
+    if (authKick && me.data && !me.isFetching) void me.refetch();
+  }, [authKick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const meData = me.data && !(me.error instanceof ApiError && me.error.status === 401) ? me.data : null;
+  useEffect(() => {
+    if (meData) {
+      localStorage.setItem(WALL_KEY, meData.kind === 'wall' ? '1' : '0');
+      startSync();
+    }
+  }, [meData]);
+  const signedIn = !!meData;
+  useEffect(() => {
+    if (signedIn) preloadChunks();
+  }, [signedIn]);
+
+  if (loc.pathname.startsWith('/einladung/')) {
+    return (
+      <>
+        <Routes>
+          <Route path="/einladung/:code" element={<InvitePage />} />
+        </Routes>
+        <Toasts />
+      </>
+    );
+  }
+  if (setup.data && !setup.data.setUp) return <SetupWizard onDone={() => void setup.refetch().then(() => me.refetch())} />;
+  if (me.error instanceof ApiError && me.error.status === 401) {
+    return (
+      <>
+        <Login
+          onDone={(m) => {
+            qc.setQueryData(['me'], m);
+            void me.refetch();
+          }}
+        />
+        <Toasts />
+      </>
+    );
+  }
+  if (!meData) {
+    if (me.isError || setup.isError)
+      return (
+        <div className="auth-wrap">
+          <div className="auth-card center">
+            <img src="/icon.svg" className="auth-logo" alt="" />
+            <p className="muted">Server nicht erreichbar – neuer Versuch läuft …</p>
+            <span className="spinner" />
+          </div>
+        </div>
+      );
+    return (
+      <div className="auth-wrap">
+        <span className="spinner" />
+      </div>
+    );
+  }
+  return (
+    <SessionProvider me={meData}>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<Dashboard />} />
+          <Route path="kalender" element={<Lazy el={<Calendar />} />} />
+          <Route path="aufgaben" element={<Lazy el={<Tasks />} />} />
+          <Route path="einkauf" element={<Lazy el={<Shopping />} />} />
+          <Route path="muell" element={<Lazy el={<Waste />} />} />
+          <Route path="essen" element={<Lazy el={<Meals />} />} />
+          <Route path="sterne" element={<Lazy el={<Stars />} />} />
+          <Route path="buero" element={<Lazy el={<Office />} />} />
+          <Route path="buero/formulare" element={<Lazy el={<FormEditor />} />} />
+          <Route path="buero/formulare/:id" element={<Lazy el={<FormEditor />} />} />
+          <Route path="buero/:id" element={<Lazy el={<CaseDetail />} />} />
+          <Route path="finanzen/*" element={<Lazy el={<Finance />} />} />
+          <Route path="pinnwand/*" element={<Lazy el={<Board />} />} />
+          <Route path="benachrichtigungen" element={<Lazy el={<Notifications />} />} />
+          <Route path="einstellungen/*" element={<Lazy el={<Settings />} />} />
+          <Route path="willkommen" element={<Lazy el={<Welcome />} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </SessionProvider>
+  );
+}
+
+function Lazy({ el }: { el: React.ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="center" style={{ minHeight: '40vh' }}>
+          <span className="spinner" />
+        </div>
+      }
+    >
+      {el}
+    </Suspense>
+  );
+}
+
+/** Abmelden: lokale Daten dieses Geräts entfernen */
+export async function logoutAndClear() {
+  stopSync();
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', headers: { 'idempotency-key': crypto.randomUUID?.() ?? String(Date.now()) } });
+  } catch {
+    /* offline: Cookie bleibt bis zum Ablauf */
+  }
+  clearOutbox();
+  qc.clear();
+  localStorage.removeItem('zw.cache.v1');
+  localStorage.removeItem(WALL_KEY);
+  window.location.href = '/';
+}
+
+export { ConfirmHost };

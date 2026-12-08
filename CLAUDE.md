@@ -1,0 +1,68 @@
+# CLAUDE.md – Zweisam (eigenes Repository)
+
+Eigenständiges Repository (`samh2001/Zweisam`), **nichts** mit FluentStoring/der Lager-App gemeinsam. Nur der optionale Hetzner-Betrieb (`deploy/`) nutzt dessen Caddy.
+Privates Haushalts- und Paardashboard für **genau zwei Personen**: Wandtablet (Surface quer, „Haushaltsmodus“ mit
+Personenwahl + PIN) und Handy-PWA, live synchron. Auftrag: „Entwicklungsauftrag – Digitales Haushalts- und Paardashboard“
+(§19 = Abnahmekriterien). Betrieb/Installation für Menschen: `docs/BETRIEB.md`.
+
+## Zusammenarbeit
+Wie im Haupt-CLAUDE.md: Deutsch, kurz, Server-Befehle copy-paste-fertig, keine Geheimnisse in Chat/Commits,
+Testdaten nur `.example`. Keine erklärenden Texte in der Oberfläche – Hilfe nur über „?“ (`help`-Prop an `Field`).
+
+## Struktur
+```
+shared/   Fachlogik für Server + Web: dates (Zeitzonen), recurrence, waste (+holidays), money (Cent, Ausgleich),
+          shopping (GTIN), forms, widgets, settings (Standardwerte), types
+server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/* (google, notify, push, whatsapp,
+          scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
+web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
+          WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 34 Prüfungen
+deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
+          deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
+          auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
+Dockerfile (Kontext = Repo-Wurzel)
+```
+
+## Befehle (im Repo-Ordner)
+```bash
+npm run typecheck
+npx vitest run                      # 95 Servertests
+npm run build                       # dist/web + dist/server (index.js, cli.js)
+node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
+E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
+```
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 34/34.
+
+## Regeln
+1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
+   Client invalidiert per Topic. Idempotenz: Header `Idempotency-Key` (nur 2xx wird gespeichert) – `act()` setzt ihn.
+2. **Client-Schreibzugriffe** nur über `act(method, url, body, { topics, label, queue })` (`lib/actions.ts`):
+   Offline-Warteschlange (`outbox`), PIN-Nachfrage am Wandtablet (`askForPin`), Fehler-Toast. Lesen: `useApi(key, url)`.
+3. **Zwei Personen, Privatsphäre:** private Termine/Finanzen/Notizen nur für Eigentümer; Partner sieht je nach Freigabe
+   Details oder „Beschäftigt“. Am Wandtablet: `acting`-Person (Header), private Aktionen verlangen PIN (`person_required`/`pin_required`).
+4. **Eingaben per zod** (`parse(schema, …)`), Fehler mit `badRequest/forbidden/notFound/unavailable` + Code.
+5. **Schema nur additiv** als neuer Eintrag am Ende von `MIGRATIONS` (`server/src/db/schema.ts`).
+6. **Geheimnisse** (Google-/WhatsApp-Token, Claude-Schlüssel, VAPID) nur verschlüsselt (`encryptSecret`, `setSecret`);
+   Hauptschlüssel `APP_SECRET` bzw. `DATA_DIR/.app-secret`. Codes/Tokens nur als Hash.
+7. **Ehrlicher Status:** Push/WhatsApp nie als „gesendet“ zeigen, wenn nicht angenommen. Ohne Gerät → `skipped` + Grund.
+8. **UI-Bausteine wiederverwenden** (`ui/kit.tsx`: Button, Field, Sheet, Segmented, Chips, Toggle, MoneyInput, PersonPicker …).
+   `Field` nutzt `<label>` nur bei genau einem Eingabeelement (oder Komponente mit `.fieldControl = true`), sonst `role=group`.
+9. **Kopfzeile** `PageHead` (shell/Shell.tsx): Titel hat Vorrang, Aktionen rutschen am Handy in eine zweite Zeile.
+10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
+
+## Fallen
+- Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (Standard 22–7 Uhr) → in Tests `quiet.enabled = false`.
+- Handscanner-Simulation: `keyboard.type(code, { delay: 8 })` + Enter; Scan-Entprellung am Server 2 s.
+- SSE hält Verbindungen offen → `forceCloseConnections: true`, sonst dauert Server-Stopp ~80 s.
+- Nie einen Quellordner `data` nennen (Root-`.gitignore`). `deploy/data/` = Laufzeitdaten auf dem Server (ignoriert).
+- Docker-Build in der Cloud-Sandbox: Docker Hub 429 → Basisimage über `mirror.gcr.io/library/node:22-bookworm-slim`
+  ziehen und taggen; npm/Netz nur mit `--network host`, Proxy-CA und `BUILD_TOOLS=0` (siehe CHANGELOG 2026-12-07).
+
+## Betrieb (Server)
+Eigener Checkout `/opt/zweisam` (Branch `main`), Container `zweisam` im Netz `fluentline-apps`,
+Caddy-Eintrag `deploy/hetzner/caddy/apps.d/zweisam.caddy` der FluentStoring-Installation (von `install.sh` erzeugt).
+Update für den Nutzer:
+```bash
+cd /opt/zweisam/deploy && ./update.sh
+```

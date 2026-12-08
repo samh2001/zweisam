@@ -1,0 +1,704 @@
+/** Wiederverwendbare Bausteine der Oberfläche. */
+import {
+  isValidElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { parseMoney, centsToInput, type Cents } from '@shared/money';
+import type { Person } from '@shared/types';
+import { Icon } from './icons';
+import { initials } from '../lib/format';
+import { fileUrl } from '../lib/api';
+import { dismiss, useToasts } from '../lib/toast';
+
+// ---------------------------------------------------------------- Knöpfe
+
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'ghost' | 'outline' | 'danger' | 'soft' | 'default';
+  size?: 'small' | 'big';
+  icon?: string;
+  loading?: boolean;
+  block?: boolean;
+};
+export function Button({ variant = 'default', size, icon, loading, block, className, children, disabled, ...rest }: BtnProps) {
+  const cls = ['btn', variant !== 'default' && variant, size, block && 'block', className].filter(Boolean).join(' ');
+  return (
+    <button type="button" className={cls} disabled={disabled || loading} {...rest}>
+      {loading ? <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : icon ? <Icon name={icon} size={size === 'small' ? 16 : 19} /> : null}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({
+  icon,
+  label,
+  variant,
+  size,
+  className,
+  iconSize,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: string; label: string; variant?: 'filled' | 'accent'; size?: 'small'; iconSize?: number }) {
+  return (
+    <button type="button" className={['icon-btn', variant, size, className].filter(Boolean).join(' ')} aria-label={label} title={label} {...rest}>
+      <Icon name={icon} size={iconSize ?? (size === 'small' ? 17 : 21)} />
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- Blätter / Dialoge
+
+let openSheets = 0;
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  wide,
+  head,
+  dismissable = true,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  head?: ReactNode;
+  dismissable?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    if (!open) return;
+    openSheets++;
+    document.body.style.overflow = 'hidden';
+    const prev = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dismissable) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    // Fokus in das Blatt (nicht auf Eingabefelder, damit die Tastatur am Handy nicht aufspringt)
+    setTimeout(() => ref.current?.focus(), 30);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      openSheets--;
+      if (!openSheets) document.body.style.overflow = '';
+      prev?.focus?.({ preventScroll: true });
+    };
+  }, [open, onClose, dismissable]);
+  if (!open) return null;
+  return createPortal(
+    <div
+      className="overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && dismissable) onClose();
+      }}
+    >
+      <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} ref={ref} tabIndex={-1}>
+        <div className="sheet-grip" />
+        {(title || head) && (
+          <div className="sheet-head">
+            {head ?? <h2 id={titleId}>{title}</h2>}
+            {dismissable && <IconButton icon="x" label="Schließen" onClick={onClose} />}
+          </div>
+        )}
+        <div className="sheet-body">{children}</div>
+        {footer && <div className="sheet-foot">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+interface ConfirmReq {
+  title: string;
+  text?: string;
+  ok?: string;
+  cancel?: string;
+  danger?: boolean;
+  resolve: (v: boolean) => void;
+}
+let confirmReq: ConfirmReq | null = null;
+const confirmSubs = new Set<() => void>();
+export function confirmDialog(o: Omit<ConfirmReq, 'resolve'>): Promise<boolean> {
+  return new Promise((resolve) => {
+    confirmReq = { ...o, resolve };
+    confirmSubs.forEach((f) => f());
+  });
+}
+export function ConfirmHost() {
+  const req = useSyncExternalStore(
+    (f) => {
+      confirmSubs.add(f);
+      return () => confirmSubs.delete(f);
+    },
+    () => confirmReq,
+  );
+  const close = (v: boolean) => {
+    req?.resolve(v);
+    confirmReq = null;
+    confirmSubs.forEach((f) => f());
+  };
+  if (!req) return null;
+  return (
+    <Sheet
+      open
+      onClose={() => close(false)}
+      title={req.title}
+      footer={
+        <>
+          <Button onClick={() => close(false)}>{req.cancel ?? 'Abbrechen'}</Button>
+          <Button variant={req.danger ? 'danger' : 'primary'} className={req.danger ? 'solid' : ''} onClick={() => close(true)}>
+            {req.ok ?? 'OK'}
+          </Button>
+        </>
+      }
+    >
+      {req.text && <p className="muted">{req.text}</p>}
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Popover / Menü / Hilfe
+
+export function Popover({ anchor, open, onClose, children, width }: { anchor: HTMLElement | null; open: boolean; onClose: () => void; children: ReactNode; width?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({ visibility: 'hidden' });
+  useLayoutEffect(() => {
+    if (!open || !anchor || !ref.current) return;
+    const a = anchor.getBoundingClientRect();
+    const p = ref.current.getBoundingClientRect();
+    let left = a.right - p.width;
+    if (left < 10) left = Math.min(a.left, innerWidth - p.width - 10);
+    left = Math.max(10, left);
+    let top = a.bottom + 6;
+    if (top + p.height > innerHeight - 10) top = Math.max(10, a.top - p.height - 6);
+    setPos({ left, top, width });
+  }, [open, anchor, width]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node) || anchor?.contains(e.target as Node)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onScroll = () => onClose();
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open, anchor, onClose]);
+  if (!open) return null;
+  return createPortal(
+    <div className="popover" ref={ref} style={pos} role="menu">
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: string;
+  danger?: boolean;
+  onClick: () => void;
+  hidden?: boolean;
+}
+export function Menu({ items, icon = 'more', label = 'Mehr', size }: { items: MenuItem[]; icon?: string; label?: string; size?: 'small' }) {
+  const [el, setEl] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const visible = items.filter((i) => !i.hidden);
+  if (!visible.length) return null;
+  return (
+    <>
+      <button
+        type="button"
+        ref={setEl}
+        className={`icon-btn${size ? ` ${size}` : ''}`}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+      >
+        <Icon name={icon} size={size ? 17 : 21} />
+      </button>
+      <Popover anchor={el} open={open} onClose={() => setOpen(false)}>
+        {visible.map((i) => (
+          <button
+            key={i.label}
+            type="button"
+            role="menuitem"
+            className={`menu-item${i.danger ? ' danger' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              i.onClick();
+            }}
+          >
+            {i.icon && <Icon name={i.icon} size={18} />}
+            {i.label}
+          </button>
+        ))}
+      </Popover>
+    </>
+  );
+}
+
+/** Das einzige Erklärelement: ein kleines „?“ mit kurzer Hilfe */
+export function Help({ children, label = 'Hilfe' }: { children: ReactNode; label?: string }) {
+  const [el, setEl] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        ref={setEl}
+        className="help-btn"
+        aria-label={label}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+      >
+        ?
+      </button>
+      <Popover anchor={el} open={open} onClose={() => setOpen(false)} width={300}>
+        <div className="help-pop">{children}</div>
+      </Popover>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Formularfelder
+
+/** Ein einzelnes Eingabeelement wird per <label> verknüpft; mehrere Bedienelemente (Chips, Auswahl) als benannte Gruppe. */
+function isFieldControl(children: ReactNode): boolean {
+  if (!isValidElement(children)) return false;
+  const t = children.type;
+  if (typeof t === 'string') return t === 'input' || t === 'select' || t === 'textarea';
+  return !!(t as { fieldControl?: boolean }).fieldControl;
+}
+
+export function Field({ label, help, error, children, className }: { label?: ReactNode; help?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {
+  const id = useId();
+  const cls = `field${className ? ` ${className}` : ''}`;
+  const head = label && (
+    <span className="label" id={id}>
+      {label}
+      {help && <Help>{help}</Help>}
+    </span>
+  );
+  if (!isFieldControl(children))
+    return (
+      <div className={cls} role="group" aria-labelledby={label ? id : undefined}>
+        {head}
+        {children}
+        {error && <span className="hint-err">{error}</span>}
+      </div>
+    );
+  return (
+    <label className={cls} onClick={(e) => (e.target as HTMLElement).closest('.help-btn') && e.preventDefault()}>
+      {head}
+      {children}
+      {error && <span className="hint-err">{error}</span>}
+    </label>
+  );
+}
+
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="toggle" disabled={disabled} onClick={() => onChange(!checked)} />;
+}
+
+export function ToggleRow({
+  label,
+  sub,
+  checked,
+  onChange,
+  help,
+  disabled,
+  icon,
+}: {
+  label: ReactNode;
+  sub?: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  help?: ReactNode;
+  disabled?: boolean;
+  icon?: string;
+}) {
+  return (
+    <div className="toggle-row">
+      {icon && <Icon name={icon} size={20} className="muted" />}
+      <div className="grow">
+        <div className="row" style={{ gap: 6 }}>
+          <span className="strong">{label}</span>
+          {help && <Help>{help}</Help>}
+        </div>
+        {sub && <div className="small muted">{sub}</div>}
+      </div>
+      <Toggle checked={checked} onChange={onChange} label={typeof label === 'string' ? label : 'Schalter'} disabled={disabled} />
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  full,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: Array<{ value: T; label: ReactNode; icon?: string }>;
+  full?: boolean;
+  label?: string;
+}) {
+  return (
+    <div className={`segmented${full ? ' full' : ''}`} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.icon && <Icon name={o.icon} size={16} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Chips<T extends string>({
+  value,
+  onChange,
+  options,
+  scroll,
+  multi,
+}: {
+  value: T | T[] | null;
+  onChange: (v: T) => void;
+  options: Array<{ value: T; label: ReactNode; icon?: string; color?: string }>;
+  scroll?: boolean;
+  multi?: boolean;
+}) {
+  const sel = (v: T) => (multi ? ((value as T[]) ?? []).includes(v) : value === v);
+  return (
+    <div className={`chips${scroll ? ' scroll' : ''}`}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className="chip" aria-pressed={sel(o.value)} onClick={() => onChange(o.value)}>
+          {o.color && <span className="pdot" style={{ '--pc': o.color } as CSSProperties} />}
+          {o.icon && <Icon name={o.icon} size={15} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Geldbetrag als Text eingeben (deutsches Format), Wert in Cent */
+export function MoneyInput({
+  value,
+  onChange,
+  placeholder = '0,00',
+  big,
+  autoFocus,
+  className,
+  allowNegative,
+}: {
+  value: Cents | null;
+  onChange: (c: Cents | null) => void;
+  placeholder?: string;
+  big?: boolean;
+  autoFocus?: boolean;
+  className?: string;
+  allowNegative?: boolean;
+}) {
+  const [text, setText] = useState(centsToInput(value));
+  const last = useRef(value);
+  useEffect(() => {
+    if (value !== last.current) {
+      setText(centsToInput(value));
+      last.current = value;
+    }
+  }, [value]);
+  const parsed = parseMoney(text);
+  const invalid = text.trim() !== '' && (parsed === null || (!allowNegative && parsed < 0));
+  return (
+    <div className="input-group">
+      <input
+        className={`input${big ? ' input-big' : ''}${invalid ? ' invalid' : ''}${className ? ` ${className}` : ''}`}
+        inputMode="decimal"
+        value={text}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        onChange={(e) => {
+          setText(e.target.value);
+          const c = parseMoney(e.target.value);
+          const v = c !== null && (allowNegative || c >= 0) ? c : null;
+          last.current = v;
+          onChange(v);
+        }}
+        onBlur={() => parsed !== null && setText(centsToInput(parsed))}
+      />
+      <span className="addon muted strong" style={{ right: 14 }}>
+        €
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Personen
+
+MoneyInput.fieldControl = true;
+
+export function Avatar({ person, size, both, title }: { person?: Person | null; size?: 'small' | 'big'; both?: [Person, Person]; title?: string }) {
+  if (both)
+    return (
+      <span className={`avatar both${size ? ` ${size}` : ''}`} style={{ '--pa': both[0].color, '--pb': both[1].color } as CSSProperties} title={title ?? 'Beide'}>
+        <Icon name="heart" size={size === 'small' ? 12 : size === 'big' ? 26 : 16} />
+      </span>
+    );
+  if (!person)
+    return (
+      <span className={`avatar${size ? ` ${size}` : ''}`} title={title ?? 'Niemand'} style={{ '--pc': 'var(--muted)' } as CSSProperties}>
+        <Icon name="home" size={size === 'small' ? 12 : size === 'big' ? 26 : 16} />
+      </span>
+    );
+  return (
+    <span className={`avatar${size ? ` ${size}` : ''}`} style={{ '--pc': person.color } as CSSProperties} title={title ?? person.name}>
+      {person.avatar ? <img src={fileUrl(person.avatar)} alt="" /> : person.emoji ? <span style={{ fontSize: size === 'big' ? '1.8rem' : size === 'small' ? '0.8rem' : '1.1rem' }}>{person.emoji}</span> : initials(person.name)}
+    </span>
+  );
+}
+
+/** Auswahl: Person A, Person B, beide, niemand */
+export function PersonPicker({
+  members,
+  value,
+  onChange,
+  allowBoth = true,
+  allowNone = true,
+  noneLabel = 'Niemand',
+}: {
+  members: Person[];
+  value: string | 'both' | null;
+  onChange: (v: string | 'both' | null) => void;
+  allowBoth?: boolean;
+  allowNone?: boolean;
+  noneLabel?: string;
+}) {
+  return (
+    <div className="chips">
+      {members.map((m) => (
+        <button key={m.id} type="button" className="chip" aria-pressed={value === m.id} onClick={() => onChange(m.id)}>
+          <Avatar person={m} size="small" />
+          {m.name}
+        </button>
+      ))}
+      {allowBoth && members.length === 2 && (
+        <button type="button" className="chip" aria-pressed={value === 'both'} onClick={() => onChange('both')}>
+          <Avatar both={[members[0], members[1]]} size="small" />
+          Beide
+        </button>
+      )}
+      {allowNone && (
+        <button type="button" className="chip" aria-pressed={value === null} onClick={() => onChange(null)}>
+          {noneLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function PinPad({ length = 4, onDone, error, busy }: { length?: number; onDone: (pin: string) => void; error?: string | null; busy?: boolean }) {
+  const [pin, setPin] = useState('');
+  const [shake, setShake] = useState(false);
+  useEffect(() => {
+    if (error) {
+      setShake(true);
+      setPin('');
+      const t = setTimeout(() => setShake(false), 450);
+      return () => clearTimeout(t);
+    }
+  }, [error]);
+  const press = (d: string) => {
+    if (busy) return;
+    const next = (pin + d).slice(0, 8);
+    setPin(next);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1));
+      else if (e.key === 'Enter' && pin.length >= 4) onDone(pin);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <div className="col" style={{ alignItems: 'center' }}>
+      <div className={`pin-dots${shake ? ' shake' : ''}`} aria-live="polite" aria-label={`${pin.length} Ziffern eingegeben`}>
+        {Array.from({ length: Math.max(length, pin.length) }, (_, i) => (
+          <i key={i} className={i < pin.length ? 'on' : ''} />
+        ))}
+      </div>
+      {error && <div className="small" style={{ color: 'var(--danger)', marginTop: -6 }}>{error}</div>}
+      <div className="pinpad">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+          <button key={d} type="button" onClick={() => press(d)}>
+            {d}
+          </button>
+        ))}
+        <button type="button" aria-label="Löschen" onClick={() => setPin((p) => p.slice(0, -1))}>
+          <Icon name="arrow-left" size={22} />
+        </button>
+        <button type="button" onClick={() => press('0')}>
+          0
+        </button>
+        <button type="button" aria-label="Bestätigen" disabled={pin.length < 4 || busy} onClick={() => onDone(pin)} style={{ background: 'var(--accent)', color: 'var(--accent-ink)' }}>
+          {busy ? <span className="spinner" /> : <Icon name="check" size={24} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Sonstiges
+
+export function Empty({ icon, title, children, action }: { icon: string; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="ill">
+        <Icon name={icon} size={30} />
+      </div>
+      <div className="strong" style={{ color: 'var(--text-2)' }}>
+        {title}
+      </div>
+      {children && <div className="small">{children}</div>}
+      {action}
+    </div>
+  );
+}
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="col" aria-busy="true" aria-label="Lädt">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skeleton" style={{ height: 44, opacity: 1 - i * 0.2 }} />
+      ))}
+    </div>
+  );
+}
+
+export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
+  const msg = error instanceof Error ? error.message : 'Fehler';
+  return (
+    <div className="card" style={{ borderColor: 'var(--danger)' }}>
+      <div className="row">
+        <Icon name="alert" className="muted" />
+        <div className="grow small">{msg}</div>
+        {retry && (
+          <Button size="small" onClick={retry}>
+            Erneut
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Toasts() {
+  const list = useToasts();
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map((t) => (
+        <div key={t.id} className={`toast${t.kind === 'error' ? ' error' : ''}`}>
+          <Icon name={t.kind === 'error' ? 'alert' : 'check'} size={18} />
+          <div className="grow">{t.text}</div>
+          {t.action && (
+            <button
+              type="button"
+              onClick={() => {
+                t.action!.run();
+                dismiss(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Swatches({ value, onChange, colors }: { value: string; onChange: (c: string) => void; colors: string[] }) {
+  return (
+    <div className="swatches">
+      {colors.map((c) => (
+        <button key={c} type="button" className="swatch" style={{ background: c }} aria-pressed={value.toLowerCase() === c.toLowerCase()} aria-label={c} onClick={() => onChange(c)} />
+      ))}
+      <label className="swatch" style={{ background: `conic-gradient(red, yellow, lime, cyan, blue, magenta, red)`, position: 'relative' }} aria-label="Eigene Farbe">
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }} />
+      </label>
+    </div>
+  );
+}
+
+export const COLORS = ['#e8684a', '#d9468a', '#9b59d0', '#3d74c5', '#2f9fb8', '#2f9e6b', '#7fae3a', '#d9a21c', '#d08a1c', '#7c8581'];
+
+export function IconPick({ value, onChange, icons }: { value: string; onChange: (i: string) => void; icons: string[] }) {
+  return (
+    <div className="icon-pick">
+      {icons.map((i) => (
+        <button key={i} type="button" aria-pressed={value === i} aria-label={i} onClick={() => onChange(i)}>
+          <Icon name={i} size={20} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Progress({ value, max, color, over }: { value: number; max: number; color?: string; over?: boolean }) {
+  const p = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  return (
+    <div className={`progress${over ? ' over' : ''}`} role="progressbar" aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ width: `${p}%`, ...(color ? ({ '--pc': color } as CSSProperties) : {}) }} />
+    </div>
+  );
+}
+
+export function Section({ title, children, action, help }: { title: string; children: ReactNode; action?: ReactNode; help?: ReactNode }) {
+  return (
+    <section>
+      <div className="row" style={{ margin: '18px 4px 8px' }}>
+        <h2 className="section-title grow" style={{ margin: 0 }}>
+          {title}
+        </h2>
+        {help && <Help>{help}</Help>}
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}

@@ -1,0 +1,461 @@
+/** Datenobjekte zwischen Server und Oberfläche. */
+import type { DateStr } from './dates';
+import type { Rule } from './recurrence';
+import type { HouseholdSettings, NotifyPrefs, WallSettings, NotifType } from './settings';
+import type { Cents, SplitSpec, TxKind, TxItem } from './money';
+import type { FormDef } from './forms';
+import type { WasteException, WasteSchedule, WasteType, Pickup } from './waste';
+
+export type Visibility = 'shared' | 'private';
+/** Zuständigkeit: Benutzer-ID, 'both' = beide, null = niemand */
+export type Assignee = string | 'both' | null;
+
+export interface Person {
+  id: string;
+  username: string;
+  name: string;
+  color: string;
+  accent: string;
+  icon: string;
+  emoji: string | null;
+  avatar: string | null;
+  role: 'owner' | 'member';
+  hasPin: boolean;
+}
+
+export interface Features {
+  google: boolean;
+  whatsapp: boolean;
+  push: boolean;
+  receiptsClaude: boolean;
+  receiptsLocal: boolean;
+  publicUrl: string;
+}
+
+export interface Me {
+  kind: 'user' | 'wall';
+  user: Person | null;
+  device: { id: string; name: string; settings: WallSettings } | null;
+  members: Person[];
+  household: HouseholdSettings;
+  features: Features;
+  /** Personen, die am Wandtablet gerade per PIN bestätigt sind */
+  elevated: string[];
+  version: string;
+  serverTime: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  userId: string | null;
+  entityType: string;
+  entityId: string;
+  action: string;
+  summary: string;
+}
+
+// ---------------------------------------------------------------- Aufgaben
+
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface TaskSeries {
+  id: string;
+  rule: Rule;
+  /** 'schedule' = feste Termine, 'completion' = ab Erledigung */
+  basis: 'schedule' | 'completion';
+  rotation: string[] | null;
+  active: boolean;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  category: string | null;
+  priority: 0 | 1 | 2 | 3;
+  dueDate: DateStr | null;
+  dueTime: string | null;
+  assignee: Assignee;
+  visibility: Visibility;
+  ownerId: string | null;
+  photo: string | null;
+  series: TaskSeries | null;
+  status: 'open' | 'done';
+  doneAt: string | null;
+  doneBy: string | null;
+  subtasks: Subtask[];
+  remind: boolean;
+  source: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+// ---------------------------------------------------------------- Einkauf
+
+export interface ShoppingItem {
+  id: string;
+  name: string;
+  qty: number | null;
+  unit: string | null;
+  category: string;
+  brand: string | null;
+  note: string | null;
+  image: string | null;
+  productId: string | null;
+  status: 'open' | 'done';
+  doneAt: string | null;
+  doneBy: string | null;
+  addedBy: string | null;
+  via: 'manual' | 'scan' | 'meal' | 'quick';
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface Product {
+  id: string;
+  barcode: string | null;
+  name: string;
+  brand: string | null;
+  category: string;
+  unit: string | null;
+  qty: number | null;
+  image: string | null;
+  source: 'off' | 'manual' | 'history';
+  timesBought: number;
+  lastBought: string | null;
+}
+
+export interface ScanResult {
+  scanId: string;
+  barcode: string;
+  result: 'added' | 'incremented' | 'ignored' | 'unknown' | 'duplicate';
+  item: ShoppingItem | null;
+  product: Product | null;
+  /** Hinweis zur Quelle bei Online-Treffer */
+  source?: string;
+}
+
+export interface UnknownScan {
+  id: string;
+  barcode: string;
+  at: string;
+  by: string | null;
+  device: string | null;
+}
+
+// ---------------------------------------------------------------- Müll
+
+export interface WasteTypeFull extends WasteType {
+  responsible: { mode: 'none' | 'fixed' | 'rotate' | 'both'; userId: string | null; order: string[] };
+  autoTask: boolean;
+  reminders: { eve: boolean; day: boolean; custom: Array<{ daysBefore: number; time: string }> };
+}
+
+export interface WasteData {
+  types: WasteTypeFull[];
+  schedules: WasteSchedule[];
+  exceptions: WasteException[];
+  pickups: Array<Pickup & { responsible: Assignee; done: boolean; taskId: string | null }>;
+}
+
+// ---------------------------------------------------------------- Essen
+
+export interface Ingredient {
+  name: string;
+  qty: number | null;
+  unit: string | null;
+  category?: string | null;
+}
+
+export interface Dish {
+  id: string;
+  name: string;
+  ingredients: Ingredient[];
+  recipeUrl: string | null;
+  photo: string | null;
+  favorite: boolean;
+  tags: string[];
+  notes: string | null;
+  lastPlanned: DateStr | null;
+  timesPlanned: number;
+  version: number;
+}
+
+export interface Meal {
+  id: string;
+  date: DateStr;
+  slot: 'breakfast' | 'lunch' | 'dinner' | 'any';
+  dishId: string | null;
+  title: string;
+  note: string | null;
+  sort: number;
+  version: number;
+}
+
+// ---------------------------------------------------------------- Sterne
+
+export interface Star {
+  id: string;
+  fromUser: string | null;
+  toUser: string;
+  reason: string | null;
+  message: string | null;
+  givenAt: string;
+  date: DateStr;
+  source: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeNote: string | null;
+}
+
+// ---------------------------------------------------------------- Haushaltsbüro
+
+export interface FormType {
+  id: string;
+  key: string | null;
+  version: number;
+  active: boolean;
+  def: FormDef;
+  sort: number;
+  caseCount: number;
+}
+
+export interface CaseComment {
+  id: string;
+  userId: string | null;
+  text: string;
+  files: string[];
+  at: string;
+}
+
+export interface Case {
+  id: string;
+  number: number;
+  typeId: string;
+  typeVersion: number;
+  def: FormDef;
+  title: string;
+  data: Record<string, unknown>;
+  fromUser: string | null;
+  to: string | 'both';
+  assignee: string | null;
+  status: string;
+  statusKind: 'open' | 'progress' | 'closed';
+  deadline: DateStr | null;
+  reminder: { enabled: boolean; intervalHours: number; pausedUntil: string | null; nextAt: string | null; count: number; maxCount: number };
+  starId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  comments: CaseComment[];
+  version: number;
+}
+
+// ---------------------------------------------------------------- Finanzen
+
+export interface FinCategory {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+  kind: 'expense' | 'income';
+  budget: Cents | null;
+  active: boolean;
+  sort: number;
+}
+
+export interface Tx {
+  id: string;
+  kind: TxKind;
+  date: DateStr;
+  amount: Cents;
+  categoryId: string | null;
+  description: string;
+  merchant: string | null;
+  paid: Record<string, Cents>;
+  shares: Record<string, Cents>;
+  split: SplitSpec;
+  receiptId: string | null;
+  recurringId: string | null;
+  refundOf: string | null;
+  status: 'active' | 'cancelled';
+  visibility: Visibility;
+  ownerId: string | null;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface Receipt {
+  id: string;
+  file: string;
+  mime: string;
+  status: 'new' | 'recognized' | 'booked';
+  merchant: string | null;
+  date: DateStr | null;
+  total: Cents | null;
+  ocr: ReceiptOcr | null;
+  txId: string | null;
+  uploadedBy: string | null;
+  createdAt: string;
+  duplicateOf: string | null;
+}
+
+export interface OcrValue<T> {
+  value: T | null;
+  /** 'high' sicher, 'low' unsicher – Oberfläche markiert unsichere Werte */
+  confidence: 'high' | 'low';
+}
+
+export interface ReceiptOcr {
+  engine: 'local' | 'claude' | 'pdf-text';
+  merchant: OcrValue<string>;
+  date: OcrValue<DateStr>;
+  total: OcrValue<Cents>;
+  items: Array<{ name: string; amount: Cents; qty: number | null; kind: TxItem['kind']; uncertain: boolean }>;
+  warnings: string[];
+  rawText?: string;
+}
+
+export interface Recurring {
+  id: string;
+  name: string;
+  amount: Cents;
+  categoryId: string | null;
+  kind: 'expense' | 'income';
+  rule: Rule;
+  paid: Record<string, Cents> | null;
+  payer: string | null;
+  split: SplitSpec;
+  nextDate: DateStr | null;
+  active: boolean;
+  note: string | null;
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  target: Cents;
+  saved: Cents;
+  color: string;
+  icon: string;
+  deadline: DateStr | null;
+  archived: boolean;
+}
+
+// ---------------------------------------------------------------- Pinnwand
+
+export interface Pin {
+  id: string;
+  text: string;
+  color: string;
+  photo: string | null;
+  pinned: boolean;
+  expiresAt: DateStr | null;
+  authorId: string | null;
+  forUser: string | null;
+  createdAt: string;
+  version: number;
+}
+
+export interface Countdown {
+  id: string;
+  title: string;
+  date: DateStr;
+  kind: 'birthday' | 'anniversary' | 'vacation' | 'custom';
+  yearly: boolean;
+  icon: string;
+  color: string;
+  personId: string | null;
+}
+
+export interface DocumentItem {
+  id: string;
+  title: string;
+  category: string;
+  file: string;
+  mime: string;
+  size: number;
+  visibility: Visibility;
+  ownerId: string | null;
+  note: string | null;
+  validUntil: DateStr | null;
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------- Kalender
+
+export interface CalendarInfo {
+  id: string;
+  /** 'local' oder Google-Kalender-ID */
+  source: 'local' | 'google';
+  ownerId: string | null;
+  name: string;
+  color: string;
+  accessRole: 'owner' | 'writer' | 'reader' | 'freeBusyReader';
+  selected: boolean;
+  partnerVisibility: 'full' | 'busy' | 'hidden';
+  partnerCanEdit: boolean;
+  isDefault: boolean;
+  writable: boolean;
+}
+
+export interface CalendarAccount {
+  userId: string;
+  email: string | null;
+  status: 'ok' | 'reauth' | 'error';
+  error: string | null;
+  lastSync: string | null;
+}
+
+export interface CalEvent {
+  /** eindeutige ID in der App */
+  key: string;
+  calendarId: string;
+  source: 'local' | 'google';
+  ownerId: string | null;
+  /** Personen, denen der Termin zugeordnet ist (Farbe) – bei doppelten gemeinsamen Terminen beide */
+  persons: string[];
+  title: string;
+  location: string | null;
+  description: string | null;
+  allDay: boolean;
+  /** UTC-ISO bei Zeitterminen; bei Ganztag Datum */
+  start: string;
+  end: string;
+  recurring: boolean;
+  seriesId: string | null;
+  rule: Rule | null;
+  reminders: number[] | null;
+  /** nur „Beschäftigt“ sichtbar */
+  busyOnly: boolean;
+  private: boolean;
+  writable: boolean;
+  htmlLink: string | null;
+  responsible: string | 'both' | null;
+}
+
+// ---------------------------------------------------------------- Benachrichtigungen
+
+export interface NotificationItem {
+  id: string;
+  type: NotifType | 'digest' | 'system';
+  title: string;
+  body: string;
+  link: string | null;
+  createdAt: string;
+  readAt: string | null;
+  deliveries: Array<{ channel: 'push' | 'whatsapp'; status: string; error: string | null; updatedAt: string }>;
+}
+
+export type { NotifyPrefs, WallSettings, HouseholdSettings };

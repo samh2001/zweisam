@@ -1,0 +1,16 @@
+# Zweisam – erzeugt von deploy/install.sh (nicht von Hand ändern, sondern install.sh erneut ausführen).
+# Liegt in deploy/hetzner/caddy/apps.d/ der FluentLine-Installation.
+__DOMAIN__ {
+	import fl_common
+	# Belegfotos/PDFs und Sicherungen (Wiederherstellen) – Grenze großzügig, die App prüft selbst
+	request_body {
+		max_size 500MB
+	}
+	reverse_proxy zweisam:8080 {
+		# Live-Aktualisierung (Server-Sent Events) ohne Pufferung
+		flush_interval -1
+		transport http {
+			dial_timeout 5s
+		}
+	}
+}

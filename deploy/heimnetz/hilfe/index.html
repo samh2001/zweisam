@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zweisam – Gerät einrichten</title>
+<style>
+  :root { color-scheme: light dark; --a: #2f7d62; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 24px 18px 48px; max-width: 640px; margin-inline: auto; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 26px 0 6px; }
+  .muted { opacity: .7; }
+  .btn { display: block; text-align: center; padding: 14px 16px; border-radius: 14px; font-weight: 650; text-decoration: none; margin: 10px 0; }
+  .primary { background: var(--a); color: #fff; }
+  .ghost { border: 1.5px solid var(--a); color: var(--a); }
+  details { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 12px; padding: 10px 14px; margin: 8px 0; }
+  summary { font-weight: 650; cursor: pointer; }
+  ol { padding-left: 20px; margin: 8px 0 4px; }
+  li { margin: 4px 0; }
+  code { font-size: .92em; }
+</style>
+</head>
+<body>
+  <h1>Zweisam</h1>
+  <p class="muted">Einmal je Gerät: Zertifikat installieren, dann Zweisam öffnen.</p>
+
+  <h2>1. Zertifikat herunterladen</h2>
+  <a class="btn ghost" href="/zertifikat.crt">Zertifikat herunterladen</a>
+
+  <h2>2. Zertifikat vertrauen</h2>
+  <details>
+    <summary>Android</summary>
+    <ol>
+      <li>Einstellungen öffnen und oben nach <b>„Zertifikat“</b> suchen.</li>
+      <li><b>CA-Zertifikat</b> (bzw. „Zertifikat installieren → CA-Zertifikat“) wählen, Warnung mit „Trotzdem installieren“ bestätigen.</li>
+      <li>Die Datei <code>zertifikat.crt</code> aus „Downloads“ auswählen.</li>
+    </ol>
+  </details>
+  <details>
+    <summary>iPhone / iPad</summary>
+    <ol>
+      <li>Diese Seite in <b>Safari</b> öffnen und oben „Zertifikat herunterladen“ tippen → „Zulassen“.</li>
+      <li>Einstellungen → oben <b>„Profil geladen“</b> → Installieren.</li>
+      <li>Einstellungen → Allgemein → Info → ganz unten <b>Zertifikatsvertrauenseinstellungen</b> → „Caddy Local Authority“ einschalten.</li>
+    </ol>
+  </details>
+  <details>
+    <summary>Windows (Surface)</summary>
+    <ol>
+      <li>Heruntergeladene Datei doppelt anklicken → <b>Zertifikat installieren</b>.</li>
+      <li><b>Lokaler Computer</b> → „Alle Zertifikate in folgendem Speicher speichern“ → <b>Vertrauenswürdige Stammzertifizierungsstellen</b>.</li>
+      <li>Fertig stellen, dann den Browser neu starten.</li>
+    </ol>
+  </details>
+
+  <h2>3. Zweisam öffnen</h2>
+  <a class="btn primary" id="weiter" href="/">Zweisam öffnen</a>
+  <p class="muted">Danach in Zweisam: Handy → „Zum Startbildschirm hinzufügen“. Surface → in Edge „Als App installieren“.</p>
+
+  <script>
+    document.getElementById('weiter').href = 'https://' + location.host + '/';
+  </script>
+</body>
+</html>

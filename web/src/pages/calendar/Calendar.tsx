@@ -1,0 +1,1114 @@
+/** Kalender: zusammengeführte Ansicht (lokal + Google beider Personen), Tag/Woche/Monat/Agenda, Termine anlegen/ändern/löschen. */
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { CalEvent, CalendarAccount, CalendarInfo, Person } from '@shared/types';
+import type { Rule } from '@shared/recurrence';
+import { describeRule } from '@shared/recurrence';
+import {
+  MONTHS_LONG,
+  WEEKDAYS_SHORT,
+  addDays,
+  addMonths,
+  diffDays,
+  fmtDate,
+  isoWeek,
+  isoWeekday,
+  parseDate,
+  startOfMonth,
+  startOfWeek,
+  zonedParts,
+  type DateStr,
+} from '@shared/dates';
+import { act } from '../../lib/actions';
+import { api, uuid } from '../../lib/api';
+import { useApi } from '../../lib/query';
+import { useSession } from '../../lib/session';
+import { dayLabel, householdTz, today, timeOf } from '../../lib/format';
+import { toast } from '../../lib/toast';
+import { PageHead } from '../../shell/Shell';
+import { Icon } from '../../ui/icons';
+import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { RuleEditor } from '../../ui/RuleEditor';
+
+// ---------------------------------------------------------------- Daten
+
+export interface CalendarOverview {
+  calendars: CalendarInfo[];
+  accounts: CalendarAccount[];
+  google: { configured: boolean; redirectUri: string };
+}
+
+export function useCalendarInfo() {
+  return useApi<CalendarOverview>(['calendar', 'info'], '/api/calendar');
+}
+export function useEvents(from: DateStr, to: DateStr) {
+  return useApi<CalEvent[]>(['calendar', 'events', from, to], `/api/calendar/events?from=${from}&to=${to}`, { placeholderData: (p) => p });
+}
+
+/** Farbe eines Termins: Google nach Kalenderfarbe, lokale nach Person */
+export function eventColor(e: CalEvent, cals: CalendarInfo[] | undefined, person: (id: string) => Person | undefined): string {
+  if (e.source === 'google') {
+    const c = cals?.find((x) => x.id === e.calendarId);
+    if (c) return c.color;
+  }
+  if (e.persons.length === 1) return person(e.persons[0])?.color ?? 'var(--accent)';
+  return 'var(--accent)';
+}
+
+/** Tage, die ein Termin berührt (in Haushaltszeit) */
+function eventDays(e: CalEvent, tz: string): { first: DateStr; last: DateStr } {
+  if (e.allDay) return { first: e.start, last: addDays(e.end, -1) < e.start ? e.start : addDays(e.end, -1) };
+  const s = zonedParts(e.start, tz);
+  const en = zonedParts(e.end, tz);
+  // Ende um 00:00 zählt nicht zum Folgetag
+  const last = en.date > s.date && en.minutes === 0 ? addDays(en.date, -1) : en.date;
+  return { first: s.date, last: last < s.date ? s.date : last };
+}
+
+function onDay(e: CalEvent, d: DateStr, tz: string) {
+  const { first, last } = eventDays(e, tz);
+  return first <= d && last >= d;
+}
+
+function sortEvents(a: CalEvent, b: CalEvent) {
+  if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+  return a.start < b.start ? -1 : a.start > b.start ? 1 : a.title.localeCompare(b.title);
+}
+
+/** „09:00–10:30“, „ganztägig“, „ab 22:00“ */
+export function eventTime(e: CalEvent, d?: DateStr): string {
+  if (e.allDay) return 'ganztägig';
+  const tz = householdTz();
+  const s = zonedParts(e.start, tz);
+  const en = zonedParts(e.end, tz);
+  if (d && s.date < d && en.date > d) return 'ganztägig';
+  if (d && s.date < d) return `bis ${en.time}`;
+  if (d && en.date > d && !(en.date === addDays(d, 1) && en.minutes === 0)) return `ab ${s.time}`;
+  return e.start === e.end ? s.time : `${s.time}–${en.time}`;
+}
+
+type View = 'day' | 'week' | 'month' | 'agenda';
+
+function rangeFor(view: View, anchor: DateStr): { from: DateStr; to: DateStr } {
+  if (view === 'day') return { from: anchor, to: anchor };
+  if (view === 'week') {
+    const s = startOfWeek(anchor);
+    return { from: s, to: addDays(s, 6) };
+  }
+  if (view === 'month') {
+    const s = startOfWeek(startOfMonth(anchor));
+    return { from: s, to: addDays(s, 41) };
+  }
+  return { from: anchor, to: addDays(anchor, 45) };
+}
+
+// ---------------------------------------------------------------- Seite
+
+export default function Calendar() {
+  const { isWall, person, members, me } = useSession();
+  const nav = useNavigate();
+  const [view, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || (isWall ? 'week' : 'agenda'));
+  const setView = (v: View) => {
+    localStorage.setItem('zw.calview', v);
+    setViewRaw(v);
+  };
+  const [anchor, setAnchor] = useState(today());
+  const [who, setWho] = useState<string>('all');
+  const [open, setOpen] = useState<CalEvent | null>(null);
+  const [create, setCreate] = useState<{ date: DateStr; time?: string } | null>(null);
+  const [selDay, setSelDay] = useState<DateStr>(today());
+  const info = useCalendarInfo();
+  const { from, to } = rangeFor(view, anchor);
+  const q = useEvents(from, to);
+  const tz = householdTz();
+
+  const events = useMemo(() => {
+    const list = (q.data ?? []).filter((e) => who === 'all' || e.persons.includes(who) || (e.persons.length === 0 && who === 'shared'));
+    return [...list].sort(sortEvents);
+  }, [q.data, who]);
+  const colorOf = (e: CalEvent) => eventColor(e, info.data?.calendars, (id) => person(id));
+
+  const step = (n: number) => {
+    if (view === 'day') setAnchor(addDays(anchor, n));
+    else if (view === 'week') setAnchor(addDays(anchor, 7 * n));
+    else if (view === 'month') setAnchor(addMonths(startOfMonth(anchor), n));
+    else setAnchor(addDays(anchor, 14 * n));
+  };
+  const p = parseDate(view === 'month' ? startOfMonth(anchor) : anchor);
+  const title =
+    view === 'month'
+      ? `${MONTHS_LONG[p.m - 1]} ${p.y}`
+      : view === 'week'
+        ? `KW ${isoWeek(anchor)} · ${fmtDate(from, { short: true })} – ${fmtDate(to, { short: true })}`
+        : view === 'day'
+          ? fmtDate(anchor, { weekday: true })
+          : `ab ${dayLabel(anchor)}`;
+
+  const myAccount = info.data?.accounts.find((a) => a.userId === me.user?.id);
+  const reauth = info.data?.accounts.filter((a) => a.status !== 'ok') ?? [];
+
+  const sync = async () => {
+    const r = await act<{ ok: boolean; errors: string[] }>('POST', '/api/google/sync', {}, { topics: ['calendar'], label: 'Synchronisieren', silent: true });
+    if (r.ok) toast(r.data.ok ? 'Kalender aktualisiert' : `Teilweise aktualisiert: ${r.data.errors[0] ?? ''}`, r.data.ok ? undefined : { kind: 'error' });
+  };
+
+  return (
+    <>
+      <PageHead
+        title="Kalender"
+        actions={
+          <>
+            <Button variant="primary" icon="plus" aria-label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : anchor })}>
+              <span className="hide-s">Termin</span>
+            </Button>
+            <Menu
+              items={[
+                { label: 'Jetzt synchronisieren', icon: 'refresh', onClick: () => void sync(), hidden: !info.data?.accounts.length },
+                { label: 'Kalender einstellen', icon: 'settings', onClick: () => nav('/einstellungen/kalender') },
+              ]}
+            />
+          </>
+        }
+      />
+      {reauth.length > 0 && (
+        <div className="banner warn" style={{ marginBottom: 12 }}>
+          <Icon name="alert" size={18} />
+          <div className="grow">
+            {reauth.map((a) => (
+              <div key={a.userId}>
+                Google-Kalender von {person(a.userId)?.name ?? '?'}: {a.status === 'reauth' ? 'Verbindung muss erneuert werden' : (a.error ?? 'Fehler beim Abgleich')}
+              </div>
+            ))}
+          </div>
+          {myAccount && myAccount.status !== 'ok' && !isWall && (
+            <Button size="small" onClick={() => void connectGoogle()}>
+              Erneuern
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="row wrap" style={{ marginBottom: 12, gap: 10 }}>
+        <Segmented<View>
+          value={view}
+          onChange={setView}
+          label="Ansicht"
+          options={[
+            { value: 'day', label: 'Tag' },
+            { value: 'week', label: 'Woche' },
+            { value: 'month', label: 'Monat' },
+            { value: 'agenda', label: 'Liste' },
+          ]}
+        />
+        <div className="row" style={{ gap: 4 }}>
+          <IconButton icon="chevron-left" label="Zurück" onClick={() => step(-1)} />
+          <Button size="small" variant="ghost" onClick={() => (setAnchor(today()), setSelDay(today()))}>
+            Heute
+          </Button>
+          <IconButton icon="chevron-right" label="Weiter" onClick={() => step(1)} />
+        </div>
+        <div className="strong grow" style={{ minWidth: 140 }}>
+          {title}
+        </div>
+        {members.length > 1 && (
+          <Chips
+            value={who}
+            onChange={(v) => setWho(who === v ? 'all' : v)}
+            options={[
+              { value: 'all', label: 'Alle' },
+              ...members.map((m) => ({ value: m.id, label: m.name.split(' ')[0], color: m.color })),
+              { value: 'shared', label: 'Gemeinsam' },
+            ]}
+          />
+        )}
+      </div>
+
+      {q.isLoading && !q.data && <Skeleton rows={6} />}
+      {q.error && !q.data && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
+      {q.data && view === 'month' && (
+        <>
+          <MonthGrid
+            anchor={anchor}
+            from={from}
+            events={events}
+            selDay={selDay}
+            colorOf={colorOf}
+            onDay={(d) => {
+              if (d === selDay && !isWall) setCreate({ date: d });
+              setSelDay(d);
+            }}
+            onEvent={setOpen}
+          />
+          <div style={{ marginTop: 16 }}>
+            <DayList date={selDay} events={events.filter((e) => onDay(e, selDay, tz))} colorOf={colorOf} onOpen={setOpen} onAdd={() => setCreate({ date: selDay })} />
+          </div>
+        </>
+      )}
+      {q.data && (view === 'week' || view === 'day') && (
+        <Timeline
+          days={view === 'day' ? [anchor] : Array.from({ length: 7 }, (_, i) => addDays(from, i))}
+          events={events}
+          colorOf={colorOf}
+          onEvent={setOpen}
+          onSlot={(date, time) => setCreate({ date, time })}
+          onDayHead={(d) => (setAnchor(d), setView('day'))}
+        />
+      )}
+      {q.data && view === 'agenda' && <Agenda from={from} to={to} events={events} colorOf={colorOf} onOpen={setOpen} onMore={() => step(1)} />}
+
+      {open && <EventDetail ev={open} info={info.data} onClose={() => setOpen(null)} />}
+      {create && <EventSheet info={info.data} preset={create} onClose={() => setCreate(null)} />}
+    </>
+  );
+}
+
+export async function connectGoogle() {
+  try {
+    const r = await api<{ url: string }>('POST', '/api/google/connect', {});
+    location.href = r.url;
+  } catch (e) {
+    toast((e as Error).message, { kind: 'error' });
+  }
+}
+
+// ---------------------------------------------------------------- Monat
+
+function MonthGrid({
+  anchor,
+  from,
+  events,
+  selDay,
+  colorOf,
+  onDay: pickDay,
+  onEvent,
+}: {
+  anchor: DateStr;
+  from: DateStr;
+  events: CalEvent[];
+  selDay: DateStr;
+  colorOf: (e: CalEvent) => string;
+  onDay: (d: DateStr) => void;
+  onEvent: (e: CalEvent) => void;
+}) {
+  const tz = householdTz();
+  const month = parseDate(startOfMonth(anchor)).m;
+  const t = today();
+  const days = Array.from({ length: 42 }, (_, i) => addDays(from, i));
+  // letzte Woche weglassen, wenn sie ganz im Folgemonat liegt
+  const shown = parseDate(days[35]).m !== month ? days.slice(0, 35) : days;
+  const byDay = useMemo(() => {
+    const m = new Map<DateStr, CalEvent[]>();
+    for (const e of events) {
+      const { first, last } = eventDays(e, tz);
+      for (let d = first < from ? from : first; d <= last && diffDays(from, d) < 42; d = addDays(d, 1)) {
+        const l = m.get(d) ?? [];
+        l.push(e);
+        m.set(d, l);
+      }
+    }
+    return m;
+  }, [events, from, tz]);
+  return (
+    <div className="cal-month">
+      {WEEKDAYS_SHORT.map((w) => (
+        <div key={w} className="dow">
+          {w}
+        </div>
+      ))}
+      {shown.map((d) => {
+        const list = byDay.get(d) ?? [];
+        const other = parseDate(d).m !== month;
+        return (
+          <div
+            key={d}
+            role="button"
+            tabIndex={0}
+            className={`cal-day${other ? ' other' : ''}${d === t ? ' today' : ''}${d === selDay ? ' sel' : ''}`}
+            onClick={() => pickDay(d)}
+            onKeyDown={(e) => e.key === 'Enter' && pickDay(d)}
+            aria-label={fmtDate(d, { weekday: true })}
+          >
+            <span className="dnum">{parseDate(d).d}</span>
+            {list.slice(0, 3).map((e) => (
+              <span
+                key={e.key}
+                className={`ev-pill${e.busyOnly ? ' busy' : ''}`}
+                style={{ '--pc': colorOf(e) } as CSSProperties}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  onEvent(e);
+                }}
+              >
+                {!e.allDay && onDayStart(e, d, tz) ? `${timeOf(e.start)} ` : ''}
+                {e.title}
+              </span>
+            ))}
+            {list.length > 3 && <span className="tiny muted">+{list.length - 3}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function onDayStart(e: CalEvent, d: DateStr, tz: string) {
+  return zonedParts(e.start, tz).date === d;
+}
+
+// ---------------------------------------------------------------- Woche / Tag
+
+const HOUR = 48;
+
+function Timeline({
+  days,
+  events,
+  colorOf,
+  onEvent,
+  onSlot,
+  onDayHead,
+}: {
+  days: DateStr[];
+  events: CalEvent[];
+  colorOf: (e: CalEvent) => string;
+  onEvent: (e: CalEvent) => void;
+  onSlot: (d: DateStr, time: string) => void;
+  onDayHead: (d: DateStr) => void;
+}) {
+  const tz = householdTz();
+  const t = today();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => zonedParts(Date.now(), tz));
+  useEffect(() => {
+    const i = window.setInterval(() => setNow(zonedParts(Date.now(), tz)), 60_000);
+    return () => window.clearInterval(i);
+  }, [tz]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = Math.max(0, (Math.min(now.hh, 17) - 1.5) * HOUR);
+    // nur beim ersten Anzeigen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const cols = days.map((d) => {
+    const allDay = events.filter((e) => onDay(e, d, tz) && (e.allDay || eventTime(e, d) === 'ganztägig'));
+    const timed = events
+      .filter((e) => !e.allDay && onDay(e, d, tz) && eventTime(e, d) !== 'ganztägig')
+      .map((e) => {
+        const s = zonedParts(e.start, tz);
+        const en = zonedParts(e.end, tz);
+        const top = s.date < d ? 0 : s.minutes;
+        const bottom = en.date > d ? 1440 : Math.max(en.minutes, top + 20);
+        return { e, top, bottom, lane: 0, lanes: 1 };
+      })
+      .sort((a, b) => a.top - b.top || b.bottom - a.bottom);
+    // Überschneidungen nebeneinander
+    let group: typeof timed = [];
+    let groupEnd = -1;
+    const flush = () => {
+      const n = Math.max(1, ...group.map((g) => g.lane + 1));
+      group.forEach((g) => (g.lanes = n));
+      group = [];
+    };
+    for (const item of timed) {
+      if (item.top >= groupEnd) {
+        flush();
+        groupEnd = -1;
+      }
+      const used = new Set(group.filter((g) => g.bottom > item.top).map((g) => g.lane));
+      let lane = 0;
+      while (used.has(lane)) lane++;
+      item.lane = lane;
+      group.push(item);
+      groupEnd = Math.max(groupEnd, item.bottom);
+    }
+    flush();
+    return { d, allDay, timed };
+  });
+  const anyAllDay = cols.some((c) => c.allDay.length > 0);
+
+  return (
+    <div ref={scroller} className="tl-scroll" style={{ maxHeight: 'calc(100dvh - 230px)', overflow: 'auto', borderRadius: 'var(--r-l)' }}>
+      <div className="timeline" style={{ '--days': days.length } as CSSProperties}>
+        <div className="tl-head" />
+        {days.map((d) => (
+          <button key={d} type="button" className={`tl-head${d === t ? ' today' : ''}`} onClick={() => onDayHead(d)} style={{ border: 0, font: 'inherit', cursor: 'pointer' }}>
+            {WEEKDAYS_SHORT[isoWeekday(d) - 1]} {parseDate(d).d}.
+          </button>
+        ))}
+        {anyAllDay && (
+          <>
+            <div className="tl-allday tiny muted" style={{ alignContent: 'center', textAlign: 'right', paddingRight: 6 }}>
+              ganzt.
+            </div>
+            {cols.map((c) => (
+              <div key={c.d} className="tl-allday" style={{ borderLeft: '1px solid var(--line)' }}>
+                {c.allDay.map((e) => (
+                  <span key={e.key} className={`ev-pill${e.busyOnly ? ' busy' : ''}`} style={{ '--pc': colorOf(e), cursor: 'pointer' } as CSSProperties} onClick={() => onEvent(e)}>
+                    {e.title}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </>
+        )}
+        <div className="tl-hours">
+          {Array.from({ length: 24 }, (_, h) => (
+            <div key={h} className="tl-hour">
+              {h > 0 ? `${String(h).padStart(2, '0')}:00` : ''}
+            </div>
+          ))}
+        </div>
+        {cols.map((c) => (
+          <div
+            key={c.d}
+            className="tl-col"
+            onClick={(ev) => {
+              if (ev.target !== ev.currentTarget) return;
+              const y = ev.nativeEvent.offsetY;
+              const min = Math.floor(y / HOUR) * 60 + (y % HOUR >= HOUR / 2 ? 30 : 0);
+              onSlot(c.d, `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+            }}
+          >
+            {c.timed.map(({ e, top, bottom, lane, lanes }) => (
+              <div
+                key={e.key}
+                className={`tl-ev${e.busyOnly ? ' busy' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => onEvent(e)}
+                onKeyDown={(k) => k.key === 'Enter' && onEvent(e)}
+                style={
+                  {
+                    '--pc': colorOf(e),
+                    top: (top / 60) * HOUR,
+                    height: Math.max(20, ((bottom - top) / 60) * HOUR - 2),
+                    left: `calc(${(lane / lanes) * 100}% + 2px)`,
+                    width: `calc(${100 / lanes}% - 4px)`,
+                    right: 'auto',
+                  } as CSSProperties
+                }
+              >
+                <div className="tiny" style={{ opacity: 0.8 }}>
+                  {eventTime(e, c.d)}
+                </div>
+                <div>
+                  {e.private && <Icon name="lock" size={11} />} {e.title}
+                </div>
+                {e.location && bottom - top >= 75 && <div className="tiny muted">{e.location}</div>}
+              </div>
+            ))}
+            {c.d === t && <div className="tl-now" style={{ top: (now.minutes / 60) * HOUR }} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Liste
+
+export function EventCard({ e, colorOf, onOpen, day }: { e: CalEvent; colorOf: (e: CalEvent) => string; onOpen: (e: CalEvent) => void; day?: DateStr }) {
+  const { person, members } = useSession();
+  const both = e.persons.length === 2 && members.length === 2;
+  return (
+    <div className={`ev-card${e.busyOnly ? ' busy' : ''}`} role="button" tabIndex={0} onClick={() => onOpen(e)} onKeyDown={(k) => k.key === 'Enter' && onOpen(e)}>
+      <span className="pbar" style={{ '--pc': colorOf(e) } as CSSProperties} />
+      <div style={{ minWidth: 64 }} className="small strong">
+        {eventTime(e, day)}
+      </div>
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="strong ellipsis">
+          {e.private && <Icon name="lock" size={13} className="muted" />} {e.title}
+        </div>
+        {(e.location || e.recurring) && (
+          <div className="small muted row" style={{ gap: 6 }}>
+            {e.recurring && <Icon name="repeat" size={13} />}
+            {e.location && <span className="ellipsis">{e.location}</span>}
+          </div>
+        )}
+      </div>
+      {both ? <Avatar both={[members[0], members[1]]} size="small" /> : e.persons[0] ? <Avatar person={person(e.persons[0])} size="small" /> : null}
+    </div>
+  );
+}
+
+function DayList({ date, events, colorOf, onOpen, onAdd }: { date: DateStr; events: CalEvent[]; colorOf: (e: CalEvent) => string; onOpen: (e: CalEvent) => void; onAdd: () => void }) {
+  return (
+    <div className="agenda-day">
+      <div className="row">
+        <h3 className="grow" style={{ fontSize: '0.95rem' }}>
+          {dayLabel(date, { weekday: true })}
+          {dayLabel(date) !== fmtDate(date, { short: true }) && <span className="muted"> · {fmtDate(date, { short: true })}</span>}
+        </h3>
+        <IconButton icon="plus" label="Termin an diesem Tag" size="small" onClick={onAdd} />
+      </div>
+      {events.length === 0 ? <div className="small muted" style={{ padding: '4px 4px 8px' }}>Keine Termine</div> : events.map((e) => <EventCard key={e.key} e={e} colorOf={colorOf} onOpen={onOpen} day={date} />)}
+    </div>
+  );
+}
+
+function Agenda({ from, to, events, colorOf, onOpen, onMore }: { from: DateStr; to: DateStr; events: CalEvent[]; colorOf: (e: CalEvent) => string; onOpen: (e: CalEvent) => void; onMore: () => void }) {
+  const tz = householdTz();
+  const days: Array<{ d: DateStr; list: CalEvent[] }> = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const list = events.filter((e) => onDay(e, d, tz));
+    if (list.length || d === from) days.push({ d, list });
+  }
+  return (
+    <div>
+      {days.map(({ d, list }) => (
+        <div key={d} className="agenda-day">
+          <h3>
+            {dayLabel(d, { weekday: true })}
+            {dayLabel(d) !== fmtDate(d, { short: true }) ? ` · ${fmtDate(d, { short: true })}` : ''}
+          </h3>
+          {list.length === 0 ? <div className="small muted" style={{ padding: '0 4px' }}>Keine Termine</div> : list.map((e) => <EventCard key={`${e.key}-${d}`} e={e} colorOf={colorOf} onOpen={onOpen} day={d} />)}
+        </div>
+      ))}
+      <Button variant="ghost" block icon="chevron-down" onClick={onMore}>
+        Weitere Termine
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Termin ansehen
+
+interface LocalEdit {
+  startDate: DateStr;
+  startTime: string | null;
+  endDate: DateStr;
+  endTime: string | null;
+  tz: string;
+  seriesStart: DateStr;
+  version: number;
+}
+type EventResp = { event: CalEvent; edit: LocalEdit | { seriesEditable: boolean } };
+
+function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverview; onClose: () => void }) {
+  const { person, members } = useSession();
+  const full = useApi<EventResp>(['calendar', 'event', ev.key], ev.busyOnly ? null : `/api/calendar/events/${encodeURIComponent(ev.key)}`);
+  const [edit, setEdit] = useState(false);
+  const [delAsk, setDelAsk] = useState(false);
+  const e = full.data?.event ?? ev;
+  const cal = info?.calendars.find((c) => c.id === e.calendarId);
+  const color = eventColor(e, info?.calendars, (id) => person(id));
+  const { first, last } = eventDays(e, householdTz());
+
+  const remove = async (scope: 'one' | 'all') => {
+    if (e.source === 'google' && !(await confirmDialog({ title: 'Termin löschen?', text: 'Der Termin wird auch in Google gelöscht.', ok: 'Löschen', danger: true }))) return;
+    const r = await act<{ ok: boolean; undo: boolean }>('DELETE', `/api/calendar/events/${encodeURIComponent(e.key)}?scope=${scope}`, undefined, {
+      topics: ['calendar'],
+      label: 'Termin löschen',
+      ok: scope === 'all' ? 'Serie gelöscht' : 'Termin gelöscht',
+      undo: e.source === 'local' ? () => void act('POST', `/api/calendar/events/${encodeURIComponent(e.key)}/restore`, { scope }, { topics: ['calendar'], label: 'Wiederherstellen', ok: 'Wiederhergestellt' }) : undefined,
+    });
+    if (r.ok) onClose();
+  };
+
+  if (edit && full.data)
+    return <EventSheet info={info} existing={full.data} onClose={onClose} />;
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={
+        <span className="row" style={{ gap: 8 }}>
+          <span className="pdot" style={{ '--pc': color } as CSSProperties} />
+          {e.title}
+        </span>
+      }
+      footer={
+        e.writable && !e.busyOnly ? (
+          <div className="row" style={{ width: '100%' }}>
+            {delAsk && e.recurring ? (
+              <>
+                <Button variant="danger" onClick={() => void remove('one')}>
+                  Nur diesen
+                </Button>
+                <Button variant="danger" onClick={() => void remove('all')}>
+                  Ganze Serie
+                </Button>
+                <span className="spacer" />
+                <Button variant="ghost" onClick={() => setDelAsk(false)}>
+                  Abbrechen
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" icon="trash-2" onClick={() => (e.recurring ? setDelAsk(true) : void remove('one'))}>
+                  Löschen
+                </Button>
+                <span className="spacer" />
+                <Button variant="primary" icon="pencil" onClick={() => setEdit(true)} loading={full.isLoading}>
+                  Bearbeiten
+                </Button>
+              </>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      <div className="col" style={{ gap: 10 }}>
+        <div className="row">
+          <Icon name="clock" size={18} className="muted" />
+          <div>
+            <div className="strong">
+              {first === last ? fmtDate(first, { weekday: true }) : `${fmtDate(first, { short: true })} – ${fmtDate(last, { short: true })}`}
+            </div>
+            <div className="small muted">{eventTime(e, first === last ? first : undefined)}</div>
+          </div>
+        </div>
+        {e.rule && (
+          <div className="row small">
+            <Icon name="repeat" size={18} className="muted" />
+            {describeRule(e.rule)}
+          </div>
+        )}
+        {e.recurring && !e.rule && (
+          <div className="row small">
+            <Icon name="repeat" size={18} className="muted" />
+            Wiederkehrender Termin
+          </div>
+        )}
+        {e.location && (
+          <div className="row small">
+            <Icon name="map-pin" size={18} className="muted" />
+            <a href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(e.location)}`} target="_blank" rel="noreferrer">
+              {e.location}
+            </a>
+          </div>
+        )}
+        {e.description && <div style={{ whiteSpace: 'pre-wrap' }} className="small">{e.description}</div>}
+        <div className="row small muted wrap">
+          <Icon name="calendar" size={18} />
+          {cal?.name ?? (e.source === 'local' ? 'Gemeinsam' : 'Google')}
+          {e.persons.length > 0 && (
+            <>
+              ·
+              {e.persons.length === 2 && members.length === 2 ? (
+                <>
+                  <Avatar both={[members[0], members[1]]} size="small" /> beide
+                </>
+              ) : (
+                <>
+                  <Avatar person={person(e.persons[0])} size="small" /> {person(e.persons[0])?.name}
+                </>
+              )}
+            </>
+          )}
+          {e.private && (
+            <>
+              · <Icon name="lock" size={14} /> privat
+            </>
+          )}
+          {e.reminders && e.reminders.length > 0 && (
+            <>
+              · <Icon name="bell" size={14} /> {e.reminders.map(reminderLabel).join(', ')}
+            </>
+          )}
+        </div>
+        {e.busyOnly && <div className="small muted">Nur als „Beschäftigt“ freigegeben.</div>}
+        {e.htmlLink && (
+          <a className="small" href={e.htmlLink} target="_blank" rel="noreferrer">
+            <Icon name="external" size={14} /> In Google Kalender öffnen
+          </a>
+        )}
+        {!e.writable && !e.busyOnly && <div className="small muted">Nur lesen</div>}
+      </div>
+    </Sheet>
+  );
+}
+
+const REMINDERS = [0, 10, 30, 60, 120, 1440, 2880];
+function reminderLabel(m: number) {
+  if (m === 0) return 'zum Beginn';
+  if (m < 60) return `${m} Min. vorher`;
+  if (m < 1440) return `${m / 60} Std. vorher`;
+  return m === 1440 ? '1 Tag vorher' : `${m / 1440} Tage vorher`;
+}
+
+// ---------------------------------------------------------------- Termin bearbeiten
+
+function addMinutes(date: DateStr, time: string, add: number): { date: DateStr; time: string } {
+  const [h, m] = time.split(':').map(Number);
+  let t = h * 60 + m + add;
+  let d = date;
+  while (t >= 1440) {
+    t -= 1440;
+    d = addDays(d, 1);
+  }
+  return { date: d, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` };
+}
+
+function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOverview; preset?: { date: DateStr; time?: string }; existing?: EventResp; onClose: () => void }) {
+  const { members, acting, me } = useSession();
+  const tz = householdTz();
+  const ev = existing?.event;
+  const localEdit = existing && 'version' in existing.edit ? (existing.edit as LocalEdit) : null;
+  const seriesEditable = ev?.source === 'local' ? !!ev.rule : !!(existing && 'seriesEditable' in existing.edit && existing.edit.seriesEditable);
+
+  const writableCals = (info?.calendars ?? []).filter((c) => c.writable && (c.source === 'local' || c.selected));
+  const defaultCal = writableCals.find((c) => c.isDefault && c.ownerId === acting)?.id ?? 'local';
+
+  const init = () => {
+    if (ev && localEdit)
+      return { startDate: localEdit.startDate, startTime: localEdit.startTime ?? '09:00', endDate: localEdit.endDate, endTime: localEdit.endTime ?? '10:00' };
+    if (ev) {
+      if (ev.allDay) return { startDate: ev.start, startTime: '09:00', endDate: addDays(ev.end, -1) < ev.start ? ev.start : addDays(ev.end, -1), endTime: '10:00' };
+      const s = zonedParts(ev.start, tz);
+      const e = zonedParts(ev.end, tz);
+      return { startDate: s.date, startTime: s.time, endDate: e.date, endTime: e.time };
+    }
+    const st = preset?.time ?? '09:00';
+    const en = addMinutes(preset?.date ?? today(), st, 60);
+    return { startDate: preset?.date ?? today(), startTime: st, endDate: en.date, endTime: en.time };
+  };
+  const [f, setF] = useState(() => ({
+    title: ev?.title ?? '',
+    calendarId: ev?.calendarId ?? defaultCal,
+    allDay: ev?.allDay ?? false,
+    ...init(),
+    location: ev?.location ?? '',
+    description: ev?.description ?? '',
+    rule: (ev?.rule ?? null) as Rule | null,
+    reminders: (ev?.reminders ?? []) as number[],
+    private: ev?.private ?? false,
+    responsible: (ev ? ev.responsible : acting) as string | 'both' | null,
+    tz: localEdit?.tz ?? tz,
+  }));
+  const [scope, setScope] = useState<'one' | 'all'>('one');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  const cal = info?.calendars.find((c) => c.id === f.calendarId);
+  const isGoogle = cal?.source === 'google';
+  const durationMin = useMemo(() => {
+    const a = Date.parse(`${f.startDate}T${f.startTime}:00Z`);
+    const b = Date.parse(`${f.endDate}T${f.endTime}:00Z`);
+    return Math.round((b - a) / 60000);
+  }, [f.startDate, f.startTime, f.endDate, f.endTime]);
+
+  const changeStart = (date: DateStr, time: string) => {
+    // Dauer beibehalten
+    const dur = Math.max(f.allDay ? 0 : 15, durationMin);
+    if (f.allDay) {
+      const span = Math.max(0, diffDays(f.startDate, f.endDate));
+      setF((x) => ({ ...x, startDate: date, endDate: addDays(date, span) }));
+    } else {
+      const e = addMinutes(date, time, dur);
+      setF((x) => ({ ...x, startDate: date, startTime: time, endDate: e.date, endTime: e.time }));
+    }
+  };
+
+  const save = async () => {
+    setErr(null);
+    if (!f.title.trim()) return setErr('Titel fehlt');
+    if (f.endDate < f.startDate || (!f.allDay && f.endDate === f.startDate && f.endTime < f.startTime)) return setErr('Ende liegt vor dem Beginn');
+    const editingSeriesAll = !ev || !ev.recurring || scope === 'all';
+    const body = {
+      calendarId: f.calendarId,
+      title: f.title.trim(),
+      location: f.location.trim() || null,
+      description: f.description.trim() || null,
+      allDay: f.allDay,
+      startDate: f.startDate,
+      startTime: f.allDay ? null : f.startTime,
+      endDate: f.endDate,
+      endTime: f.allDay ? null : f.endTime,
+      tz: f.tz,
+      reminders: f.reminders.length ? f.reminders : null,
+      private: f.private,
+      responsible: isGoogle ? undefined : f.responsible,
+      ...(editingSeriesAll && (!ev || seriesEditable || !ev.recurring) ? { rule: f.rule } : {}),
+    };
+    setBusy(true);
+    const r = ev
+      ? await act('PATCH', `/api/calendar/events/${encodeURIComponent(ev.key)}`, { ...body, calendarId: undefined, scope, baseVersion: scope === 'one' && ev.recurring ? undefined : localEdit?.version }, { topics: ['calendar'], label: 'Termin ändern', ok: 'Gespeichert', queue: ev.source === 'local' })
+      : await act('POST', '/api/calendar/events', { ...body, id: f.calendarId === 'local' ? uuid() : undefined }, { topics: ['calendar'], label: 'Termin anlegen', ok: 'Termin gespeichert', queue: f.calendarId === 'local' });
+    setBusy(false);
+    if (r.ok || ('queued' in r && r.queued)) onClose();
+    else if ('error' in r) setErr((r.error as Error).message);
+  };
+
+  const showRule = !ev || ev.source === 'local' ? !(ev?.recurring && scope === 'one') : seriesEditable && scope === 'all';
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={ev ? 'Termin bearbeiten' : 'Neuer Termin'}
+      footer={
+        <div className="col" style={{ width: '100%', gap: 8 }}>
+          {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
+          <div className="row">
+            {ev?.recurring && (
+              <Segmented<'one' | 'all'>
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'one', label: 'Nur dieser' },
+                  { value: 'all', label: 'Ganze Serie' },
+                ]}
+              />
+            )}
+            <span className="spacer" />
+            <Button variant="primary" onClick={() => void save()} loading={busy}>
+              Speichern
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <input className="input input-big" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Titel" autoFocus={!ev} maxLength={200} />
+      {!ev && writableCals.length > 1 && (
+        <Field label="Kalender">
+          <Chips
+            value={f.calendarId}
+            onChange={(v) => set('calendarId', v)}
+            options={writableCals.map((c) => ({ value: c.id, label: c.source === 'local' ? 'Gemeinsam (App)' : c.name, color: c.color }))}
+          />
+        </Field>
+      )}
+      <ToggleRow label="Ganztägig" checked={f.allDay} onChange={(v) => set('allDay', v)} />
+      <div className="grid-2">
+        <Field label="Beginn">
+          <div className="row" style={{ gap: 6 }}>
+            <input className="input" type="date" value={f.startDate} onChange={(e) => e.target.value && changeStart(e.target.value, f.startTime)} />
+            {!f.allDay && <input className="input" type="time" value={f.startTime} onChange={(e) => e.target.value && changeStart(f.startDate, e.target.value)} style={{ maxWidth: 120 }} />}
+          </div>
+        </Field>
+        <Field label="Ende">
+          <div className="row" style={{ gap: 6 }}>
+            <input className="input" type="date" value={f.endDate} min={f.startDate} onChange={(e) => e.target.value && set('endDate', e.target.value)} />
+            {!f.allDay && <input className="input" type="time" value={f.endTime} onChange={(e) => e.target.value && set('endTime', e.target.value)} style={{ maxWidth: 120 }} />}
+          </div>
+        </Field>
+      </div>
+      {showRule && (
+        <Field label="Wiederholung">
+          <RuleEditor value={f.rule} onChange={(r) => set('rule', r)} start={f.startDate} />
+        </Field>
+      )}
+      {!isGoogle && members.length > 1 && (
+        <Field label="Für">
+          <PersonPicker members={members} value={f.responsible} onChange={(v) => set('responsible', v)} noneLabel="Haushalt" />
+        </Field>
+      )}
+      <Field label="Ort">
+        <input className="input" value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="optional" maxLength={300} />
+      </Field>
+      <Field label="Erinnerung">
+        <Chips
+          multi
+          value={f.reminders.map(String)}
+          onChange={(v) => {
+            const n = Number(v);
+            set('reminders', f.reminders.includes(n) ? f.reminders.filter((x) => x !== n) : [...f.reminders, n].sort((a, b) => a - b).slice(0, 5));
+          }}
+          options={REMINDERS.map((m) => ({ value: String(m), label: reminderLabel(m) }))}
+        />
+      </Field>
+      <ToggleRow
+        label="Privat"
+        icon="lock"
+        checked={f.private}
+        onChange={(v) => set('private', v)}
+        help="Die andere Person sieht nur „Beschäftigt“ – je nach Kalender-Freigabe. Am Wandtablet gilt die Einstellung des Geräts."
+        disabled={me.kind === 'wall' && !acting}
+      />
+      <details className="more">
+        <summary>
+          <Icon name="chevron-right" size={16} /> Mehr
+        </summary>
+        <div className="col">
+          <Field label="Notiz">
+            <textarea className="textarea" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
+          </Field>
+          <Field label="Zeitzone" help="Für Termine an einem anderen Ort, z. B. ein Flug. Angezeigt wird immer in der Zeit des Haushalts.">
+            <input className="input" list="tz-list" value={f.tz} onChange={(e) => set('tz', e.target.value)} />
+            <datalist id="tz-list">
+              {TZ_SUGGEST.map((z) => (
+                <option key={z} value={z} />
+              ))}
+            </datalist>
+          </Field>
+        </div>
+      </details>
+    </Sheet>
+  );
+}
+
+const TZ_SUGGEST = [
+  'Europe/Berlin',
+  'Europe/Vienna',
+  'Europe/Zurich',
+  'Europe/London',
+  'Europe/Lisbon',
+  'Europe/Madrid',
+  'Europe/Rome',
+  'Europe/Athens',
+  'Europe/Istanbul',
+  'Europe/Warsaw',
+  'Europe/Bucharest',
+  'Europe/Moscow',
+  'America/New_York',
+  'America/Chicago',
+  'America/Los_Angeles',
+  'Asia/Dubai',
+  'Asia/Bangkok',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+  'UTC',
+];
+
+// ---------------------------------------------------------------- Einstellungen (unter /einstellungen/kalender)
+
+const GOOGLE_STATUS: Record<string, [string, 'info' | 'error']> = {
+  ok: ['Google Kalender verbunden', 'info'],
+  teilweise: ['Verbunden – einige Kalender konnten noch nicht geladen werden', 'info'],
+  abgebrochen: ['Verbindung abgebrochen', 'info'],
+  abgelaufen: ['Anmeldung abgelaufen – bitte erneut verbinden', 'info'],
+  'falsches-konto': ['Bitte in der App mit dem eigenen Konto angemeldet verbinden', 'error'],
+  rechte: ['Bitte bei Google den Haken für den Kalenderzugriff setzen', 'error'],
+  fehler: ['Verbindung fehlgeschlagen', 'error'],
+};
+
+export function CalendarSettings() {
+  const { me, isWall, person } = useSession();
+  const q = useCalendarInfo();
+  useEffect(() => {
+    const u = new URL(location.href);
+    const s = u.searchParams.get('google');
+    if (s) {
+      const [text, kind] = GOOGLE_STATUS[s] ?? GOOGLE_STATUS.fehler;
+      toast(text, { kind });
+      u.searchParams.delete('google');
+      history.replaceState(history.state, '', u.pathname + u.search);
+    }
+  }, []);
+  if (q.isLoading) return <Skeleton rows={4} />;
+  if (!q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
+  const { calendars, accounts, google } = q.data;
+  const meId = me.user?.id;
+  const mine = accounts.find((a) => a.userId === meId);
+  const myCals = calendars.filter((c) => c.source === 'google' && c.ownerId === meId);
+  const partnerCals = calendars.filter((c) => c.source === 'google' && c.ownerId !== meId);
+  const local = calendars.find((c) => c.source === 'local');
+  const patch = (c: CalendarInfo, b: Partial<CalendarInfo>) => act('PATCH', `/api/calendar/calendars/${encodeURIComponent(c.id)}`, b, { topics: ['calendar'], label: 'Kalender', ok: 'Gespeichert' });
+
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <div className="card">
+        <div className="row">
+          <Icon name="calendar" size={22} />
+          <div className="grow">
+            <div className="strong">Google Kalender</div>
+            <div className="small muted">
+              {!google.configured
+                ? 'Noch nicht eingerichtet'
+                : mine
+                  ? `${mine.email ?? 'verbunden'}${mine.lastSync ? ` · abgeglichen ${new Date(mine.lastSync).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}`
+                  : isWall
+                    ? 'Verbinden geht am Handy der jeweiligen Person'
+                    : 'Nicht verbunden'}
+            </div>
+          </div>
+          <Help>Termine werden in beide Richtungen abgeglichen. Änderungen in Google erscheinen nach wenigen Minuten. Jede Person verbindet ihr eigenes Konto.</Help>
+        </div>
+        {mine && mine.status !== 'ok' && (
+          <div className="banner warn" style={{ marginTop: 10 }}>
+            <Icon name="alert" size={18} />
+            <span className="grow">{mine.status === 'reauth' ? 'Zugriff abgelaufen oder entzogen' : (mine.error ?? 'Fehler beim Abgleich')}</span>
+          </div>
+        )}
+        {!isWall && google.configured && (
+          <div className="row wrap" style={{ marginTop: 12 }}>
+            {!mine || mine.status === 'reauth' ? (
+              <Button variant="primary" icon="link" onClick={() => void connectGoogle()}>
+                {mine ? 'Neu verbinden' : 'Mit Google verbinden'}
+              </Button>
+            ) : (
+              <>
+                <Button icon="refresh" onClick={() => void act('POST', '/api/google/sync', {}, { topics: ['calendar'], label: 'Synchronisieren', ok: 'Abgeglichen' })}>
+                  Jetzt abgleichen
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={async () => {
+                    if (await confirmDialog({ title: 'Google trennen?', text: 'Deine Google-Termine verschwinden aus der App. In Google bleibt alles erhalten.', ok: 'Trennen', danger: true }))
+                      void act('POST', '/api/google/disconnect', {}, { topics: ['calendar'], label: 'Google trennen', ok: 'Getrennt' });
+                  }}
+                >
+                  Trennen
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+        {!google.configured && me.user?.role === 'owner' && (
+          <div className="small muted" style={{ marginTop: 8 }}>
+            Einstellungen → Verbindungen → Google
+          </div>
+        )}
+      </div>
+
+      {myCals.length > 0 && (
+        <div className="col" style={{ gap: 10 }}>
+          <h3>Meine Kalender</h3>
+          {myCals.map((c) => (
+            <div key={c.id} className="card col" style={{ gap: 10 }}>
+              <ToggleRow label={c.name} sub={c.writable ? undefined : 'nur lesen'} checked={c.selected} onChange={(v) => void patch(c, { selected: v })} />
+              {c.selected && (
+                <>
+                  <ColorRow value={c.color} onChange={(color) => void patch(c, { color })} />
+                  <Field label="Für die andere Person" help="„Beschäftigt“ zeigt nur Zeiten ohne Titel. Gilt auch am Wandtablet.">
+                    <Segmented<CalendarInfo['partnerVisibility']>
+                      value={c.partnerVisibility}
+                      onChange={(v) => void patch(c, { partnerVisibility: v })}
+                      options={[
+                        { value: 'full', label: 'Alles' },
+                        { value: 'busy', label: 'Beschäftigt' },
+                        { value: 'hidden', label: 'Verborgen' },
+                      ]}
+                    />
+                  </Field>
+                  {c.writable && c.partnerVisibility === 'full' && <ToggleRow label="Darf Termine bearbeiten" checked={c.partnerCanEdit} onChange={(v) => void patch(c, { partnerCanEdit: v })} />}
+                  {c.writable && <ToggleRow label="Standard für neue Termine" checked={c.isDefault} onChange={(v) => void patch(c, { isDefault: v })} />}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {partnerCals.length > 0 && (
+        <div className="col" style={{ gap: 8 }}>
+          <h3>Kalender der anderen Person</h3>
+          {partnerCals.map((c) => (
+            <div key={c.id} className="row card">
+              <span className="pdot" style={{ '--pc': c.color } as CSSProperties} />
+              <span className="grow">{c.name}</span>
+              <span className="small muted">
+                {person(c.ownerId)?.name} · {c.partnerVisibility === 'busy' ? 'nur Beschäftigt' : c.partnerCanEdit ? 'bearbeitbar' : 'lesen'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {local && (
+        <div className="card col" style={{ gap: 10 }}>
+          <div className="strong">Gemeinsamer App-Kalender</div>
+          <ColorRow value={local.color} onChange={(color) => void patch(local, { color })} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ColorRow({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  return <Swatches value={value} onChange={onChange} colors={COLORS} />;
+}
