@@ -21,11 +21,26 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   shopping: { title: 'Einkaufsliste', short: 'Einkauf', icon: 'shopping-cart', path: '/einkauf' },
   waste: { title: 'Müllkalender', short: 'Müll', icon: 'trash-2', path: '/muell' },
   meals: { title: 'Essensplanung', short: 'Essen', icon: 'utensils', path: '/essen' },
-  stars: { title: 'Gute-Nudel-Board', short: 'Sterne', icon: 'star', path: '/sterne' },
+  stars: { title: 'Gute Nudel Board', short: 'Gute Nudel', icon: 'star', path: '/sterne' },
   office: { title: 'Haushaltsbüro', short: 'Büro', icon: 'stamp', path: '/buero' },
   finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
   settings: { title: 'Einstellungen', short: 'Einstellungen', icon: 'settings', path: '/einstellungen' },
+};
+
+/** Spielerische Kennung je Bereich: Farbe (Symbole, Überschrift) und Emoji (Titelmarke) */
+export const MODULE_LOOK: Record<ModuleKey, { hue: string; emoji: string }> = {
+  dashboard: { hue: '#2f9e8a', emoji: '🏡' },
+  calendar: { hue: '#4f7cff', emoji: '🗓️' },
+  tasks: { hue: '#2f9e6b', emoji: '✅' },
+  shopping: { hue: '#f08a24', emoji: '🛒' },
+  waste: { hue: '#7a8b3c', emoji: '♻️' },
+  meals: { hue: '#e5533d', emoji: '🍝' },
+  stars: { hue: '#f2b01e', emoji: '🍜' },
+  office: { hue: '#8b5cc7', emoji: '📮' },
+  finance: { hue: '#1f9bb8', emoji: '💶' },
+  board: { hue: '#e0558a', emoji: '📌' },
+  settings: { hue: '#6b7480', emoji: '⚙️' },
 };
 
 export const MODULE_ORDER: ModuleKey[] = [
@@ -224,7 +239,7 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   task: { label: 'Aufgaben', hint: 'Bei Fälligkeit, auf Wunsch wiederholt bis erledigt', lead: true, repeat: true },
   case: { label: 'Neue Anträge & Formulare', hint: 'Sobald dir jemand etwas einreicht' },
   case_reminder: { label: 'Offene Anträge', hint: 'Wiederkehrend nach Regel des Formulartyps' },
-  star: { label: 'Gute-Nudel-Sterne', hint: 'Wenn du einen Stern bekommst' },
+  star: { label: 'Gute Nudel Board', hint: 'Wenn du einen Stern bekommst' },
   finance: { label: 'Finanzen', hint: 'Fixkosten gebucht, Budget überschritten' },
   board: { label: 'Pinnwand', hint: 'Neue Notizen für dich' },
 };

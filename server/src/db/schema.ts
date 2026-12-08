@@ -247,7 +247,7 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX meals_date ON meals(date);
 
-  -- Gute-Nudel-Sterne
+  -- Gute Nudel Board (Sterne)
   CREATE TABLE stars (
     id TEXT PRIMARY KEY,
     from_user TEXT,

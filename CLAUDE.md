@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 95 Servertests
+npx vitest run                      # 97 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -48,6 +48,12 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 7. **Ehrlicher Status:** Push/WhatsApp nie als „gesendet“ zeigen, wenn nicht angenommen. Ohne Gerät → `skipped` + Grund.
 8. **UI-Bausteine wiederverwenden** (`ui/kit.tsx`: Button, Field, Sheet, Segmented, Chips, Toggle, MoneyInput, PersonPicker …).
    `Field` nutzt `<label>` nur bei genau einem Eingabeelement (oder Komponente mit `.fieldControl = true`), sonst `role=group`.
+9a. **Verspielte Optik:** Maskottchen „Nudel“ (`web/src/ui/Mascot.tsx`, Stimmungen), Farbe + Emoji je Bereich in
+   `MODULE_LOOK` (`shared/settings.ts`) für Navigation, Titelmarke (`PageHead`) und Kacheln. Nur CSS-Animationen
+   (transform/opacity), Bewegungs-Einstellung wird global respektiert; am Wandtablet kein Dauerhüpfen.
+9b. **Deutschland:** Ortssuche nur `countryCode=DE` (liefert Bundesland für Feiertage), Wetter mit DWD-Modell ICON
+   (Rückfall Standardmodell), Barcodes zuerst `de.openfoodfacts.org` mit `lc=de&cc=de`. Das Modul „Gute Nudel Board“
+   (früher „Sterne“) heißt überall so – Pfad `/sterne` und interne Namen `stars` bleiben.
 9. **Kopfzeile** `PageHead` (shell/Shell.tsx): Titel hat Vorrang, Aktionen rutschen am Handy in eine zweite Zeile.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 

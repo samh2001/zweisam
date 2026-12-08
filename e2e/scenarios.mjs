@@ -184,7 +184,7 @@ export async function runScenarios(c) {
     assert((await W.getByText('Geschenk für Sam').count()) === 0, 'Wand zeigt private Aufgabe');
   });
 
-  console.log('\nGute-Nudel-Board');
+  console.log('\nGute Nudel Board');
   await check('Stern vom Handy → Animation und Historie am Wandtablet', async () => {
     await go(W, '/');
     await go(B, '/sterne');

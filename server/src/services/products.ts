@@ -116,7 +116,7 @@ async function fetchOff(code: string): Promise<OffHit | null> {
   for (const base of config.productDb.bases) {
     try {
       const r = await fetch(
-        `${base}/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_de,generic_name_de,brands,categories_tags,quantity,image_front_small_url`,
+        `${base}/api/v2/product/${encodeURIComponent(code)}.json?lc=de&cc=de&fields=product_name,product_name_de,generic_name_de,brands,categories_tags,quantity,image_front_small_url`,
         { headers: { 'User-Agent': 'Zweisam/1.0 (private Haushalts-App)' }, signal: AbortSignal.timeout(6000) },
       );
       if (r.status === 404) continue;

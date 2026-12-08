@@ -3220,3 +3220,162 @@ nav.segmented.scroll {
   color: var(--accent);
   margin-bottom: 6px;
 }
+
+/* ---------------------------------------------------------------- Verspielt: Nudel, Farben je Bereich, Hüpfer */
+@keyframes m-float {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+@keyframes m-hop {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  30% { transform: translateY(-16px) scale(0.97, 1.04); }
+  55% { transform: translateY(0) scale(1.05, 0.94); }
+}
+@keyframes m-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.1); }
+}
+@keyframes bubble-in {
+  from { transform: scale(0.4) rotate(-20deg); opacity: 0; }
+  to { transform: scale(1) rotate(-5deg); opacity: 1; }
+}
+@keyframes nav-pop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+.mascot { display: block; color: var(--text); overflow: visible; }
+.mascot.m-float { animation: m-float 4s ease-in-out infinite; transform-origin: 50% 90%; }
+.mascot.m-hop { animation: m-hop 0.9s var(--ease) 2; transform-origin: 50% 100%; }
+.mascot .m-eye { animation: m-blink 5.5s infinite; transform-box: fill-box; transform-origin: center; }
+
+/* Leere Zustände: Nudel auf einem weichen Fleck, kleines Symbol-Abzeichen */
+.empty .ill {
+  position: relative;
+  width: 124px;
+  height: 104px;
+  border-radius: 58% 42% 55% 45% / 52% 55% 45% 48%;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--accent);
+}
+.empty .ill .mascot { position: relative; z-index: 1; }
+.empty .ill-badge {
+  position: absolute;
+  right: -2px;
+  bottom: 4px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 3px solid var(--bg);
+  transform: rotate(8deg);
+}
+
+/* Symbole der Bereiche in ihrer Farbe */
+.nico {
+  --mod: var(--accent);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px 14px 12px 14px;
+  background: color-mix(in srgb, var(--mod) 15%, transparent);
+  color: var(--mod);
+  transition: background 0.15s, color 0.15s, transform 0.2s var(--spring);
+}
+.rail a .nico svg, .bottom-nav a .nico svg, .more-grid a .nico svg { color: inherit !important; }
+.rail a:hover .nico { transform: rotate(-6deg) scale(1.06); }
+.rail a.active .nico, .bottom-nav a.active .nico {
+  background: var(--mod);
+  color: #fff;
+  box-shadow: 0 3px 10px -3px color-mix(in srgb, var(--mod) 70%, transparent);
+  animation: nav-pop 0.35s var(--spring);
+}
+.rail a.active { background: color-mix(in srgb, var(--mod, var(--accent)) 8%, transparent); }
+.bottom-nav a .nico { width: 44px; height: 30px; border-radius: 15px; background: transparent; color: inherit; }
+.bottom-nav a.active .nico { width: 48px; }
+:root[data-wall] .rail a .nico { width: 44px; height: 34px; border-radius: 15px; }
+:root[data-wall] .rail a .nico svg { width: 24px; height: 24px; }
+@media (max-height: 900px) {
+  :root[data-wall] .rail a .nico { width: 40px; height: 30px; }
+  :root[data-wall] .rail a .nico svg { width: 21px; height: 21px; }
+}
+.more-grid a .nico.ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px 18px 15px 18px;
+  background: color-mix(in srgb, var(--mod) 16%, transparent);
+  color: var(--mod);
+}
+.more-grid a:active .nico.ico { transform: scale(0.92) rotate(4deg); }
+
+/* Titelmarke: Emoji des Bereichs auf farbigem Fleck, leicht schief wie ein Sticker */
+.ph-bubble {
+  --mod: var(--accent);
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  line-height: 1;
+  border-radius: 15px 17px 13px 17px;
+  background: color-mix(in srgb, var(--mod) 20%, var(--surface));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--mod) 38%, transparent);
+  transform: rotate(-5deg);
+  animation: bubble-in 0.45s var(--spring) both;
+}
+
+/* Knöpfe wie Sticker: kleiner Schatten-Absatz, federn beim Antippen */
+.btn { transition: transform 0.18s var(--spring), background 0.15s, box-shadow 0.15s, opacity 0.15s; }
+.btn.primary { box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 62%, #000), 0 8px 16px -8px color-mix(in srgb, var(--accent) 60%, transparent); }
+.btn.primary:active:not(:disabled) { transform: translateY(2px) scale(0.98); box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 62%, #000); }
+
+/* Haken federt, Fortschritt als Zuckerstange, Karten etwas runder */
+.check[aria-checked='true'] { animation: pop-in 0.3s var(--spring); }
+.progress { height: 10px; }
+.progress > i {
+  background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.28) 0 6px, transparent 6px 12px);
+  background-color: var(--pc, var(--accent));
+}
+.card { border-radius: 22px; }
+.toast { animation: toast-in 0.4s var(--spring); }
+.clock-weather svg { animation: m-float 6s ease-in-out infinite; }
+.celebrate-pop .mascot { margin-bottom: -6px; }
+.celebrate-pop .star.new { margin-top: -10px; }
+.welcome .mascot { margin: 0 auto 4px; }
+
+/* Wandtablet / alte Geräte: nur die Maskottchen-Pose, kein Dauerhüpfen */
+:root[data-wall] .mascot.m-float, :root[data-wall] .clock-weather svg { animation: none; }
+.auth-mascot { margin: 0 auto 2px; }
+
+/* Kacheln der Übersicht: Emoji-Marke in der Farbe des Bereichs, Uhr mit Sonnenschein */
+.wh-bubble {
+  --mod: var(--accent);
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  line-height: 1;
+  border-radius: 11px 12px 10px 12px;
+  background: color-mix(in srgb, var(--mod) 18%, var(--surface));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--mod) 32%, transparent);
+  transform: rotate(-4deg);
+}
+.card-head h3 { font-size: 1.02rem; }
+.clock-w {
+  margin: calc(-1 * var(--pad));
+  padding: var(--pad);
+  height: calc(100% + 2 * var(--pad));
+  border-radius: 22px;
+  background:
+    radial-gradient(180px 130px at 100% 0%, color-mix(in srgb, #f2b01e 24%, transparent), transparent 72%),
+    radial-gradient(150px 110px at 0% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
+}

@@ -55,7 +55,7 @@ export const WIDGETS: Record<
   waste: { title: 'Müll', icon: 'trash-2', sizes: ['s', 'm', 'w'], description: 'Nächste Abholung' },
   shopping: { title: 'Einkauf', icon: 'shopping-cart', sizes: ['s', 'm', 't', 'w', 'l'], description: 'Offene Produkte, Schnelleingabe' },
   meals: { title: 'Essen', icon: 'utensils', sizes: ['s', 'm', 'w', 'l'], description: 'Heute und die nächsten Tage' },
-  stars: { title: 'Gute-Nudel-Sterne', icon: 'star', sizes: ['s', 'm', 'w'], description: 'Sterne beider Personen' },
+  stars: { title: 'Gute Nudel Board', icon: 'star', sizes: ['s', 'm', 'w'], description: 'Sterne beider Personen' },
   office: { title: 'Haushaltsbüro', icon: 'stamp', sizes: ['s', 'm', 't', 'w'], description: 'Offene Anträge und Reparaturen' },
   pins: { title: 'Pinnwand', icon: 'sticky-note', sizes: ['m', 't', 'w', 'l', 'xl'], description: 'Notizen und Fotos' },
   countdowns: { title: 'Countdowns', icon: 'party-popper', sizes: ['s', 'm', 'w'], description: 'Geburtstage, Urlaub, Jahrestage' },

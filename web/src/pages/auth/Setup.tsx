@@ -1,4 +1,5 @@
 /** Ersteinrichtung des Haushalts (nur solange noch niemand angelegt ist). */
+import { Mascot } from '../../ui/Mascot';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Me } from '@shared/types';
@@ -61,7 +62,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
           else void finish();
         }}
       >
-        <img src="/icon.svg" className="auth-logo" alt="" />
+        <Mascot mood="happy" size={92} className="m-float auth-mascot" />
         <div className="steps" aria-label={`Schritt ${step + 1} von 3`}>
           {[0, 1, 2].map((i) => (
             <i key={i} className={i <= step ? 'on' : ''} />

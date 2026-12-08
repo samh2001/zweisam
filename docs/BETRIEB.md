@@ -152,8 +152,8 @@ Wiederherstellung auf einem neuen Server unlesbar und müssen neu verbunden werd
 | Dienst | Wann | Was wird übertragen |
 |---|---|---|
 | Google Kalender | nur wenn verbunden | Termine der ausgewählten Kalender (lesen/schreiben) |
-| Open Food Facts u. ä. | beim Scannen unbekannter Produkte | nur die Barcode-Nummer |
-| Open-Meteo | Wetter-Widget | ungefährer Ort (Koordinaten des Haushalts) |
+| Open Food Facts (deutsche Sicht) u. ä. | beim Scannen unbekannter Produkte | nur die Barcode-Nummer |
+| Open-Meteo (DWD-Vorhersagemodell) | Wetter-Widget, Ortssuche (nur Deutschland) | ungefährer Ort (Koordinaten des Haushalts), Suchbegriff |
 | Meta WhatsApp | nur wenn eingerichtet und eingewilligt | Telefonnummer + Hinweistext |
 | Anthropic (Claude) | nur wenn als Belegerkennung gewählt | Belegbild |
 | Push-Dienst des Browsers | wenn Push aktiv | verschlüsselte Mitteilung |
@@ -163,7 +163,7 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 95 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 97 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate).
 - Browser-Abnahme mit 34 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,

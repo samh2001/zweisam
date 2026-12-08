@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PALETTES } from '@shared/settings';
 import { useSession } from '../../lib/session';
+import { Mascot } from '../../ui/Mascot';
 import { Icon } from '../../ui/icons';
 import { Button } from '../../ui/kit';
 import { saveHousehold } from '../settings/Settings';
@@ -33,9 +34,7 @@ export default function Welcome() {
   return (
     <div className="welcome">
       <div className="center col" style={{ gap: 6, marginBottom: 18 }}>
-        <div className="welcome-mark">
-          <Icon name="heart" size={30} />
-        </div>
+        <Mascot mood="cheer" size={112} className="m-float" />
         <h1>Willkommen{u ? `, ${u.name.split(' ')[0]}` : ''}!</h1>
         <div className="muted">Ein paar Dinge, die das Zuhause komplett machen – alles optional.</div>
       </div>

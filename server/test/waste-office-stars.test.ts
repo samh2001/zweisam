@@ -195,7 +195,7 @@ describe('Haushaltsbüro', () => {
   });
 });
 
-describe('Gute-Nudel-Board', () => {
+describe('Gute Nudel Board', () => {
   it('Stern für sich selbst ist nicht möglich', async () => {
     const r = await h.a.post('/api/stars', { to: h.aId, reason: 'Ich bin toll' });
     expect(r.status).toBe(403);

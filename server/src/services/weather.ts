@@ -1,5 +1,6 @@
 /** Wetter über Open-Meteo (ohne Schlüssel). Übertragen werden nur Koordinaten. */
 import { config } from '../config';
+import { STATES } from '@shared/holidays';
 
 const cache = new Map<string, { at: number; data: WeatherData }>();
 
@@ -17,8 +18,10 @@ export async function weatherFor(lat: number, lon: number): Promise<WeatherData>
   const url =
     `${config.weather.base}/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
-    `&timezone=auto&forecast_days=5`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    `&timezone=Europe%2FBerlin&forecast_days=5`;
+  // Für Deutschland: Vorhersagemodell ICON des Deutschen Wetterdienstes (DWD); bei Problemen Standardmodell
+  let r = await fetch(`${url}&models=icon_seamless`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!r?.ok) r = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error(`Wetter ${r.status}`);
   const j = (await r.json()) as {
     current: { temperature_2m: number; weather_code: number; is_day: number };
@@ -45,9 +48,12 @@ export async function weatherFor(lat: number, lon: number): Promise<WeatherData>
   return data;
 }
 
+const STATE_BY_NAME = new Map(Object.entries(STATES).map(([k, v]) => [v.toLowerCase(), k]));
+
+/** Ortssuche nur in Deutschland (Ortsname oder Postleitzahl); liefert auch das Bundesland (für Feiertage). */
 export async function geocode(q: string) {
   if (config.offline) return [];
-  const r = await fetch(`${config.weather.geoBase}/v1/search?name=${encodeURIComponent(q)}&count=6&language=de&format=json`, {
+  const r = await fetch(`${config.weather.geoBase}/v1/search?name=${encodeURIComponent(q)}&count=8&language=de&countryCode=DE&format=json`, {
     signal: AbortSignal.timeout(8000),
   });
   if (!r.ok) return [];
@@ -56,7 +62,8 @@ export async function geocode(q: string) {
   };
   return (j.results || []).map((x) => ({
     name: x.name,
-    detail: [x.postcodes?.[0], x.admin1, x.country].filter(Boolean).join(', '),
+    detail: [x.postcodes?.[0], x.admin1].filter(Boolean).join(', '),
+    state: (x.admin1 && STATE_BY_NAME.get(x.admin1.toLowerCase())) || null,
     lat: Math.round(x.latitude * 1000) / 1000,
     lon: Math.round(x.longitude * 1000) / 1000,
   }));

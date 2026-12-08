@@ -50,7 +50,7 @@ export const config = {
   },
   productDb: {
     bases: (env.PRODUCT_DB_BASES ||
-      'https://world.openfoodfacts.org,https://world.openbeautyfacts.org,https://world.openproductsfacts.org,https://world.openpetfoodfacts.org')
+      'https://de.openfoodfacts.org,https://world.openfoodfacts.org,https://de.openbeautyfacts.org,https://world.openbeautyfacts.org,https://world.openproductsfacts.org,https://world.openpetfoodfacts.org')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),

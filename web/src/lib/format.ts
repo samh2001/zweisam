@@ -45,6 +45,16 @@ export function dayLabel(d: DateStr, opts: { weekday?: boolean } = {}): string {
 
 export const money = (c: Cents, sign = false) => formatMoney(c, { sign });
 
+/** Passendes Emoji zur Tageszeit */
+export function greetingEmoji(): string {
+  const h = zonedParts(Date.now(), tz).hh;
+  if (h < 5) return '🌙';
+  if (h < 11) return '☀️';
+  if (h < 14) return '🍝';
+  if (h < 18) return '🌤️';
+  return '🌆';
+}
+
 export function greeting(): string {
   const h = zonedParts(Date.now(), tz).hh;
   if (h < 5) return 'Gute Nacht';

@@ -1,4 +1,4 @@
-/** Gute-Nudel-Board: Sterne für die andere Person, Gründe, Monatsziel, Korrektur mit Verlauf. */
+/** Gute Nudel Board: Sterne für die andere Person, Gründe, Monatsziel, Korrektur mit Verlauf. */
 import { useMemo, useState, type CSSProperties } from 'react';
 import type { Person, Star } from '@shared/types';
 import { MONTHS_LONG, addMonths, startOfMonth, endOfMonth, parseDate } from '@shared/dates';
@@ -59,7 +59,7 @@ export default function Stars() {
   return (
     <>
       <PageHead
-        title="Gute-Nudel-Board"
+        title="Gute Nudel Board"
         actions={
           !isWall && members.length === 2 ? (
             <Button variant="primary" icon="star" onClick={() => setGive(members.find((m) => m.id !== acting) ?? null)}>

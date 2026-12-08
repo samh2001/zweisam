@@ -1,3 +1,4 @@
+import { Mascot } from '../../ui/Mascot';
 import { useState } from 'react';
 import type { Me } from '@shared/types';
 import { api, errorText } from '../../lib/api';
@@ -25,7 +26,7 @@ export function Login({ onDone }: { onDone: (me: Me) => void }) {
   return (
     <div className="auth-wrap">
       <form className="auth-card card" onSubmit={submit} style={{ padding: 28 }}>
-        <img src="/icon.svg" className="auth-logo" alt="" />
+        <Mascot mood="happy" size={92} className="m-float auth-mascot" />
         <h1 style={{ textAlign: 'center' }}>Willkommen zurück</h1>
         <Field label="Anmeldename">
           <input className="input" value={username} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setUsername(e.target.value)} autoFocus />

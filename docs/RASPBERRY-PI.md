@@ -59,7 +59,7 @@ Legt vorher eine Sicherung an, holt den neuen Stand, baut neu und prüft den Sta
 - **Google Kalender geht so nicht:** Google erlaubt als Rücksprungadresse keine IP-Adressen. Dafür bräuchte
   Zweisam eine echte Adresse (z. B. über den Hetzner-Server oder Tailscale) – bei Bedarf nachrüstbar.
 - **WhatsApp:** Senden funktioniert, der Zustellstatus („gelesen“) nicht (Meta erreicht den Pi nicht).
-- Alles andere (Einkauf + Scanner, Aufgaben, Müll, Essen, Sterne, Büro, Finanzen mit lokaler Belegerkennung,
+- Alles andere (Einkauf + Scanner, Aufgaben, Müll, Essen, Gute Nudel Board, Büro, Finanzen mit lokaler Belegerkennung,
   Pinnwand, Live-Sync zwischen Handys und Wand) funktioniert wie beschrieben.
 
 ## Datensicherung

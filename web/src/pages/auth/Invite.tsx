@@ -1,4 +1,5 @@
 /** Einladung annehmen: zweite Person legt ihr Konto an. */
+import { Mascot } from '../../ui/Mascot';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -58,7 +59,7 @@ export function InvitePage() {
   return (
     <div className="auth-wrap">
       <form className="auth-card card" style={{ padding: 28 }} onSubmit={submit}>
-        <img src="/icon.svg" className="auth-logo" alt="" />
+        <Mascot mood="happy" size={92} className="m-float auth-mascot" />
         <h1 style={{ textAlign: 'center' }}>{info.data.household}</h1>
         <p className="muted" style={{ textAlign: 'center', marginTop: -8 }}>
           Einladung von {info.data.inviter}

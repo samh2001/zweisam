@@ -4,12 +4,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { ShoppingItem, Task } from '@shared/types';
 import type { WidgetConfig, WidgetSize } from '@shared/widgets';
 import { SIZES, WIDGETS } from '@shared/widgets';
+import { MODULE_LOOK } from '@shared/settings';
 import { WEEKDAYS_SHORT, addDays, fmtDate, isoWeekday, startOfMonth, endOfMonth, zonedParts } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { dayLabel, greeting, householdTz, money, today } from '../../lib/format';
+import { dayLabel, greeting, greetingEmoji, householdTz, money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, IconButton } from '../../ui/kit';
 import { eventColor, eventTime, useCalendarInfo, useEvents } from '../calendar/Calendar';
@@ -28,12 +29,34 @@ export interface WidgetProps {
   wide: boolean;
 }
 
+const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { hue: string; emoji: string }>> = {
+  clock: MODULE_LOOK.dashboard,
+  weather: { hue: '#3d8bf2', emoji: '⛅' },
+  agenda: MODULE_LOOK.calendar,
+  tasks: MODULE_LOOK.tasks,
+  waste: MODULE_LOOK.waste,
+  shopping: MODULE_LOOK.shopping,
+  meals: MODULE_LOOK.meals,
+  stars: MODULE_LOOK.stars,
+  office: MODULE_LOOK.office,
+  pins: MODULE_LOOK.board,
+  countdowns: { hue: '#e0558a', emoji: '🎉' },
+  finance: MODULE_LOOK.finance,
+};
+
 function Head({ cfg, to, children }: { cfg: WidgetConfig; to?: string; children?: ReactNode }) {
   const meta = WIDGETS[cfg.type];
   const title = cfg.title || meta.title;
+  const look = WIDGET_LOOK[cfg.type];
   return (
     <div className="card-head">
-      <Icon name={meta.icon} size={18} className="muted" />
+      {look ? (
+        <span className="wh-bubble" style={{ '--mod': look.hue } as CSSProperties} aria-hidden="true">
+          {look.emoji}
+        </span>
+      ) : (
+        <Icon name={meta.icon} size={18} className="muted" />
+      )}
       <h3 className="ellipsis">{to ? <Link to={to}>{title}</Link> : title}</h3>
       {children}
     </div>
@@ -85,7 +108,7 @@ export function ClockWidget({ cfg, wide }: WidgetProps) {
   return (
     <div className="clock-w">
       <div className="grow" style={{ minWidth: 0 }}>
-        <div className="small muted">{name ? `${greeting()}, ${name}` : me.household.name}</div>
+        <div className="small muted">{name ? `${greeting()}, ${name} ${greetingEmoji()}` : `${greetingEmoji()} ${me.household.name}`}</div>
         <div className="big-time">
           {p.time}
           {seconds && <span className="clock-sec">:{String(p.ss).padStart(2, '0')}</span>}

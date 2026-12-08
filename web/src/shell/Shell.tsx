@@ -1,7 +1,8 @@
 /** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { MODULES, MODULE_ORDER, type ModuleKey } from '@shared/settings';
+import { MODULES, MODULE_LOOK, MODULE_ORDER, type ModuleKey } from '@shared/settings';
+import { Mascot } from '../ui/Mascot';
 import { inWindow, nowIn } from '@shared/dates';
 import { useSession } from '../lib/session';
 import { useApi } from '../lib/query';
@@ -57,6 +58,24 @@ export function Shell() {
   );
 }
 
+/** Symbol des Bereichs in seiner Farbe (aktiv: gefüllt) */
+function ModIcon({ k, size, className = '' }: { k: ModuleKey; size: number; className?: string }) {
+  return (
+    <span className={`nico ${className}`} style={{ '--mod': MODULE_LOOK[k].hue } as CSSProperties}>
+      <Icon name={MODULES[k].icon} size={size} />
+    </span>
+  );
+}
+
+/** Farbe + Emoji des Bereichs, in dem man gerade ist (für die Titelmarke) */
+function useHere(): { hue: string; emoji: string } | null {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/benachrichtigungen')) return { hue: '#e0558a', emoji: '🔔' };
+  if (pathname === '/') return MODULE_LOOK.dashboard;
+  const k = MODULE_ORDER.find((m) => m !== 'dashboard' && pathname.startsWith(MODULES[m].path));
+  return k ? MODULE_LOOK[k] : null;
+}
+
 function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
   const { isWall, me } = useSession();
   return (
@@ -67,7 +86,7 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
       </div>
       {modules.map((k) => (
         <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
-          <Icon name={MODULES[k].icon} size={21} />
+          <ModIcon k={k} size={21} />
           <span>{isWall ? MODULES[k].short : MODULES[k].title}</span>
           {!!badges[k] && <span className="count-dot">{badges[k]}</span>}
         </NavLink>
@@ -108,7 +127,7 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
       <nav className="bottom-nav" aria-label="Navigation">
         {main.map((k) => (
           <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
-            <Icon name={MODULES[k].icon} size={23} />
+            <ModIcon k={k} size={22} />
             {MODULES[k].short}
           </NavLink>
         ))}
@@ -122,9 +141,7 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
         <div className="more-grid">
           {others.map((k) => (
             <NavLink key={k} to={MODULES[k].path}>
-              <span className="ico">
-                <Icon name={MODULES[k].icon} size={22} />
-              </span>
+              <ModIcon k={k} size={22} className="ico" />
               {MODULES[k].short}
             </NavLink>
           ))}
@@ -285,6 +302,7 @@ function Celebrations() {
     <>
       {star && p && (
         <div className="celebrate-pop" key={star.n} aria-live="polite">
+          <Mascot mood="cheer" size={120} className="m-hop" />
           <svg viewBox="0 0 24 24" width="88" height="88" className="star new">
             <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#f6c343" stroke="#d49a12" strokeWidth="1" />
           </svg>
@@ -396,10 +414,16 @@ function PushNavigationBridge() {
 
 export function PageHead({ title, back, actions, sub }: { title: ReactNode; back?: string | true; actions?: ReactNode; sub?: ReactNode }) {
   const nav = useNavigate();
+  const here = useHere();
   return (
     <header className="page-head">
       <div className="ph-main">
         {back && <IconButton icon="arrow-left" label="Zurück" onClick={() => (back === true ? nav(-1) : nav(back))} />}
+        {!back && here && (
+          <span className="ph-bubble" style={{ '--mod': here.hue } as CSSProperties} aria-hidden="true">
+            {here.emoji}
+          </span>
+        )}
         <div className="grow">
           <h1 className="ellipsis">{title}</h1>
           {sub && <div className="small muted ellipsis">{sub}</div>}

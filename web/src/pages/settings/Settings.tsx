@@ -33,7 +33,7 @@ const SECTIONS: SectionDef[] = [
   { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
   { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Hell/Dunkel, Farben, Schrift' },
   { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
-  { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Sterne, Finanzen …' },
+  { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Gute Nudel Board, Finanzen …' },
   { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' },
   { path: 'benachrichtigungen', title: 'Benachrichtigungen', icon: 'bell', sub: 'Push, WhatsApp, Ruhezeiten' },
   { path: 'wandtablet', title: 'Wandtablet', icon: 'tablet', sub: 'Scanner, Privatsphäre, Nachtmodus' },
@@ -361,6 +361,7 @@ interface GeoResult {
   lat: number;
   lon: number;
   detail: string;
+  state?: string | null;
 }
 
 function Household() {
@@ -419,7 +420,7 @@ function Household() {
         </Field>
       </div>
       <div className="card col" style={{ gap: 12 }}>
-        <ToggleRow label="Wetter anzeigen" sub={h.location ? h.location.name : 'Ort festlegen'} checked={h.weatherEnabled} onChange={(v) => void saveHousehold({ weatherEnabled: v })} disabled={!h.location} help="Wetterdaten kommen von Open-Meteo; übertragen wird nur der Ort." />
+        <ToggleRow label="Wetter anzeigen" sub={h.location ? h.location.name : 'Ort festlegen'} checked={h.weatherEnabled} onChange={(v) => void saveHousehold({ weatherEnabled: v })} disabled={!h.location} help="Vorhersage des Deutschen Wetterdienstes (DWD-Modell ICON) über Open-Meteo; übertragen wird nur der Ort. Orte gibt es nur in Deutschland." />
         <Field label="Ort">
           <form
             className="row"
@@ -429,7 +430,7 @@ function Household() {
               void search();
             }}
           >
-            <input className="input" value={geoQ} onChange={(e) => setGeoQ(e.target.value)} placeholder={h.location?.name ?? 'Stadt oder PLZ'} />
+            <input className="input" value={geoQ} onChange={(e) => setGeoQ(e.target.value)} placeholder={h.location?.name ?? 'Ort oder Postleitzahl'} />
             <IconButton icon="search" label="Suchen" variant="filled" type="submit" />
           </form>
           {geo && geo.length === 0 && <div className="small muted">Nichts gefunden</div>}
@@ -439,7 +440,11 @@ function Household() {
               type="button"
               className="settings-item"
               onClick={() => {
-                void saveHousehold({ location: { name: g.name, lat: g.lat, lon: g.lon }, weatherEnabled: true }, `Ort: ${g.name}`);
+                // Bundesland des Ortes gleich für die Feiertage übernehmen (nur wenn noch keins gewählt ist)
+                void saveHousehold(
+                  { location: { name: g.name, lat: g.lat, lon: g.lon }, weatherEnabled: true, ...(g.state && !h.waste.shift.state ? { waste: { shift: { state: g.state } } } : {}) },
+                  `Ort: ${g.name}`,
+                );
                 setGeo(null);
                 setGeoQ('');
               }}
@@ -632,7 +637,7 @@ function Modules() {
       )}
       {block(
         'stars',
-        'Gute-Nudel-Board',
+        'Gute Nudel Board',
         'star',
         <>
           <Field label="Board">

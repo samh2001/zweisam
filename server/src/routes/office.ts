@@ -172,7 +172,7 @@ function maybeStar(req: FastifyRequest | null, r: CaseRow, def: FormDef) {
   if (!to || to === r.from_user) return;
   const res = giveStar({ from: r.from_user, to, reason: `Lobmeldung: ${r.title}`, source: `praise:${r.id}` });
   db().prepare('UPDATE cases SET star_id = ? WHERE id = ?').run(res.star.id, r.id);
-  if (res.created && req) logActivity(req, 'case', r.id, 'star', `Gute-Nudel-Stern für ${memberName(to)} vergeben`);
+  if (res.created && req) logActivity(req, 'case', r.id, 'star', `Stern im Gute Nudel Board für ${memberName(to)} vergeben`);
 }
 
 export async function officeRoutes(app: FastifyInstance) {

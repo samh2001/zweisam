@@ -117,7 +117,7 @@ export const BUILTIN_FORMS: Record<string, FormDef> = {
     fields: [
       { id: 'occasion', label: 'Anlass', type: 'text', required: true, placeholder: 'z. B. Bad geputzt' },
       { id: 'message', label: 'Nachricht', type: 'textarea' },
-      { id: 'star', label: 'Gute-Nudel-Stern vergeben', type: 'checkbox' },
+      { id: 'star', label: 'Stern im Gute Nudel Board vergeben', type: 'checkbox' },
     ],
     statuses: [
       S('submitted', 'Eingereicht', 'open', STATUS_COLORS.open),

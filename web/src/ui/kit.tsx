@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { parseMoney, centsToInput, type Cents } from '@shared/money';
 import type { Person } from '@shared/types';
 import { Icon } from './icons';
+import { Mascot, type Mood } from './Mascot';
 import { initials } from '../lib/format';
 import { fileUrl } from '../lib/api';
 import { dismiss, useToasts } from '../lib/toast';
@@ -585,11 +586,14 @@ export function PinPad({ length = 4, onDone, error, busy }: { length?: number; o
 
 // ---------------------------------------------------------------- Sonstiges
 
-export function Empty({ icon, title, children, action }: { icon: string; title: string; children?: ReactNode; action?: ReactNode }) {
+export function Empty({ icon, title, children, action, mood = 'happy' }: { icon: string; title: string; children?: ReactNode; action?: ReactNode; mood?: Mood }) {
   return (
     <div className="empty">
       <div className="ill">
-        <Icon name={icon} size={30} />
+        <Mascot mood={mood} size={84} className="m-float" />
+        <span className="ill-badge">
+          <Icon name={icon} size={16} />
+        </span>
       </div>
       <div className="strong" style={{ color: 'var(--text-2)' }}>
         {title}
