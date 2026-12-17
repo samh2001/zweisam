@@ -34,6 +34,8 @@ if [[ ! -f .env ]]; then
   read -r -p "Adresse [${def}]: " in || true
   domain="${in:-$def}"
   domain="${domain#https://}"; domain="${domain%%/*}"
+  # Reine IP-Adresse → Namens-Adresse über sslip.io (für IPs gibt es kein HTTPS-Zertifikat)
+  if [[ "$domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then domain="${domain//./-}.sslip.io"; echo "→ Adresse: ${domain}"; fi
   umask 077
   sed -e "s|^ZWEISAM_DOMAIN=.*|ZWEISAM_DOMAIN=${domain}|" \
       -e "s|^APP_SECRET=.*|APP_SECRET=$(rnd 32)|" \
@@ -64,7 +66,7 @@ if command -v apt-get >/dev/null && ! dpkg -s unattended-upgrades >/dev/null 2>&
 fi
 
 echo
-echo "Fertig. Öffnen: https://${ZWEISAM_DOMAIN}"
+echo "Fertig. Öffnen (genau so, nicht die IP-Adresse): https://${ZWEISAM_DOMAIN}"
 echo "(Das Zertifikat holt Caddy beim ersten Aufruf – kann ein paar Sekunden dauern.)"
 if [[ "$(docker compose exec -T zweisam node dist/server/cli.js setup-code | tr -d '\r')" != Bereits* ]]; then
   echo "Einrichtungscode für den Assistenten: ${SETUP_TOKEN}"

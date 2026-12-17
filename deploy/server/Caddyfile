@@ -16,3 +16,9 @@
 		flush_interval -1
 	}
 }
+
+# Aufruf über die IP-Adresse (http://49.13.…) → zur richtigen Adresse weiterleiten.
+# Über https://<IP> geht es nicht: Für reine IP-Adressen gibt es kein Zertifikat.
+http:// {
+	redir https://{$ZWEISAM_DOMAIN}{uri} 308
+}
