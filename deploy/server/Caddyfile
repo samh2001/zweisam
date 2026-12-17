@@ -1,0 +1,18 @@
+# Zweisam auf eigenem Server. Adresse aus .env (ZWEISAM_DOMAIN); Caddy holt das Zertifikat automatisch.
+{$ZWEISAM_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	# Belegfotos/PDFs und Sicherungen (Wiederherstellen) – die App prüft selbst
+	request_body {
+		max_size 500MB
+	}
+	reverse_proxy zweisam:8080 {
+		# Live-Aktualisierung (Server-Sent Events) ohne Pufferung
+		flush_interval -1
+	}
+}

@@ -9,3 +9,5 @@ deploy/heimnetz/zertifikate/
 .env
 deploy/data/
 deploy/heimnetz/data/
+deploy/server/zertifikate/
+deploy/server/data/

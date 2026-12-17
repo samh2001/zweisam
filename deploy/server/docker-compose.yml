@@ -1,0 +1,81 @@
+# Zweisam auf einem eigenen Server (z. B. Hetzner Cloud) – mit eigenem Caddy und echtem HTTPS-Zertifikat (Let's Encrypt).
+#   Einrichtung:  sudo ./install.sh
+#   Update:       sudo ./update.sh
+#   Logs:         sudo docker compose logs -f zweisam
+#   Werkzeuge:    sudo docker compose exec zweisam node dist/server/cli.js status
+name: zweisam
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  zweisam:
+    build:
+      context: ../..
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+    image: zweisam:${APP_VERSION:-1.0.0}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PUBLIC_URL: https://${ZWEISAM_DOMAIN:?ZWEISAM_DOMAIN fehlt in .env}
+      # Genau ein vertrauenswürdiger Proxy (Caddy) davor
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "true"
+      PORT: "8080"
+      TZ: ${TZ:-Europe/Berlin}
+      DATA_DIR: /data
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+    volumes:
+      - ./data:/data
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: ${ZWEISAM_MEMORY:-768m}
+    logging: *logging
+    networks: [intern]
+
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    depends_on:
+      zweisam:
+        condition: service_healthy
+    environment:
+      ZWEISAM_DOMAIN: ${ZWEISAM_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Zertifikate (Let's Encrypt) – bleiben bei Updates erhalten
+      - ./zertifikate:/data
+      - caddy-config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    logging: *logging
+    networks: [intern]
+
+networks:
+  intern:
+
+volumes:
+  caddy-config:
