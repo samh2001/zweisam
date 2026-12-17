@@ -1,6 +1,6 @@
-/** Haushaltsbüro: Anträge, Beschwerden, Lob, Reparaturen – als Formulare mit Status und Stempel. */
-import { useMemo, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+/** Büro & Finanzen – Teil „Anträge“: Anträge, Beschwerden, Lob, Reparaturen als Formulare mit Status und Stempel. */
+import { lazy, Suspense, useMemo, useState, type CSSProperties } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
 import type { Case, FormType } from '@shared/types';
 import type { FieldDef, FormDef } from '@shared/forms';
 import { addDays } from '@shared/dates';
@@ -11,8 +11,25 @@ import { useSession } from '../../lib/session';
 import { ago, dayLabel, today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
+import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, Chips, Empty, Field, Menu, PersonPicker, Segmented, Sheet, Skeleton, Toggle, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
+
+const TxSheet = lazy(() => import('../finance/TxSheet').then((m) => ({ default: m.TxSheet })));
+
+/** Ein Bereich, zwei Teile: Anträge (Haushaltsbüro) und Finanzen */
+export function OfficeHub() {
+  return (
+    <nav className="segmented hub-switch" aria-label="Büro">
+      <NavLink to="/buero" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+        <Icon name="stamp" size={17} /> Anträge
+      </NavLink>
+      <NavLink to="/finanzen" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+        <Icon name="wallet" size={17} /> Finanzen
+      </NavLink>
+    </nav>
+  );
+}
 
 export function useCases() {
   return useApi<Case[]>(['cases'], '/api/cases');
@@ -32,6 +49,7 @@ export default function Office() {
   const [who, setWho] = useState<'all' | 'to' | 'from'>('all');
   const [newOpen, setNewOpen] = useState(false);
   const [form, setForm] = useState<FormType | null>(null);
+  const [money, setMoney] = useState<'expense' | 'income' | null>(null);
 
   const list = useMemo(() => {
     let l = (cases.data ?? []).filter((c) => (tab === 'open' ? c.statusKind === 'open' : tab === 'progress' ? c.statusKind === 'progress' : c.statusKind === 'closed'));
@@ -44,7 +62,7 @@ export default function Office() {
   return (
     <>
       <PageHead
-        title="Haushaltsbüro"
+        title="Büro"
         actions={
           <>
             <Button variant="primary" icon="plus" onClick={() => setNewOpen(true)}>
@@ -53,20 +71,19 @@ export default function Office() {
             {!isWall && <Menu items={[{ label: 'Formulare verwalten', icon: 'file-pen-line', onClick: () => nav('/buero/formulare') }]} />}
           </>
         }
-        tabs={
-          <Segmented<Tab>
-            value={tab}
-            onChange={setTab}
-            label="Status"
-            options={[
-              { value: 'open', label: `Offen${count('open') ? ` · ${count('open')}` : ''}` },
-              { value: 'progress', label: `In Arbeit${count('progress') ? ` · ${count('progress')}` : ''}` },
-              { value: 'closed', label: 'Erledigt' },
-            ]}
-          />
-        }
+        tabs={<OfficeHub />}
       />
       <div className="col" style={{ gap: 12 }}>
+        <Segmented<Tab>
+          value={tab}
+          onChange={setTab}
+          label="Status"
+          options={[
+            { value: 'open', label: `Offen${count('open') ? ` · ${count('open')}` : ''}` },
+            { value: 'progress', label: `In Arbeit${count('progress') ? ` · ${count('progress')}` : ''}` },
+            { value: 'closed', label: 'Erledigt' },
+          ]}
+        />
         {acting && (
           <Chips
             value={who}
@@ -91,7 +108,45 @@ export default function Office() {
           ))}
         </div>
       </div>
-      <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="Was möchtest du einreichen?">
+      <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="Was möchtest du eintragen?">
+        <div className="form-grid money-tiles">
+          {(
+            [
+              ['expense', 'Ausgabe', 'banknote', '#d9468a'],
+              ['income', 'Einnahme', 'coins', '#2f9e6b'],
+            ] as const
+          ).map(([k, label, icon, color]) => (
+            <button
+              key={k}
+              type="button"
+              className="form-tile"
+              style={{ '--fc': color } as CSSProperties}
+              onClick={() => {
+                setNewOpen(false);
+                setMoney(k);
+              }}
+            >
+              <span className="form-ico">
+                <Icon name={icon} size={24} />
+              </span>
+              <span className="strong">{label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="form-tile"
+            style={{ '--fc': '#3d74c5' } as CSSProperties}
+            onClick={() => {
+              setNewOpen(false);
+              nav('/finanzen/belege');
+            }}
+          >
+            <span className="form-ico">
+              <Icon name="receipt" size={24} />
+            </span>
+            <span className="strong">Beleg</span>
+          </button>
+        </div>
         <div className="form-grid">
           {(forms.data ?? [])
             .filter((f) => f.active)
@@ -116,6 +171,11 @@ export default function Office() {
         </div>
       </Sheet>
       {form && <CaseFormSheet type={form} onClose={() => setForm(null)} />}
+      {money && (
+        <Suspense fallback={null}>
+          <TxSheet preset={{ kind: money }} onClose={() => setMoney(null)} />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -287,35 +347,63 @@ function CaseFormSheet({ type, onClose }: { type: FormType; onClose: () => void 
     } else if (r.queued) onClose();
   };
   return (
-    <Sheet
-      open
+    <Wizard
+      title={type.def.name}
+      busy={busy}
       onClose={onClose}
-      head={
-        <div className="row grow" style={{ '--fc': type.def.color } as CSSProperties}>
-          <span className="form-ico">
-            <Icon name={type.def.icon} size={22} />
-          </span>
-          <h2>{type.def.name}</h2>
-        </div>
-      }
-      footer={
-        <Button variant="primary" size="big" block onClick={() => void submit()} loading={busy} disabled={!!missing}>
-          Einreichen
-        </Button>
-      }
-    >
-      <CaseFields def={type.def} data={data} onChange={setData} />
-      <Field label="An">
-        <PersonPicker members={members.filter((m) => m.id !== acting)} value={to} allowNone={false} allowBoth={false} onChange={(v) => setTo(v ?? 'both')} />
-        {members.length === 2 && (
-          <button type="button" className="chip" aria-pressed={to === 'both'} onClick={() => setTo('both')} style={{ justifySelf: 'start' }}>
-            An beide
-          </button>
-        )}
-      </Field>
-      <Field label="Frist">
-        <input className="input" type="date" value={deadline ?? ''} onChange={(e) => setDeadline(e.target.value || null)} />
-      </Field>
-    </Sheet>
+      onFinish={() => void submit()}
+      finishLabel="Einreichen"
+      steps={[
+        {
+          key: 'data',
+          label: 'Angaben',
+          title: type.def.description || `${type.def.name}: worum geht es?`,
+          valid: !missing,
+          content: (
+            <>
+              <CaseFields def={type.def} data={data} onChange={setData} />
+              {missing && <div className="tiny muted">* Pflichtfeld</div>}
+            </>
+          ),
+        },
+        {
+          key: 'to',
+          label: 'An wen',
+          title: 'An wen geht es – und bis wann?',
+          content: (
+            <>
+              <Field label="An">
+                <PersonPicker members={members.filter((m) => m.id !== acting)} value={to} allowNone={false} allowBoth={false} onChange={(v) => setTo(v ?? 'both')} />
+                {members.length === 2 && (
+                  <button type="button" className="chip" aria-pressed={to === 'both'} onClick={() => setTo('both')} style={{ justifySelf: 'start' }}>
+                    An beide
+                  </button>
+                )}
+              </Field>
+              <Field label="Frist">
+                <div className="wiz-quick">
+                  {(
+                    [
+                      ['Keine', null],
+                      ['3 Tage', 3],
+                      ['1 Woche', 7],
+                      ['2 Wochen', 14],
+                    ] as const
+                  ).map(([l, n]) => {
+                    const v = n === null ? null : addDays(today(), n);
+                    return (
+                      <button key={l} type="button" className="chip" aria-pressed={deadline === v} onClick={() => setDeadline(v)}>
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input className="input" type="date" value={deadline ?? ''} onChange={(e) => setDeadline(e.target.value || null)} />
+              </Field>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }

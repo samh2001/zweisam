@@ -81,3 +81,49 @@ export function eventCreated(by: string | null | undefined, ev: { id: string; ti
     });
   }
 }
+
+// ---------------------------------------------------------------- „Was der andere gemacht hat“ (gesammelt)
+
+type PartnerKind = 'done' | 'bought' | 'meal' | 'money' | 'waste';
+const PARTNER: Record<PartnerKind, { emoji: string; one: string; many: (n: number) => string; link: string }> = {
+  done: { emoji: '✅', one: 'hat erledigt', many: (n) => `hat ${n} Aufgaben erledigt`, link: '/aufgaben' },
+  bought: { emoji: '🛍️', one: 'hat eingekauft', many: (n) => `hat ${n} Sachen eingekauft`, link: '/einkauf' },
+  meal: { emoji: '🍝', one: 'hat Essen geplant', many: (n) => `hat ${n} Essen geplant`, link: '/essen' },
+  money: { emoji: '💶', one: 'hat eine Ausgabe eingetragen', many: (n) => `hat ${n} Buchungen eingetragen`, link: '/finanzen/buchungen' },
+  waste: { emoji: '♻️', one: 'hat den Müll rausgebracht', many: (n) => `hat ${n}× Müll rausgebracht`, link: '/muell' },
+};
+const partnerPending = new Map<string, { by: string; kind: PartnerKind; lines: string[]; timer: NodeJS.Timeout | null }>();
+
+/** Etwas, das die andere Person interessieren könnte – kurz gesammelt, dann eine Nachricht */
+export function partnerDid(by: string | null | undefined, kind: PartnerKind, line: string) {
+  if (!by) return;
+  const key = `${by}|${kind}`;
+  const p = partnerPending.get(key) ?? { by, kind, lines: [], timer: null };
+  if (!p.lines.includes(line)) p.lines.push(line);
+  if (!p.timer) {
+    p.timer = setTimeout(() => flushPartner(key), SHOPPING_DELAY_MS);
+    p.timer.unref?.();
+  }
+  partnerPending.set(key, p);
+}
+
+export function flushPartner(onlyKey?: string) {
+  for (const [key, p] of [...partnerPending]) {
+    if (onlyKey && key !== onlyKey) continue;
+    partnerPending.delete(key);
+    if (p.timer) clearTimeout(p.timer);
+    if (!p.lines.length) continue;
+    const d = PARTNER[p.kind];
+    const n = p.lines.length;
+    for (const uid of others(p.by))
+      notify({
+        userId: uid,
+        type: 'partner',
+        title: `${d.emoji} ${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`,
+        body: p.lines.slice(0, 6).join(', ') + (n > 6 ? ` und ${n - 6} weitere` : ''),
+        reduced: { title: `${d.emoji} ${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`, body: 'In der App ansehen' },
+        link: d.link,
+        dedupe: `partner:${key}:${Date.now()}`,
+      });
+  }
+}

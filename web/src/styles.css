@@ -4363,3 +4363,111 @@ html.draw-open, html.draw-open body { overflow: hidden; }
   .timeline.narrow .tl-ev { font-size: 0.74rem; padding: 3px 6px; }
   .timeline.narrow .tl-ev-time { display: block; }
 }
+
+/* Büro & Finanzen: ein Bereich mit zwei Teilen */
+.hub-switch { width: 100%; }
+.hub-switch a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.fin-nav { margin-bottom: 14px; text-decoration: none; }
+.fin-nav a.chip { text-decoration: none; }
+.fin-nav a.chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.money-tiles { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed var(--line); }
+
+/* ---------------------------------------------------------------- Standort */
+.loc-page { display: flex; flex-direction: column; gap: 14px; }
+.loc-map-wrap { position: relative; border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow-2); }
+.loc-map { height: min(52vh, 460px); width: 100%; background: var(--surface-2); z-index: 0; }
+.loc-fit { position: absolute; right: 12px; bottom: 12px; z-index: 500; width: 42px; height: 42px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: var(--surface); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.loc-marker { background: none; border: 0; }
+.loc-pin { width: 46px; height: 46px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); background: var(--c); display: grid; place-items: center;
+  box-shadow: 0 3px 10px rgba(0,0,0,.28); border: 3px solid #fff; }
+.loc-pin > span { transform: rotate(45deg); width: 34px; height: 34px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  font-size: 18px; font-weight: 700; color: #fff; }
+.loc-pin img { width: 100%; height: 100%; object-fit: cover; }
+:root[data-theme='dark'] .loc-map .leaflet-tile-pane { filter: brightness(.75) invert(1) contrast(.9) hue-rotate(200deg) saturate(.35) brightness(.9); }
+.loc-map .leaflet-control-attribution { font-size: 9px; background: rgba(255,255,255,.6); }
+:root[data-theme='dark'] .loc-map .leaflet-control-attribution { background: rgba(0,0,0,.5); color: #bbb; }
+:root[data-theme='dark'] .loc-map .leaflet-control-attribution a { color: #ccc; }
+
+/* ---------------------------------------------------------------- Schritt-Assistent */
+.wiz-head { flex: 1; min-width: 0; display: grid; gap: 10px; }
+.wiz-title { font-size: .82rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
+.wiz-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.wiz-steps li { flex: 1; min-width: 0; }
+.wiz-step { width: 100%; display: grid; gap: 6px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; text-align: left; }
+.wiz-step:disabled { cursor: default; opacity: .55; }
+.wiz-step::before { content: ''; display: block; height: 4px; border-radius: 4px; background: var(--line); transition: background .25s var(--ease); }
+.wiz-step.done::before, .wiz-step.on::before { background: var(--accent); }
+.wiz-step.on { color: var(--text); }
+.wiz-dot { display: none; }
+.wiz-label { font-size: .78rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wiz-body { display: grid; gap: 16px; align-content: start; animation: wiz-in .26s var(--ease); }
+.wiz-body.back { animation-name: wiz-back; }
+@keyframes wiz-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes wiz-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+.wiz-q { font-size: 1.32rem; line-height: 1.25; margin: 2px 0 0; letter-spacing: -.01em; }
+.wiz-foot { display: flex; gap: 10px; width: 100%; align-items: center; }
+.wiz-foot .btn { flex: 1; }
+.wiz-foot .icon-btn { flex: none; }
+.wiz-next .icon { margin-left: 2px; }
+.wiz-big { font-size: 1.15rem !important; font-weight: 650; }
+/* Große Auswahlkacheln (z. B. Ausgabe/Einnahme, Art des Termins) */
+.wiz-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.wiz-tile { display: grid; gap: 6px; justify-items: start; padding: 14px; border-radius: var(--r-l); border: 1.5px solid var(--line); background: var(--surface-2);
+  font: inherit; color: var(--text); text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s var(--spring); }
+.wiz-tile:active { transform: scale(.97); }
+.wiz-tile[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.wiz-tile .strong { font-size: .98rem; }
+.wiz-tile .tiny { color: var(--muted); }
+.wiz-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.wiz-foot-wrap { display: grid; gap: 8px; width: 100%; }
+.wiz-err { color: var(--danger); }
+
+/* ---------------------------------------------------------------- Finanzen: Übersicht (Einnahmen/Ausgaben) */
+.fin-overview { --fin-in: #257de0; --fin-out: #f47230; --fin-fix: #6a4ce2; --fin-var: #00b894; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+:root[data-theme='dark'] .fin-overview { --fin-in: #338ced; --fin-out: #e76624; --fin-fix: #9887ef; --fin-var: #00a888; }
+.fin-period { display: flex; align-items: center; gap: 2px; }
+.fin-period-label { font-weight: 750; font-size: 1rem; flex: 1; min-width: 0; max-width: 170px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fin-period .segmented { flex: none; margin-left: auto; }
+.fin-grid2 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; }
+.fin-wide { grid-column: 1 / -1; }
+.fin-card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.fin-card-head h3 { flex: 1; margin: 0; }
+.fin-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.fin-sw.in { background: var(--fin-in); }
+.fin-sw.out { background: var(--fin-out); }
+.fin-sw.fix { background: var(--fin-fix); }
+.fin-sw.var { background: var(--fin-var); }
+.fin-legend { display: flex; gap: 14px; color: var(--text-2); }
+.fin-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.fin-hero { display: grid; gap: 16px; }
+.fin-hero-top { display: grid; gap: 4px; }
+.fin-hero-num { font-size: 2.1rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fin-rate { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; margin-top: 6px; }
+.fin-hero-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.fin-col-num { font-size: 1.25rem; font-weight: 750; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.fin-hero-foot { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.fin-hero-foot b { color: var(--text); }
+.fin-actions { display: grid; gap: 10px; }
+.fin-chart { position: relative; }
+.fin-chart svg { display: block; }
+.fin-bar-in { fill: var(--fin-in); transition: opacity .15s; }
+.fin-bar-out { fill: var(--fin-out); transition: opacity .15s; }
+.fin-cats { display: grid; gap: 4px; }
+.fin-cat { display: flex; gap: 12px; align-items: flex-start; padding: 8px 6px; margin: 0 -6px; border: 0; background: none; border-radius: var(--r-m); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.fin-cat:hover { background: var(--surface-2); }
+.fin-cat-main { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.fin-cat-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--pc) 18%, transparent); color: var(--pc); }
+.fin-cat-track { height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.fin-cat-track > span { display: block; height: 100%; border-radius: 6px; }
+.fin-split { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
+.fin-split .fix { background: var(--fin-fix); }
+.fin-split .var { background: var(--fin-var); }
+.fin-split-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.fin-settle { width: 100%; border: 1px solid var(--line); font: inherit; color: inherit; cursor: pointer; gap: 10px; text-align: left; }
+@media (min-width: 1100px) { .fin-grid2 { grid-template-columns: 1fr 1fr; } }
+.wiz-title-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.wiz-title-row .wiz-title { flex: 1; }
+.wiz-tiles.two { grid-template-columns: 1fr 1fr; }
+.wiz-tile .icon { color: var(--accent-text); }

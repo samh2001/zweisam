@@ -4,7 +4,7 @@ import { closeDb, db } from './db/db';
 import { setupToken, isSetUp } from './routes/auth';
 import { startScheduler, stopScheduler } from './services/scheduler';
 import { shutdownOcr } from './services/ocr';
-import { flushShopping } from './services/activity';
+import { flushPartner, flushShopping } from './services/activity';
 
 async function main() {
   db(); // Datenbank öffnen + Migrationen
@@ -29,6 +29,7 @@ async function main() {
     // Gesammelte Einkaufs-Hinweise nicht verlieren (werden nach dem Neustart zugestellt)
     try {
       flushShopping();
+      flushPartner();
     } catch {
       /* egal */
     }

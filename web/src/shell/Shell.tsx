@@ -1,7 +1,7 @@
 /** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { MODULES, MODULE_LOOK, MODULE_ORDER, bottomBar, type ModuleKey } from '@shared/settings';
+import { MODULES, MODULE_LOOK, MODULE_ORDER, bottomBar, fullOrder, type ModuleKey } from '@shared/settings';
 import { Mascot } from '../ui/Mascot';
 import { Glyph, GlyphsAttr } from '../ui/Glyph';
 import { inWindow, nowIn } from '@shared/dates';
@@ -15,6 +15,7 @@ import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
 import { isStandalone, subscribePush } from '../lib/push';
 import { api, errorText } from '../lib/api';
@@ -28,16 +29,11 @@ export function useOutbox() {
 export function useModules(): ModuleKey[] {
   const { me, isWall, wall } = useSession();
   return useMemo(() => {
-    const order = me.household.nav.order.filter((k) => MODULES[k]);
-    for (const k of MODULE_ORDER)
-      if (!order.includes(k)) {
-        const at = order.indexOf('settings');
-        if (at >= 0) order.splice(at, 0, k);
-        else order.push(k);
-      }
-    return order.filter((k) => {
+    return fullOrder(me.household.nav.order).filter((k) => {
       // Chat ist privat zwischen den beiden – nie am Wandtablet
-      if (k === 'chat' && isWall) return false;
+      if ((k === 'chat' || k === 'location') && isWall) return false;
+      // Finanzen gehören zum Büro (ein Bereich mit zwei Teilen) – eigener Eintrag nur, wenn das Büro fehlt
+      if (k === 'finance' && !(isWall && wall?.modules.office === false)) return false;
       if (isWall && wall?.modules[k] === false) return false;
       return true;
     });
@@ -66,6 +62,7 @@ export function Shell() {
       <StatusStrip />
       <CertBanner />
       {!isWall && me.user && <PushPrompt />}
+      {!isWall && me.user && <LocationReporter />}
       <GlyphsAttr />
       <Toasts />
       <ConfirmHost />
@@ -94,8 +91,14 @@ function useHere(): { emoji: string; icon: string } | null {
   return k ? { emoji: MODULE_LOOK[k].emoji, icon: MODULES[k].icon } : null;
 }
 
+/** Aktiv-Zustand der Navigation: Büro bleibt auch in den Finanzen markiert */
+function navOn(k: ModuleKey, isActive: boolean, pathname: string) {
+  return isActive || (k === 'office' && pathname.startsWith('/finanzen'));
+}
+
 function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
   const { isWall, me } = useSession();
+  const { pathname } = useLocation();
   return (
     <nav className="rail" aria-label="Hauptnavigation">
       <div className="brand">
@@ -103,7 +106,7 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
         <span>{me.household.name}</span>
       </div>
       {modules.map((k) => (
-        <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
+        <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, pathname) ? 'active' : '')}>
           <ModIcon k={k} size={21} />
           <span>{isWall ? MODULES[k].short : MODULES[k].title}</span>
           {!!badges[k] && <span className="count-dot">{badges[k]}</span>}
@@ -137,13 +140,13 @@ function BottomNav({ modules, badges, unread }: { modules: ModuleKey[]; badges: 
   const main = bottomBar(modules, me.user?.navBar, me.household.nav.highlight);
   const others = modules.filter((k) => !main.includes(k));
   const moreBadge = unread + others.reduce((n, k) => n + (badges[k] ?? 0), 0);
-  const moreActive = others.some((k) => loc.pathname.startsWith(MODULES[k].path)) || loc.pathname.startsWith('/benachrichtigungen');
+  const moreActive = others.some((k) => navOn(k, loc.pathname.startsWith(MODULES[k].path), loc.pathname)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
   return (
     <>
       <nav className="bottom-nav" aria-label="Navigation" data-n={main.length + 1}>
         {main.map((k) => (
-          <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
+          <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, loc.pathname) ? 'active' : '')}>
             <ModIcon k={k} size={22} />
             {MODULES[k].short}
             {!!badges[k] && <span className="count-dot nav-badge">{badges[k]! > 9 ? '9+' : badges[k]}</span>}
@@ -320,6 +323,27 @@ function CertBanner() {
       />
     </div>
   );
+}
+
+/** Solange die App offen ist: eigenen Standort alle paar Minuten melden (nur wenn „Standort teilen“ an ist) */
+function LocationReporter() {
+  const { me } = useSession();
+  const q = useApi<{ people: Array<{ userId: string; sharing: boolean }> }>(['location'], '/api/location', { staleTime: 5 * 60_000 });
+  const on = !!q.data?.people.find((p) => p.userId === me.user?.id)?.sharing;
+  useEffect(() => {
+    if (!on) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') void reportPosition(150_000).catch(() => undefined);
+    };
+    tick();
+    const t = setInterval(tick, 180_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [on]);
+  return null;
 }
 
 /** Nach der Installation einmal fragen: Benachrichtigungen mit Ton und Vibration einschalten */

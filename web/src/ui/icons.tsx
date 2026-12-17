@@ -246,6 +246,11 @@ import {
   Video,
   Reply,
   Pipette,
+  Navigation,
+  BatteryMedium,
+  BatteryCharging,
+  LocateFixed,
+  Map as MapIcon,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -316,6 +321,11 @@ export const ICONS: Record<string, LucideIcon> = {
   'video': Video,
   'reply': Reply,
   'pipette': Pipette,
+  'navigation': Navigation,
+  'battery': BatteryMedium,
+  'battery-charging': BatteryCharging,
+  'locate': LocateFixed,
+  'map': MapIcon,
   'camera': Camera,
   'scan': ScanBarcode,
   'scan-line': ScanLine,

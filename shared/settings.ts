@@ -13,6 +13,7 @@ export type ModuleKey =
   | 'finance'
   | 'board'
   | 'chat'
+  | 'location'
   | 'settings';
 
 export const MODULES: Record<ModuleKey, { title: string; short: string; icon: string; path: string }> = {
@@ -23,10 +24,11 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   waste: { title: 'Müllkalender', short: 'Müll', icon: 'trash-2', path: '/muell' },
   meals: { title: 'Essensplanung', short: 'Essen', icon: 'utensils', path: '/essen' },
   stars: { title: 'Gute Nudel Board', short: 'Gute Nudel', icon: 'star', path: '/sterne' },
-  office: { title: 'Haushaltsbüro', short: 'Büro', icon: 'stamp', path: '/buero' },
+  office: { title: 'Büro & Finanzen', short: 'Büro', icon: 'stamp', path: '/buero' },
   finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
   chat: { title: 'Chat', short: 'Chat', icon: 'message-circle', path: '/chat' },
+  location: { title: 'Wo seid ihr?', short: 'Standort', icon: 'map-pin', path: '/standort' },
   settings: { title: 'Einstellungen', short: 'Einstellungen', icon: 'settings', path: '/einstellungen' },
 };
 
@@ -43,6 +45,7 @@ export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
   finance: { emoji: '💶' },
   board: { emoji: '📌' },
   chat: { emoji: '💬' },
+  location: { emoji: '📍' },
   settings: { emoji: '⚙️' },
 };
 
@@ -58,8 +61,21 @@ export const MODULE_ORDER: ModuleKey[] = [
   'finance',
   'board',
   'chat',
+  'location',
   'settings',
 ];
+
+/** Gespeicherte Menü-Reihenfolge + neu hinzugekommene Bereiche (vor „Einstellungen“) */
+export function fullOrder(order: ModuleKey[]): ModuleKey[] {
+  const out = order.filter((k, i) => MODULES[k] && order.indexOf(k) === i);
+  for (const k of MODULE_ORDER)
+    if (!out.includes(k)) {
+      const at = out.indexOf('settings');
+      if (at >= 0) out.splice(at, 0, k);
+      else out.push(k);
+    }
+  return out;
+}
 
 /** Standard der unteren Leiste (Handy): Übersicht + die vier wichtigsten Bereiche */
 export const DEFAULT_BAR: ModuleKey[] = ['dashboard', 'calendar', 'chat', 'shopping', 'meals'];
@@ -278,7 +294,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -293,6 +309,8 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   assigned: { label: 'Aufgabe für dich', hint: 'Wenn dir der andere eine Aufgabe gibt' },
   partner_event: { label: 'Neue Termine', hint: 'Wenn der andere einen gemeinsamen Termin einträgt' },
   chat: { label: 'Chat', hint: 'Neue Nachrichten (nicht, wenn der Chat gerade offen ist)' },
+  partner: { label: 'Was der andere macht', hint: 'Erledigt, eingekauft, Essen geplant, Ausgaben, Müll (kurz gesammelt)' },
+  location: { label: 'Standort', hint: 'Wenn der andere wissen möchte, wo du bist' },
 };
 
 export interface ChannelSet {
@@ -340,14 +358,17 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       case: { enabled: true, channels: ch(true, true) },
       case_reminder: { enabled: true, channels: ch(true, true) },
       star: { enabled: true, channels: ch(true, true) },
-      finance: { enabled: true, channels: ch(true, false) },
-      board: { enabled: true, channels: ch(true, false) },
+      finance: { enabled: true, channels: ch(true, true) },
+      board: { enabled: true, channels: ch(true, true) },
       shopping: { enabled: true, channels: ch(true, true) },
       assigned: { enabled: true, channels: ch(true, true) },
       partner_event: { enabled: true, channels: ch(true, true) },
       chat: { enabled: true, channels: ch(false, true) },
+      partner: { enabled: true, channels: ch(true, true) },
+      location: { enabled: true, channels: ch(true, true) },
     },
-    quiet: { enabled: true, from: '22:00', to: '07:00' },
+    // Ruhezeit ab Werk aus: Push soll immer sofort kommen (einschaltbar)
+    quiet: { enabled: false, from: '22:00', to: '07:00' },
     muteUntil: null,
     digest: {
       enabled: false,

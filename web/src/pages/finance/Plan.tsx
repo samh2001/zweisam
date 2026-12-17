@@ -10,6 +10,7 @@ import { uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { money, today } from '../../lib/format';
+import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Avatar, Button, COLORS, Chips, Empty, Field, IconButton, IconPick, MoneyInput, PersonPicker, Progress, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
@@ -111,64 +112,89 @@ function RecurringSheet({ rec, onClose }: { rec: Recurring | null; onClose: () =
     setBusy(false);
     if (r.ok) onClose();
   };
+  const removeRec = async () => {
+    if (!rec) return;
+    if (await confirmDialog({ title: 'Fixkosten löschen?', text: 'Bereits gebuchte Beträge bleiben erhalten.', ok: 'Löschen', danger: true }))
+      void act('DELETE', `/api/finance/recurring/${rec.id}`, undefined, { topics: ['finance'], label: 'Fixkosten löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
+  };
   return (
-    <Sheet
-      open
+    <Wizard
+      title={rec ? 'Fixkosten bearbeiten' : 'Neue Fixkosten'}
+      editing={!!rec}
+      busy={busy}
       onClose={onClose}
-      title={rec ? 'Fixkosten' : 'Neue Fixkosten'}
-      footer={
-        <div className="row" style={{ width: '100%' }}>
-          {rec && (
-            <Button
-              variant="ghost"
-              icon="trash-2"
-              onClick={async () => {
-                if (await confirmDialog({ title: 'Fixkosten löschen?', text: 'Bereits gebuchte Beträge bleiben erhalten.', ok: 'Löschen', danger: true }))
-                  void act('DELETE', `/api/finance/recurring/${rec.id}`, undefined, { topics: ['finance'], label: 'Fixkosten löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
-              }}
-            >
-              Löschen
-            </Button>
-          )}
-          <span className="spacer" />
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!name.trim() || !amount || !rule}>
-            Speichern
-          </Button>
-        </div>
-      }
-    >
-      <Segmented<'expense' | 'income'>
-        full
-        value={kind}
-        onChange={(k) => (setKind(k), setCategoryId(null))}
-        options={[
-          { value: 'expense', label: 'Ausgabe' },
-          { value: 'income', label: 'Einnahme' },
-        ]}
-      />
-      <input className="input input-big" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Miete" maxLength={120} autoFocus={!rec} />
-      <MoneyInput value={amount} onChange={setAmount} />
-      <Field label="Wann">
-        <RuleEditor value={rule} onChange={setRule} start={rule?.start ?? today()} />
-      </Field>
-      {catOptions.length > 0 && (
-        <Field label="Kategorie">
-          <Chips value={categoryId} onChange={(v) => setCategoryId(categoryId === v ? null : v)} options={catOptions.map((c) => ({ value: c.id, label: c.name, icon: c.icon, color: c.color }))} />
-        </Field>
-      )}
-      {members.length > 1 && (
-        <>
-          <Field label={kind === 'income' ? 'Geht an' : 'Wird bezahlt von'}>
-            <PersonPicker members={members} value={payer} allowBoth={false} allowNone={false} onChange={(v) => setPayer(v as string)} />
-          </Field>
-          <SplitEditor split={split} onChange={setSplit} members={members} total={amount ?? 0} income={kind === 'income'} />
-        </>
-      )}
-      <ToggleRow label="Aktiv" checked={active} onChange={setActive} />
-      <Field label="Notiz">
-        <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
-      </Field>
-    </Sheet>
+      onFinish={() => void save()}
+      onDelete={rec ? () => void removeRec() : undefined}
+      finishLabel={rec ? 'Speichern' : 'Fixkosten anlegen'}
+      steps={[
+        {
+          key: 'what',
+          label: 'Was',
+          title: 'Was kommt regelmäßig?',
+          valid: !!name.trim() && !!amount,
+          content: (
+            <>
+              <div className="wiz-tiles two">
+                {(
+                  [
+                    ['expense', 'Ausgabe', 'minus'],
+                    ['income', 'Einnahme', 'plus'],
+                  ] as const
+                ).map(([k, l, i]) => (
+                  <button key={k} type="button" className="wiz-tile" aria-pressed={kind === k} onClick={() => (setKind(k), setCategoryId(null))}>
+                    <Icon name={i} size={20} />
+                    <span className="strong">{l}</span>
+                  </button>
+                ))}
+              </div>
+              <input className="input wiz-big" value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'income' ? 'z. B. Gehalt' : 'z. B. Miete'} aria-label="Name" maxLength={120} />
+              <MoneyInput value={amount} onChange={setAmount} big />
+            </>
+          ),
+        },
+        {
+          key: 'when',
+          label: 'Wann',
+          title: 'Wie oft?',
+          valid: !!rule,
+          content: (
+            <>
+              <RuleEditor value={rule} onChange={setRule} start={rule?.start ?? today()} />
+              {catOptions.length > 0 && (
+                <Field label="Kategorie">
+                  <Chips value={categoryId} onChange={(v) => setCategoryId(categoryId === v ? null : v)} options={catOptions.map((c) => ({ value: c.id, label: c.name, icon: c.icon, color: c.color }))} />
+                </Field>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'who',
+          label: 'Wer',
+          title: kind === 'income' ? 'An wen geht es?' : 'Wer bezahlt?',
+          hidden: members.length < 2,
+          content: (
+            <>
+              <PersonPicker members={members} value={payer} allowBoth={false} allowNone={false} onChange={(v) => setPayer(v as string)} />
+              <SplitEditor split={split} onChange={setSplit} members={members} total={amount ?? 0} income={kind === 'income'} />
+            </>
+          ),
+        },
+        {
+          key: 'more',
+          label: 'Details',
+          title: 'Noch etwas dazu?',
+          content: (
+            <>
+              <ToggleRow label="Aktiv" checked={active} onChange={setActive} />
+              <Field label="Notiz">
+                <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
+              </Field>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -348,30 +374,47 @@ function GoalSheet({ goal, onClose }: { goal: Goal | null; onClose: () => void }
     if (r.ok) onClose();
   };
   return (
-    <Sheet
-      open
-      onClose={onClose}
+    <Wizard
       title={goal ? 'Sparziel bearbeiten' : 'Neues Sparziel'}
-      footer={
-        <Button variant="primary" block onClick={() => void save()} disabled={!name.trim() || !target}>
-          Speichern
-        </Button>
-      }
-    >
-      <input className="input input-big" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Urlaub Portugal" maxLength={80} autoFocus={!goal} />
-      <Field label="Ziel">
-        <MoneyInput value={target} onChange={setTarget} />
-      </Field>
-      <Field label="Bis wann (optional)">
-        <input className="input" type="date" value={deadline ?? ''} onChange={(e) => setDeadline(e.target.value || null)} />
-      </Field>
-      <Field label="Farbe">
-        <Swatches value={color} onChange={setColor} colors={COLORS} />
-      </Field>
-      <Field label="Symbol">
-        <IconPick value={icon} onChange={setIcon} icons={PICKABLE} />
-      </Field>
-    </Sheet>
+      editing={!!goal}
+      onClose={onClose}
+      onFinish={() => void save()}
+      finishLabel={goal ? 'Speichern' : 'Sparziel anlegen'}
+      steps={[
+        {
+          key: 'what',
+          label: 'Ziel',
+          title: 'Wofür spart ihr?',
+          valid: !!name.trim() && !!target,
+          content: (
+            <>
+              <input className="input wiz-big" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Urlaub Portugal" aria-label="Name" maxLength={80} />
+              <Field label="Wie viel?">
+                <MoneyInput value={target} onChange={setTarget} big />
+              </Field>
+              <Field label="Bis wann (optional)">
+                <input className="input" type="date" value={deadline ?? ''} onChange={(e) => setDeadline(e.target.value || null)} />
+              </Field>
+            </>
+          ),
+        },
+        {
+          key: 'look',
+          label: 'Aussehen',
+          title: 'Wie soll es aussehen?',
+          content: (
+            <>
+              <Field label="Farbe">
+                <Swatches value={color} onChange={setColor} colors={COLORS} />
+              </Field>
+              <Field label="Symbol">
+                <IconPick value={icon} onChange={setIcon} icons={PICKABLE} />
+              </Field>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 

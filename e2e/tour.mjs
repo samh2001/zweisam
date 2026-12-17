@@ -12,8 +12,9 @@ const PAGES = [
   ['/buero', 'buero'],
   ['/finanzen', 'finanzen'],
   ['/finanzen/buchungen', 'finanzen-buchungen'],
-  ['/finanzen/auswertung', 'finanzen-auswertung'],
+  ['/finanzen/planen', 'finanzen-planen'],
   ['/pinnwand', 'pinnwand'],
+  ['/standort', 'standort'],
   ['/benachrichtigungen', 'benachrichtigungen'],
   ['/einstellungen', 'einstellungen'],
   ['/einstellungen/benachrichtigungen', 'einstellungen-benachrichtigungen'],
@@ -62,7 +63,7 @@ export async function runTour(c) {
     const pr = await tour(
       W,
       'wand',
-      PAGES.filter(([p]) => !p.startsWith('/einstellungen/daten')),
+      PAGES.filter(([p]) => !p.startsWith('/einstellungen/daten') && p !== '/standort'),
     );
     assert(pr.length === 0, pr.join('\n'));
   });

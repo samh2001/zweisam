@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 47 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 48 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,7 +28,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 118 Servertests
+npx vitest run                      # 127 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -107,10 +107,29 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    `milestoneScope` (Monat/insgesamt) → Linie `.nb-mark` nach dem n-ten Stern, „noch x bis …“, Push an beide beim Erreichen.
 9o. **Übersicht bearbeiten:** je Kachel nur Greifpunkt `.w-grip`, Kreuz `.w-remove` (aria „Entfernen“) und Antippen (`.w-tap`) →
    Blatt mit Größe, Position (Nach vorne/hinten), Titel, Aussehen, Entfernen. Kalender-Woche scrollt in sich (`.tl-scroll`, Kopf sticky).
+9p. **Push bei allem:** Ruhezeit ab Werk aus, alle Arten außer Termine mit Push (Migration 6 stellt bestehende Konten um).
+   „Was der andere macht“ (`partnerDid` in services/activity.ts): erledigt/eingekauft/Essen/Ausgabe/Müll je Person+Art
+   kurz gesammelt (`SHOPPING_DELAY_MS`) als eine Push-Nachricht Typ `partner` an die andere Person.
+9q. **Standort** (`routes/location.ts`, Seite `/standort`, Modul `location`, nur persönliche App): Teilen je Person
+   (user_setting `location`), nur letzte Position in `locations` (kein Verlauf, Aus = löschen). PWA meldet nur bei offener App
+   (`LocationReporter` in Shell, alle 3 Min.) und nach Push „Wo bist du?“ (`/standort?senden=1`). Karte: Leaflet, Kacheln über
+   `/api/tiles/z/x/y.png` (Server-Zwischenspeicher `dataDir/tiles`, Quelle `MAP_TILE_URL`, CSP bleibt `self`).
+9r. **Büro & Finanzen** sind ein Bereich: `OfficeHub` (Anträge | Finanzen) oben auf beiden Seiten, Modul `finance` erscheint
+   nicht mehr eigenständig in Leisten/Menüs (`fullOrder`, `navOn`). „Neu“ im Büro bietet auch Ausgabe/Einnahme/Beleg.
+9s. **Finanzen = Einnahmen/Ausgaben-Auswertung** (`GET /api/finance/analysis?period=month|year&at=`, `Overview.tsx`):
+   Bilanz, Sparquote, Vergleich Vorzeitraum, Verlauf 12 Monate (Einnahmen blau / Ausgaben orange, eine Achse),
+   Kategorien (antippen → Buchungen gefiltert `?kat=&von=&bis=`), fix/variabel, größte Ausgaben, Hochrechnung.
+   Wer-wem-schuldet nur noch als kleine Zeile `.fin-settle`, wenn offen. Alte Seite „Auswertung“ → Weiterleitung.
+9t. **Anlegen = Schritt-Assistent** (`ui/Wizard.tsx`): Schritte mit Frage als Überschrift, Schrittleiste oben, „Weiter“ erst
+   bei gültigem Schritt, Enter in einzeiligem Feld = Weiter; beim Bearbeiten Schritte frei antippbar + Speichern jederzeit.
+   Genutzt für Aufgabe, Termin, Rezept, Ausgabe/Einnahme, Antrag, Fixkosten, Sparziel, Notiz, Countdown. Neue Anlegen-Dialoge
+   ebenso bauen (e2e-Helfer `wizNext`).
+9u. **Fehlerfang:** `ErrorBoundary` um jede Seite (Shell + Lazy) und die ganze App; HTML-Antworten auf `/api/` werden nie als
+   Daten übernommen (`api.ts`); Abstürze → `POST /api/client-error` ins Serverprotokoll.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
-- Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (Standard 22–7 Uhr) → in Tests `quiet.enabled = false`.
+- Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (ab Werk aus; wer sie einschaltet: 22–7 Uhr) → in Tests `quiet.enabled = false`.
 - Handscanner-Simulation: `keyboard.type(code, { delay: 8 })` + Enter; Scan-Entprellung am Server 2 s.
 - SSE hält Verbindungen offen → `forceCloseConnections: true`, sonst dauert Server-Stopp ~80 s.
 - Nie einen Quellordner `data` nennen (Root-`.gitignore`). `deploy/data/` = Laufzeitdaten auf dem Server (ignoriert).

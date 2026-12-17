@@ -13,6 +13,11 @@ function isoToday(offset = 0) {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(d);
 }
 
+/** Assistent: nächster Schritt */
+async function wizNext(sh) {
+  await sh.locator('.wiz-foot').getByRole('button', { name: /^Weiter/ }).click();
+}
+
 async function go(page, p) {
   await page.goto(page.url().replace(/^(https?:\/\/[^/]+).*$/, '$1') + p);
   await page.waitForLoadState('domcontentloaded');
@@ -171,10 +176,14 @@ export async function runScenarios(c) {
     await go(A, '/aufgaben');
     await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
     const sh = A.locator('.sheet').last();
-    await sh.getByPlaceholder('Was ist zu tun?').fill('Blumen gießen');
-    await sh.getByRole('group', { name: 'Wer?' }).getByRole('button', { name: /Sam/ }).click();
+    await sh.getByRole('textbox', { name: 'Titel' }).fill('Blumen gießen');
+    await shot(A, 'handy-assistent-aufgabe');
+    await wizNext(sh);
+    await sh.locator('.wiz-body').getByRole('button', { name: /Sam/ }).click();
+    await wizNext(sh);
     await sh.getByRole('button', { name: 'Wöchentl.' }).click();
-    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Aufgabe anlegen' }).click();
     await sh.waitFor({ state: 'detached' });
     await go(B, '/aufgaben');
     const row = B.locator('.list-item', { hasText: 'Blumen gießen' });
@@ -199,13 +208,12 @@ export async function runScenarios(c) {
     await go(A, '/aufgaben');
     await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
     const sh = A.locator('.sheet').last();
-    await sh.getByPlaceholder('Was ist zu tun?').fill('Geschenk für Sam besorgen');
-    const priv = sh.getByRole('switch', { name: /Privat/ });
-    if (!(await priv.count())) {
-      await sh.getByText('Mehr').click();
-    }
+    await sh.getByRole('textbox', { name: 'Titel' }).fill('Geschenk für Sam besorgen');
+    await wizNext(sh);
     await sh.getByRole('switch', { name: /Privat/ }).click();
-    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await wizNext(sh);
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Aufgabe anlegen' }).click();
     await sh.waitFor({ state: 'detached' });
     await A.locator('.list-item', { hasText: 'Geschenk für Sam' }).waitFor();
     const list = (await api(B, 'GET', '/api/tasks')).json;
@@ -351,6 +359,7 @@ export async function runScenarios(c) {
     await sh.locator('.field', { hasText: 'Defekt' }).locator('textarea').fill('Tropft seit gestern');
     await sh.locator('input[type=file]').first().setInputFiles(img);
     await sh.locator('img').first().waitFor({ timeout: 8000 });
+    await wizNext(sh);
     await sh.getByRole('button', { name: 'Einreichen' }).click();
     await A.waitForURL(/\/buero\/[0-9a-f-]{36}/, { timeout: 8000 });
     caseId = A.url().split('/').pop();
@@ -383,6 +392,7 @@ export async function runScenarios(c) {
     const sh = B.locator('.sheet').last();
     await sh.locator('.field', { hasText: 'Betreff' }).locator('input').fill('Pflanzen gießen im Urlaub');
     await sh.locator('.field', { hasText: 'Welche Pflanze?' }).locator('input').fill('Monstera');
+    await wizNext(sh);
     await sh.getByRole('button', { name: 'Einreichen' }).click();
     await B.waitForURL(/\/buero\/[0-9a-f-]{36}/, { timeout: 8000 });
     await B.getByText('Monstera').first().waitFor();
@@ -422,31 +432,35 @@ export async function runScenarios(c) {
     if (recognized.replace(/\s|€/g, '') !== '60,00') await totalInput.fill('60,00');
     await sh.getByRole('button', { name: 'Weiter zur Buchung' }).click();
     const tx = A.locator('.sheet').last();
+    await wizNext(tx);
+    await wizNext(tx);
     await tx.getByRole('button', { name: '€', exact: true }).click();
     const alexAmt = tx.locator('.field', { hasText: /^Alex/ }).locator('input');
     const samAmt = tx.locator('.field', { hasText: /^Sam/ }).locator('input');
     await alexAmt.fill('20,00');
     await samAmt.fill('40,00');
     await samAmt.blur();
-    await tx.getByRole('button', { name: 'Speichern' }).click();
+    await wizNext(tx);
+    await tx.getByRole('button', { name: 'Ausgabe speichern' }).click();
     await tx.waitFor({ state: 'detached', timeout: 8000 });
     await go(A, '/finanzen');
-    const card = A.locator('.balance-card');
-    await card.getByText(/Sam\s*schuldet\s*Alex/).waitFor({ timeout: 6000 });
-    const amount = await card.locator('.balance-amount').innerText();
+    await A.locator('.fin-hero').waitFor({ timeout: 6000 });
+    const card = A.locator('.fin-settle');
+    await card.getByText(/Sam\s*→\s*Alex/).waitFor({ timeout: 6000 });
+    const amount = await card.locator('b').innerText();
     assert(/^40,00\s€$/.test(amount.trim()), `Saldo „${amount}“`);
+    await A.locator('.fin-hero-cols').getByText(/60,00\s€/).first().waitFor({ timeout: 6000 });
     const bal = (await api(A, 'GET', '/api/finance/balance')).json;
     assert(bal.owes?.amount === 4000 && bal.owes.from === ids.b && bal.owes.to === ids.a, `API-Saldo ${JSON.stringify(bal.owes)}`);
     await shot(A, 'handy-finanzen-saldo');
     // Ausgleich
-    await card.getByRole('button', { name: 'Ausgleichen' }).click();
+    await card.click();
     await A.locator('.sheet').last().getByRole('button', { name: /Sam zahlt 40,00\s€ an Alex/ }).click();
-    await card.getByText('Ihr seid quitt').waitFor({ timeout: 6000 });
+    await card.waitFor({ state: 'detached', timeout: 6000 });
     const bal2 = (await api(A, 'GET', '/api/finance/balance')).json;
     assert(!bal2.owes || bal2.owes.amount === 0, `nach Ausgleich ${JSON.stringify(bal2.owes)}`);
-    const rep = (await api(A, 'GET', `/api/finance/report?year=${isoToday().slice(0, 4)}`)).json;
-    const month = rep.months[Number(isoToday().slice(5, 7)) - 1];
-    assert(month.spent === 6000, `Haushaltsausgabe ${month.spent} statt 6000 (Ausgleich darf nicht zählen)`);
+    const an = (await api(A, 'GET', `/api/finance/analysis?period=month&at=${isoToday().slice(0, 7)}`)).json;
+    assert(an.expense === 6000, `Haushaltsausgabe ${an.expense} statt 6000 (Ausgleich darf nicht zählen)`);
     const rc = (await api(A, 'GET', '/api/finance/receipts')).json;
     const list = Array.isArray(rc) ? rc : rc.items;
     assert(list.some((r) => r.status === 'booked'), 'Beleg nicht als gebucht archiviert');
@@ -465,8 +479,8 @@ export async function runScenarios(c) {
     await sheet.waitFor();
     if (await sheet.getByText('Wer bist du?').count()) await sheet.getByRole('button', { name: /Alex/ }).click();
     await enterPin(W, '1357');
-    await W.locator('.balance-card').waitFor({ timeout: 6000 });
-    await W.getByText('Ihr seid quitt').waitFor({ timeout: 6000 });
+    await W.locator('.fin-hero').waitFor({ timeout: 6000 });
+    await W.locator('.fin-hero-cols').getByText(/60,00\s€/).first().waitFor({ timeout: 6000 });
   });
 
   console.log('\nKalender (Google)');
@@ -507,12 +521,16 @@ export async function runScenarios(c) {
     await go(A, '/kalender');
     await A.getByRole('button', { name: 'Neuer Termin' }).click();
     const sh = A.locator('.sheet').last();
-    await sh.getByPlaceholder('Titel').fill('Elternabend');
+    await sh.getByRole('textbox', { name: 'Titel' }).fill('Elternabend');
     const calChip = sh.locator('.field', { hasText: 'Kalender' }).getByRole('button', { name: 'Alex' });
     if (await calChip.count()) await calChip.click();
+    await wizNext(sh);
     await sh.locator('.field', { hasText: 'Beginn' }).locator('input[type=date]').fill(isoToday(4));
     await sh.locator('.field', { hasText: 'Beginn' }).locator('input[type=time]').fill('19:00');
-    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await shot(A, 'handy-assistent-termin');
+    await wizNext(sh);
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Termin anlegen' }).click();
     await waitFor(() => mock.state.writes.some((w) => w.startsWith('POST alex@zweisam.example Elternabend')), { msg: 'nicht in Google angelegt' });
     // ändern
     await go(A, '/kalender');
@@ -520,7 +538,7 @@ export async function runScenarios(c) {
     await A.getByText('Elternabend').first().click();
     await A.locator('.sheet').last().getByRole('button', { name: 'Bearbeiten' }).click();
     const ed = A.locator('.sheet').last();
-    await ed.getByPlaceholder('Titel').fill('Elternabend Klasse 3');
+    await ed.getByRole('textbox', { name: 'Titel' }).fill('Elternabend Klasse 3');
     await ed.getByRole('button', { name: 'Speichern' }).click();
     await waitFor(() => mock.state.writes.some((w) => w.startsWith('PATCH alex@zweisam.example') && w.endsWith('Elternabend Klasse 3')), { msg: 'Änderung nicht in Google' });
     // extern geändert (z. B. am Rechner in Google Kalender)
@@ -583,6 +601,30 @@ export async function runScenarios(c) {
     await shot(A, 'handy-benachrichtigungen');
     const ch = (await api(B, 'GET', '/api/notify/channels')).json;
     assert(ch.whatsapp.consent === false || !ch.whatsapp.phone, 'B hat ungefragt WhatsApp');
+  });
+
+  console.log('\nStandort');
+  await check('Standort teilen, beide auf der Karte, „Wo bist du?“ kommt beim anderen an', async () => {
+    const { ctxA, ctxB } = c;
+    await ctxA.grantPermissions(['geolocation']);
+    await ctxA.setGeolocation({ latitude: 52.52, longitude: 13.405, accuracy: 20 });
+    await ctxB.grantPermissions(['geolocation']);
+    await ctxB.setGeolocation({ latitude: 52.5163, longitude: 13.3777, accuracy: 15 });
+    await go(A, '/standort');
+    await A.getByRole('switch', { name: /Meinen Standort teilen/ }).click();
+    await waitFor(async () => (await api(B, 'GET', '/api/location')).json.people.find((p) => p.userId === ids.a)?.position, { msg: 'Position von Alex fehlt' });
+    await go(B, '/standort');
+    await B.getByRole('switch', { name: /Meinen Standort teilen/ }).click();
+    await waitFor(async () => (await B.locator('.loc-pin').count()) === 2, { timeout: 8000, msg: 'nicht beide auf der Karte' });
+    await B.locator('.loc-card', { hasText: 'Alex' }).getByText('1,9 km').waitFor({ timeout: 6000 });
+    await shot(B, 'handy-standort');
+    await B.getByRole('button', { name: 'Wo bist du?' }).click();
+    await waitFor(async () => (await api(A, 'GET', '/api/notifications')).json.items.some((n) => n.type === 'location'), { msg: 'Frage nicht angekommen' });
+    assert((await api(W, 'GET', '/api/location')).status === 403, 'Wand sieht Standorte');
+    // Ausschalten löscht die Position
+    await go(A, '/standort');
+    await A.getByRole('switch', { name: /Meinen Standort teilen/ }).click();
+    await waitFor(async () => !(await api(B, 'GET', '/api/location')).json.people.find((p) => p.userId === ids.a)?.position, { msg: 'Position bleibt nach Ausschalten' });
   });
 
   console.log('\nAnpassung');
@@ -666,6 +708,7 @@ export async function runScenarios(c) {
     await A.getByRole('button', { name: 'Portionen mehr' }).click(); // 3
     await A.getByRole('button', { name: 'Portionen weniger' }).click(); // 2
     await A.getByRole('button', { name: '45', exact: true }).click();
+    await wizNext(A.locator('.sheet').last());
     const ing = A.getByLabel('Zutat hinzufügen');
     await ing.fill('500 g Kartoffeln');
     await A.getByText('Wird zu:').waitFor({ timeout: 3000 });
@@ -682,13 +725,15 @@ export async function runScenarios(c) {
     await waitFor(async () => (await A.locator('.ing-row').count()) === 5, { timeout: 3000, msg: `Zutaten: ${await A.locator('.ing-row').count()}` });
     await A.locator('.ing-rows').scrollIntoViewIfNeeded();
     await shot(A, 'handy-rezept-zutaten');
+    await wizNext(A.locator('.sheet').last());
     await A.getByLabel('Neuer Schritt').fill('Gemüse schneiden, mit Öl und Thymian mischen.');
     await A.getByRole('button', { name: 'Schritt hinzufügen' }).click();
     await A.getByLabel('Neuer Schritt').fill('40 Minuten bei 200 °C backen, Feta zerbröseln und 10 Minuten mitbacken.');
     await A.getByRole('button', { name: 'Schritt hinzufügen' }).click();
-    await A.getByRole('button', { name: 'vegetarisch', exact: true }).click();
     await shot(A, 'handy-rezept-editor');
-    await A.getByRole('button', { name: 'Speichern' }).click();
+    await wizNext(A.locator('.sheet').last());
+    await A.getByRole('button', { name: 'vegetarisch', exact: true }).click();
+    await A.getByRole('button', { name: 'Rezept anlegen' }).click();
     // nach dem Speichern öffnet sich die Ansicht
     await A.locator('.ing-list li').first().waitFor({ timeout: 5000 });
     const d = (await api(A, 'GET', '/api/dishes')).json.find((x) => x.name === 'Ofengemüse mit Feta');
@@ -716,9 +761,13 @@ export async function runScenarios(c) {
     await A.getByLabel('Link zum Rezept').fill(`${mock.base}/rezept/linsensuppe`);
     await A.getByRole('button', { name: 'Übernehmen' }).click();
     await waitFor(async () => (await A.getByLabel('Name des Rezepts').inputValue()) === 'Rote Linsensuppe', { timeout: 8000, msg: 'Titel nicht übernommen' });
+    const rs = A.locator('.sheet').last();
+    await wizNext(rs);
     assert((await A.locator('.ing-row').count()) === 6, `Zutaten ${await A.locator('.ing-row').count()}`);
+    await wizNext(rs);
     assert((await A.locator('.step-edit:not(.step-new)').count()) === 3, 'Schritte fehlen');
-    await A.getByRole('button', { name: 'Speichern' }).click();
+    await wizNext(rs);
+    await A.getByRole('button', { name: 'Rezept anlegen' }).click();
     await A.locator('.ing-list li').first().waitFor({ timeout: 5000 });
     const d = (await api(A, 'GET', '/api/dishes')).json.find((x) => x.name === 'Rote Linsensuppe');
     assert(d?.servings === 4 && d.prepMinutes === 35, `Import: ${JSON.stringify(d)}`);

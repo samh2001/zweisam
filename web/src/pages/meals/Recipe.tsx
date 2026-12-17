@@ -10,6 +10,7 @@ import { today } from '../../lib/format';
 import { burst } from '../../lib/fx';
 import { toast, toastError } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
+import { Wizard } from '../../ui/Wizard';
 import { Glyph } from '../../ui/Glyph';
 import { Button, Empty, Field, Help, IconButton, NumInput, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
 
@@ -455,89 +456,113 @@ export function RecipeEditor({ dish, onClose, initialName = '' }: { dish: Dish |
   };
 
   return (
-    <Sheet
-      open
+    <Wizard
       wide
-      onClose={() => void close()}
       title={dish ? 'Rezept bearbeiten' : 'Neues Rezept'}
-      footer={
-        <>
-          {dish && <IconButton icon="trash-2" label="Rezept löschen" onClick={() => void remove()} />}
-          <Button onClick={() => void close()}>Abbrechen</Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!d.name.trim()}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <div className="recipe-edit">
-        {!dish && <ImportBox onDraft={(x) => setD((cur) => ({ ...cur, ...x }))} />}
-
-        <PhotoHero value={d.photo} onChange={(photo) => set({ photo })} />
-
-        <div className="row" style={{ gap: 8 }}>
-          <input
-            className="input recipe-title-input"
-            value={d.name}
-            placeholder="Wie heißt das Gericht?"
-            aria-label="Name des Rezepts"
-            enterKeyHint="next"
-            maxLength={120}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-          <IconButton icon="heart" label="Liebling" variant={d.favorite ? 'accent' : 'filled'} aria-pressed={d.favorite} onClick={() => set({ favorite: !d.favorite })} />
-        </div>
-
-        <div className="recipe-quick">
-          <div className="recipe-quick-box">
-            <span className="tiny muted strong">Portionen</span>
-            <Stepper value={d.servings} onChange={(servings) => set({ servings })} min={1} max={50} label="Portionen" />
-          </div>
-          <div className="recipe-quick-box">
-            <span className="tiny muted strong">Zeit (Minuten)</span>
-            <div className="row" style={{ gap: 6 }}>
-              <input
-                className="input num"
-                inputMode="numeric"
-                aria-label="Zubereitungszeit in Minuten"
-                placeholder="–"
-                value={d.prepMinutes ?? ''}
-                onChange={(e) => {
-                  const v = Number(e.target.value.replace(/\D/g, ''));
-                  set({ prepMinutes: v > 0 ? Math.min(2000, v) : null });
-                }}
-              />
+      editing={!!dish}
+      busy={busy}
+      onClose={() => void close()}
+      onFinish={() => void save()}
+      onDelete={dish ? () => void remove() : undefined}
+      finishLabel={dish ? 'Speichern' : 'Rezept anlegen'}
+      steps={[
+        {
+          key: 'dish',
+          label: 'Gericht',
+          title: 'Wie heißt das Gericht?',
+          valid: !!d.name.trim(),
+          content: (
+            <div className="recipe-edit">
+              {!dish && <ImportBox onDraft={(x) => setD((cur) => ({ ...cur, ...x }))} />}
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  className="input recipe-title-input"
+                  value={d.name}
+                  placeholder="z. B. Linsensuppe"
+                  aria-label="Name des Rezepts"
+                  enterKeyHint="next"
+                  maxLength={120}
+                  onChange={(e) => set({ name: e.target.value })}
+                />
+                <IconButton icon="heart" label="Liebling" variant={d.favorite ? 'accent' : 'filled'} aria-pressed={d.favorite} onClick={() => set({ favorite: !d.favorite })} />
+              </div>
+              <PhotoHero value={d.photo} onChange={(photo) => set({ photo })} />
+              <div className="recipe-quick">
+                <div className="recipe-quick-box">
+                  <span className="tiny muted strong">Portionen</span>
+                  <Stepper value={d.servings} onChange={(servings) => set({ servings })} min={1} max={50} label="Portionen" />
+                </div>
+                <div className="recipe-quick-box">
+                  <span className="tiny muted strong">Zeit (Minuten)</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input
+                      className="input num"
+                      inputMode="numeric"
+                      aria-label="Zubereitungszeit in Minuten"
+                      placeholder="–"
+                      value={d.prepMinutes ?? ''}
+                      onChange={(e) => {
+                        const v = Number(e.target.value.replace(/\D/g, ''));
+                        set({ prepMinutes: v > 0 ? Math.min(2000, v) : null });
+                      }}
+                    />
+                  </div>
+                  <div className="mini-chips">
+                    {[15, 30, 45, 60].map((m) => (
+                      <button key={m} type="button" aria-pressed={d.prepMinutes === m} onClick={() => set({ prepMinutes: d.prepMinutes === m ? null : m })}>
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="mini-chips">
-              {[15, 30, 45, 60].map((m) => (
-                <button key={m} type="button" aria-pressed={d.prepMinutes === m} onClick={() => set({ prepMinutes: d.prepMinutes === m ? null : m })}>
-                  {m}
-                </button>
-              ))}
+          ),
+        },
+        {
+          key: 'ingredients',
+          label: 'Zutaten',
+          title: `Was kommt rein? (für ${d.servings} ${portions(d.servings)})`,
+          content: (
+            <div className="recipe-edit">
+              <EditSection title="Zutaten" help="Menge, Einheit und Zutat in einem eintippen, z. B. „2 EL Olivenöl“ oder „½ Bund Petersilie, gehackt“ (nach dem Komma steht ein Hinweis). Ganze Zutatenlisten lassen sich auch einfügen. Salz, Öl, Gewürze & Co. werden beim Einkaufen nicht vorausgewählt.">
+                <IngredientEditor value={d.ingredients} onChange={(ingredients) => set({ ingredients })} />
+              </EditSection>
             </div>
-          </div>
-        </div>
-
-        <EditSection title="Zutaten" hint={`für ${d.servings} ${portions(d.servings)}`} help="Menge, Einheit und Zutat in einem eintippen, z. B. „2 EL Olivenöl“ oder „½ Bund Petersilie, gehackt“ (nach dem Komma steht ein Hinweis). Ganze Zutatenlisten lassen sich auch einfügen. Salz, Öl, Gewürze & Co. werden beim Einkaufen nicht vorausgewählt.">
-          <IngredientEditor value={d.ingredients} onChange={(ingredients) => set({ ingredients })} />
-        </EditSection>
-
-        <EditSection title="Zubereitung" hint={d.steps.length ? `${d.steps.length} Schritte` : undefined} help="Ein Schritt pro Feld. Mehrere Zeilen auf einmal einfügen ergibt mehrere Schritte. In der Rezeptansicht bleibt im Kochmodus der Bildschirm an.">
-          <StepEditor value={d.steps} onChange={(steps) => set({ steps })} />
-        </EditSection>
-
-        <EditSection title="Schlagworte">
-          <TagPicker value={d.tags} onChange={(tags) => set({ tags })} />
-        </EditSection>
-
-        <Field label="Notizen">
-          <textarea className="textarea" value={d.notes} placeholder="z. B. Tipps, Varianten, was beim letzten Mal anders war" onChange={(e) => set({ notes: e.target.value })} />
-        </Field>
-        <Field label="Link zum Original (optional)">
-          <input className="input" value={d.recipeUrl} placeholder="https://…" inputMode="url" onChange={(e) => set({ recipeUrl: e.target.value })} />
-        </Field>
-      </div>
-    </Sheet>
+          ),
+        },
+        {
+          key: 'steps',
+          label: 'Zubereitung',
+          title: 'Wie wird es gemacht?',
+          content: (
+            <div className="recipe-edit">
+              <EditSection title="Zubereitung" hint={d.steps.length ? `${d.steps.length} Schritte` : undefined} help="Ein Schritt pro Feld. Mehrere Zeilen auf einmal einfügen ergibt mehrere Schritte. In der Rezeptansicht bleibt im Kochmodus der Bildschirm an.">
+                <StepEditor value={d.steps} onChange={(steps) => set({ steps })} />
+              </EditSection>
+            </div>
+          ),
+        },
+        {
+          key: 'more',
+          label: 'Details',
+          title: 'Noch etwas dazu?',
+          content: (
+            <div className="recipe-edit">
+              <EditSection title="Schlagworte">
+                <TagPicker value={d.tags} onChange={(tags) => set({ tags })} />
+              </EditSection>
+              <Field label="Notizen">
+                <textarea className="textarea" value={d.notes} placeholder="z. B. Tipps, Varianten, was beim letzten Mal anders war" onChange={(e) => set({ notes: e.target.value })} />
+              </Field>
+              <Field label="Link zum Original (optional)">
+                <input className="input" value={d.recipeUrl} placeholder="https://…" inputMode="url" onChange={(e) => set({ recipeUrl: e.target.value })} />
+              </Field>
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }
 

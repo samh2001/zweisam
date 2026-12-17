@@ -4,7 +4,7 @@ import { db, nowIso, tx } from '../db/db';
 import { uuid } from '../lib/crypto';
 import { emit } from '../lib/bus';
 import { actor, auth, badRequest, conflict, idParam, notFound, parse, requireSensitive, zId } from '../lib/http';
-import { shoppingAdded } from '../services/activity';
+import { partnerDid, shoppingAdded } from '../services/activity';
 import { assertFile } from '../lib/files';
 import { getHousehold } from '../lib/settings';
 import { logActivity } from '../lib/activity';
@@ -210,6 +210,7 @@ export async function shoppingRoutes(app: FastifyInstance) {
           .run(now, actor(req), now, id);
         if (cur.product_id) db().prepare('UPDATE products SET times_bought = times_bought + 1, last_bought = ? WHERE id = ?').run(now, cur.product_id);
         else touchHistory(cur.name, cur.category, cur.unit, true);
+        partnerDid(actor(req), 'bought', cur.name);
       } else {
         // Ist inzwischen dasselbe Produkt neu auf der Liste? Dann zusammenführen statt Duplikat
         const dup = db()

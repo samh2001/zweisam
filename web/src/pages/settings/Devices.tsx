@@ -203,7 +203,7 @@ function WallEditor({ id, settings, local }: { id: string; settings: WallSetting
 
       <div className="card col" style={{ gap: 4 }}>
         <h3 style={{ marginBottom: 6 }}>Module am Tablet</h3>
-        {MODULE_ORDER.filter((k) => k !== 'dashboard' && k !== 'settings' && k !== 'chat').map((k: ModuleKey) => (
+        {MODULE_ORDER.filter((k) => k !== 'dashboard' && k !== 'settings' && k !== 'chat' && k !== 'location').map((k: ModuleKey) => (
           <ToggleRow key={k} icon={MODULES[k].icon} label={MODULES[k].title} checked={s.modules[k] !== false} onChange={(v) => set('modules', { ...s.modules, [k]: v })} />
         ))}
       </div>

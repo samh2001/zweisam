@@ -7,6 +7,7 @@ import { actor, auth, badRequest, idParam, notFound, parse, requireSensitive, zC
 import { householdTz } from '../lib/settings';
 import { safeFetchText } from '../lib/netguard';
 import { logActivity } from '../lib/activity';
+import { partnerDid } from '../services/activity';
 import { anchorOf, isDone, loadWaste, pickupsBetween, responsibleFor } from '../services/waste';
 import { parseIcs } from '../services/ics';
 import { cancelPending } from '../services/notify';
@@ -220,7 +221,11 @@ export async function wasteRoutes(app: FastifyInstance) {
           .run(nowIso(), source);
       }
     })();
-    if (b.done) cancelPending(`waste:${b.typeId}:${b.date}:`);
+    if (b.done) {
+      cancelPending(`waste:${b.typeId}:${b.date}:`);
+      const t = db().prepare('SELECT name FROM waste_types WHERE id = ?').get(b.typeId) as { name: string } | undefined;
+      if (t) partnerDid(who, 'waste', t.name);
+    }
     emit(['waste', 'tasks']);
     return { ok: true };
   });

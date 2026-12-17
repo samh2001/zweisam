@@ -10,6 +10,7 @@ import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
+import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, Chips, Field, IconButton, Menu, MoneyInput, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { History } from '../../ui/History';
 import { KIND_LABEL, useCategories } from './fin';
@@ -160,14 +161,24 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
 
   if (refundFor) return <TxSheet preset={{ kind: 'refund', refundOf: refundFor.id, description: `Erstattung: ${refundFor.description}`, merchant: refundFor.merchant, categoryId: refundFor.categoryId }} onClose={onClose} />;
 
+  const whoVisible = multi || (!!acting && (!editing || tx!.visibility === 'private' || tx!.ownerId === acting || !tx!.ownerId));
+  const payOk = payer !== 'both' || paidSum === (amount ?? 0);
+  const isIncome = kind === 'income';
+  const typeLabel = editing ? KIND_LABEL[tx!.kind] : kind === 'refund' ? 'Erstattung' : isIncome ? 'Neue Einnahme' : 'Neue Ausgabe';
+
   return (
-    <Sheet
-      open
+    <Wizard
+      title={editing ? `${typeLabel} bearbeiten` : typeLabel}
+      editing={editing}
+      busy={busy}
+      error={err}
       onClose={onClose}
-      title={editing ? KIND_LABEL[tx!.kind] : kind === 'refund' ? 'Erstattung' : 'Neue Buchung'}
-      head={
+      onFinish={() => void save()}
+      finishLabel={editing ? 'Speichern' : isIncome ? 'Einnahme speichern' : 'Ausgabe speichern'}
+      menu={
         editing ? (
           <Menu
+            size="small"
             items={[
               { label: 'Erstattung erfassen', icon: 'undo', onClick: () => setRefundFor(tx!), hidden: tx!.kind !== 'expense' || tx!.status === 'cancelled' },
               { label: cur?.status === 'cancelled' ? 'Storno aufheben' : 'Stornieren', icon: 'x-circle', onClick: () => void cancel(cur?.status !== 'cancelled').then((r) => r.ok && onClose()) },
@@ -176,115 +187,140 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
           />
         ) : undefined
       }
-      footer={
-        <div className="col" style={{ width: '100%', gap: 8 }}>
-          {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
-          <Button variant="primary" block size="big" onClick={() => void save()} loading={busy}>
-            Speichern
-          </Button>
-        </div>
-      }
-    >
-      {!editing && kind !== 'refund' && (
-        <Segmented<'expense' | 'income'>
-          full
-          value={kind as 'expense' | 'income'}
-          onChange={(k) => (setKind(k), setCategoryId(null))}
-          options={[
-            { value: 'expense', label: 'Ausgabe' },
-            { value: 'income', label: 'Einnahme' },
-          ]}
-        />
-      )}
-      {cur?.status === 'cancelled' && <div className="banner warn">Storniert – zählt weder als Ausgabe noch im Saldo.</div>}
-      <MoneyInput value={amount} onChange={setAmount} big autoFocus={!editing && !preset?.amount} />
-      <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={kind === 'income' ? 'Wofür? z. B. Rückzahlung Nebenkosten' : 'Wofür? z. B. Wocheneinkauf'} maxLength={160} />
-      <div className="grid-2">
-        <Field label="Datum">
-          <input className="input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-        </Field>
-        <Field label="Händler">
-          <input className="input" value={merchant} onChange={(e) => setMerchant(e.target.value)} placeholder="optional" maxLength={120} />
-        </Field>
-      </div>
-      {catOptions.length > 0 && (
-        <Field label="Kategorie">
-          <Chips value={categoryId} onChange={(v) => setCategoryId(categoryId === v ? null : v)} options={catOptions.map((c) => ({ value: c.id, label: c.name, icon: c.icon, color: c.color }))} />
-        </Field>
-      )}
-
-      {acting && (!editing || tx!.visibility === 'private' || tx!.ownerId === acting || !tx!.ownerId) && (
-        <ToggleRow label="Privat" icon="lock" sub={priv ? 'nur für dich, zählt nicht im gemeinsamen Saldo' : undefined} checked={priv} onChange={setPriv} disabled={isWall && !acting} />
-      )}
-
-      {multi && (
-        <>
-          <Field label={kind === 'income' ? 'Bekommen von' : 'Bezahlt von'}>
-            <PersonPicker
-              members={members}
-              value={payer}
-              allowNone={false}
-              onChange={(v) => {
-                setPayer(v as PayMode);
-                if (v === 'both' && amount) {
-                  const half = Math.floor(amount / 2);
-                  setPaid({ [ids[0]]: amount - half, [ids[1]]: half });
-                }
-              }}
-            />
-          </Field>
-          {payer === 'both' && (
-            <div className="grid-2">
-              {members.map((m) => (
-                <Field key={m.id} label={`${m.name} hat bezahlt`}>
-                  <MoneyInput value={paid[m.id] ?? null} onChange={(c) => setPaid((p) => ({ ...p, [m.id]: c }))} />
+      steps={[
+        {
+          key: 'amount',
+          label: 'Betrag',
+          title: isIncome ? 'Wie viel kam rein?' : kind === 'refund' ? 'Wie viel kam zurück?' : 'Wie viel wurde ausgegeben?',
+          valid: !!amount && amount > 0 && !!(description.trim() || merchant.trim()),
+          content: (
+            <>
+              {!editing && kind !== 'refund' && (
+                <div className="wiz-tiles two">
+                  {(
+                    [
+                      ['expense', 'Ausgabe', 'minus'],
+                      ['income', 'Einnahme', 'plus'],
+                    ] as const
+                  ).map(([k, l, i]) => (
+                    <button key={k} type="button" className="wiz-tile" aria-pressed={kind === k} onClick={() => (setKind(k), setCategoryId(null))}>
+                      <Icon name={i} size={20} />
+                      <span className="strong">{l}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {cur?.status === 'cancelled' && <div className="banner warn">Storniert – zählt nicht mehr in den Summen.</div>}
+              <MoneyInput value={amount} onChange={setAmount} big autoFocus={!editing && !preset?.amount} />
+              <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={isIncome ? 'Wofür? z. B. Gehalt' : 'Wofür? z. B. Wocheneinkauf'} aria-label="Wofür" maxLength={160} />
+            </>
+          ),
+        },
+        {
+          key: 'cat',
+          label: 'Kategorie',
+          title: isIncome ? 'Was für eine Einnahme?' : 'In welche Kategorie?',
+          content: (
+            <>
+              {catOptions.length > 0 ? (
+                <Chips value={categoryId} onChange={(v) => setCategoryId(categoryId === v ? null : v)} options={catOptions.map((c) => ({ value: c.id, label: c.name, icon: c.icon, color: c.color }))} />
+              ) : (
+                <div className="small muted">Noch keine Kategorien – unter Planen anlegen.</div>
+              )}
+              <div className="grid-2">
+                <Field label="Datum">
+                  <input className="input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
                 </Field>
-              ))}
-              {amount !== null && paidSum !== amount && <div className="small" style={{ color: 'var(--warn)' }}>Summe {money(paidSum)} – es fehlen {money(amount - paidSum)}</div>}
-            </div>
-          )}
-          {kind === 'refund' && !editing && <ToggleRow label="Wie die ursprüngliche Ausgabe aufteilen" checked={inherit} onChange={setInherit} />}
-          {!inherit && (
-            <SplitEditor split={split} onChange={setSplit} members={members} total={total} income={kind === 'income'} onSetTotal={(c) => setAmount(c)} />
-          )}
-          {preview && !preview.error && (
-            <div className="split-preview">
-              {members.map((m) => (
-                <span key={m.id} className="row" style={{ gap: 6 }}>
-                  <Avatar person={m} size="small" /> {m.name.split(' ')[0]} trägt <strong>{money(preview.shares[m.id] ?? 0)}</strong>
-                </span>
-              ))}
-            </div>
-          )}
-          {preview?.error && <div className="small" style={{ color: 'var(--danger)' }}>{preview.error}</div>}
-        </>
-      )}
-
-      <details className="more">
-        <summary>
-          <Icon name="chevron-right" size={16} /> Notiz
-        </summary>
-        <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
-      </details>
-
-      {cur?.receiptId && (
-        <div className="small muted row">
-          <Icon name="paperclip" size={14} /> Beleg verknüpft (unter Belege)
-        </div>
-      )}
-      {editing && detail.data && detail.data.refunds.length > 0 && (
-        <Field label="Erstattungen">
-          {detail.data.refunds.map((r) => (
-            <div key={r.id} className="row small">
-              <Icon name="undo" size={14} /> {fmtDate(r.date, { short: true })} · {r.description}
-              <span className="spacer" />+{money(r.amount)}
-            </div>
-          ))}
-        </Field>
-      )}
-      {editing && detail.isLoading && <Skeleton rows={1} />}
-      {editing && <History type="finance" id={tx!.id} />}
-    </Sheet>
+                <Field label={isIncome ? 'Von' : 'Händler'}>
+                  <input className="input" value={merchant} onChange={(e) => setMerchant(e.target.value)} placeholder="optional" maxLength={120} />
+                </Field>
+              </div>
+            </>
+          ),
+        },
+        {
+          key: 'who',
+          label: 'Wer',
+          title: isIncome ? 'Wer hat es bekommen?' : 'Wer hat bezahlt?',
+          hidden: !whoVisible,
+          valid: payOk && !preview?.error,
+          content: (
+            <>
+              {multi && (
+                <>
+                  <PersonPicker
+                    members={members}
+                    value={payer}
+                    allowNone={false}
+                    onChange={(v) => {
+                      setPayer(v as PayMode);
+                      if (v === 'both' && amount) {
+                        const half = Math.floor(amount / 2);
+                        setPaid({ [ids[0]]: amount - half, [ids[1]]: half });
+                      }
+                    }}
+                  />
+                  {payer === 'both' && (
+                    <div className="grid-2">
+                      {members.map((m) => (
+                        <Field key={m.id} label={`${m.name} hat bezahlt`}>
+                          <MoneyInput value={paid[m.id] ?? null} onChange={(c) => setPaid((p) => ({ ...p, [m.id]: c }))} />
+                        </Field>
+                      ))}
+                      {amount !== null && paidSum !== amount && <div className="small" style={{ color: 'var(--warn)' }}>Summe {money(paidSum)} – es fehlen {money(amount - paidSum)}</div>}
+                    </div>
+                  )}
+                  {kind === 'refund' && !editing && <ToggleRow label="Wie die ursprüngliche Ausgabe aufteilen" checked={inherit} onChange={setInherit} />}
+                  {!inherit && <SplitEditor split={split} onChange={setSplit} members={members} total={total} income={isIncome} onSetTotal={(c) => setAmount(c)} />}
+                  {preview && !preview.error && (
+                    <div className="split-preview">
+                      {members.map((m) => (
+                        <span key={m.id} className="row" style={{ gap: 6 }}>
+                          <Avatar person={m} size="small" /> {m.name.split(' ')[0]} trägt <strong>{money(preview.shares[m.id] ?? 0)}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {preview?.error && <div className="small" style={{ color: 'var(--danger)' }}>{preview.error}</div>}
+                </>
+              )}
+              {acting && (!editing || tx!.visibility === 'private' || tx!.ownerId === acting || !tx!.ownerId) && (
+                <ToggleRow label="Privat" icon="lock" sub={priv ? 'nur für dich sichtbar' : undefined} checked={priv} onChange={setPriv} disabled={isWall && !acting} />
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'more',
+          label: 'Notiz',
+          title: 'Noch etwas dazu?',
+          content: (
+            <>
+              <Field label="Notiz">
+                <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
+              </Field>
+              {cur?.receiptId && (
+                <div className="small muted row">
+                  <Icon name="paperclip" size={14} /> Beleg verknüpft (unter Belege)
+                </div>
+              )}
+              {editing && detail.data && detail.data.refunds.length > 0 && (
+                <Field label="Erstattungen">
+                  {detail.data.refunds.map((r) => (
+                    <div key={r.id} className="row small">
+                      <Icon name="undo" size={14} /> {fmtDate(r.date, { short: true })} · {r.description}
+                      <span className="spacer" />+{money(r.amount)}
+                    </div>
+                  ))}
+                </Field>
+              )}
+              {editing && detail.isLoading && <Skeleton rows={1} />}
+              {editing && <History type="finance" id={tx!.id} />}
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 

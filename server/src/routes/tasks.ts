@@ -22,7 +22,7 @@ import {
   zRule,
   zTime,
 } from '../lib/http';
-import { taskAssigned } from '../services/activity';
+import { partnerDid, taskAssigned } from '../services/activity';
 import { getTaskRow, spawnNext, taskDto, unspawn, type TaskRow } from '../services/tasks';
 import { cancelPending } from '../services/notify';
 import { householdTz } from '../lib/settings';
@@ -249,6 +249,7 @@ export async function taskRoutes(app: FastifyInstance) {
       logActivity(req, 'task', id, 'complete', `Erledigt${who ? ` von ${memberName(who)}` : ''}`);
     })();
     cancelPending(`task:${id}:`);
+    if (cur.visibility !== 'private') partnerDid(who, cur.source?.startsWith('waste:') ? 'waste' : 'done', cur.title);
     emit(next || cur.source ? ['tasks', 'waste'] : ['tasks']);
     const n = next as TaskRow | null;
     return { task: taskDto(getTaskRow(id)!), next: n ? taskDto(n) : null };

@@ -6,7 +6,8 @@ import { emit } from '../lib/bus';
 import { actor, auth, badRequest, conflict, idParam, notFound, parse, zDate, zId } from '../lib/http';
 import { assertFile } from '../lib/files';
 import { addItem, itemDto } from './shopping';
-import { addDays } from '@shared/dates';
+import { addDays, fmtDate } from '@shared/dates';
+import { partnerDid } from '../services/activity';
 import { importRecipe } from '../services/recipeImport';
 import type { Dish, Ingredient, Meal } from '@shared/types';
 
@@ -218,6 +219,7 @@ export async function mealRoutes(app: FastifyInstance) {
     db()
       .prepare('INSERT INTO meals (id, date, slot, dish_id, title, note, sort, servings, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, b.date, b.slot, b.dishId ?? null, title, b.note ?? null, sort, b.servings ?? null, actor(req), now, now);
+    partnerDid(actor(req), 'meal', `${title} (${fmtDate(b.date, { weekday: true, short: true })})`);
     emit(['meals']);
     return mealDto(db().prepare('SELECT * FROM meals WHERE id = ?').get(id) as MealRow);
   });

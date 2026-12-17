@@ -60,6 +60,12 @@ export function startMock() {
       const u = /ref-(\w+)/.exec(p.get('refresh_token') ?? '')?.[1];
       return u ? send(200, { access_token: `tok-${u}`, expires_in: 3600 }) : send(400, { error: 'invalid_grant' });
     }
+    // Kartenkacheln (1×1-PNG, hellgrau)
+    if (/^\/tiles\/\d+\/\d+\/\d+\.png$/.test(url.pathname)) {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4//9/PQAJewN9w0eUcQAAAABJRU5ErkJggg==', 'base64'));
+      return;
+    }
     if (url.pathname === '/userinfo') return send(200, { email: `${who()}@zweisam.example` });
     if (url.pathname === '/revoke') return send(200, {});
     if (url.pathname.startsWith('/calendar/v3/')) {

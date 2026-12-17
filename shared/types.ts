@@ -222,6 +222,13 @@ export interface Meal {
 
 // ---------------------------------------------------------------- Sterne
 
+export interface PersonLocation {
+  userId: string;
+  sharing: boolean;
+  /** letzte bekannte Position (nur eigene oder wenn die Person teilt) */
+  position: { lat: number; lon: number; accuracy: number | null; battery: number | null; charging: boolean | null; at: string } | null;
+}
+
 export interface ChatMessage {
   id: string;
   from: string;
@@ -328,6 +335,36 @@ export interface Tx {
   createdAt: string;
   updatedAt: string;
   version: number;
+}
+
+/** Auswertung eines Zeitraums (Monat oder Jahr): was kam rein, was ging raus */
+export interface FinAnalysis {
+  period: 'month' | 'year';
+  key: string;
+  from: DateStr;
+  to: DateStr;
+  income: Cents;
+  expense: Cents;
+  /** Einnahmen − Ausgaben */
+  balance: Cents;
+  /** Anteil der Einnahmen, der übrig bleibt (0–1), null ohne Einnahmen */
+  savingsRate: number | null;
+  prev: { key: string; income: Cents; expense: Cents; balance: Cents };
+  /** Ausgaben aus Fixkosten (wiederkehrend) bzw. alles andere */
+  fixed: Cents;
+  variable: Cents;
+  expenseByCategory: Array<{ id: string | null; amount: Cents; prev: Cents; count: number }>;
+  incomeByCategory: Array<{ id: string | null; amount: Cents; count: number }>;
+  /** Monate: im Monatsmodus die letzten 12 bis einschließlich dieses Monats, im Jahresmodus Jan–Dez */
+  trend: Array<{ key: string; income: Cents; expense: Cents }>;
+  largest: Tx[];
+  /** Schnitt der Ausgaben der 6 Monate davor (nur Monat) */
+  avgExpense: Cents | null;
+  /** Hochrechnung bis Monatsende (nur laufender Monat) */
+  projected: Cents | null;
+  /** Tage im Zeitraum bisher / gesamt */
+  daysElapsed: number;
+  daysTotal: number;
 }
 
 export interface Receipt {

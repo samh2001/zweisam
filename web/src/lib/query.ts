@@ -38,6 +38,7 @@ const TOPICS: Record<string, string[][]> = {
   users: [['me']],
   layouts: [['layouts']],
   devices: [['devices'], ['me']],
+  location: [['location']],
 };
 
 export function invalidateTopics(topics: string[]) {

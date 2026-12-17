@@ -12,7 +12,8 @@ import { dayLabel, today } from '../../lib/format';
 import { sounds, buzz, burst, fireworks } from '../../lib/fx';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, Section } from '../../ui/kit';
+import { Wizard } from '../../ui/Wizard';
+import { Avatar, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Skeleton, ToggleRow } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
@@ -365,143 +366,174 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
     });
   };
 
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={task ? 'Aufgabe' : 'Neue Aufgabe'}
-      footer={
-        <>
-          {task && <IconButton icon="trash-2" label="Löschen" onClick={() => void remove()} />}
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" onClick={() => void save()} disabled={!d.title.trim()} loading={busy}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <input className="input" style={{ fontSize: '1.15rem', fontWeight: 650 }} value={d.title} placeholder="Was ist zu tun?" autoFocus={!task} onChange={(e) => set({ title: e.target.value })} />
-      <Field label="Wer?">
-        <PersonPicker members={members} value={d.assignee} onChange={(v) => set({ assignee: v })} noneLabel="Offen" />
-      </Field>
-      <div className="grid-2">
-        <Field label={d.rule ? 'Ab' : 'Fällig'}>
-          <input className="input" type="date" value={d.dueDate ?? ''} onChange={(e) => set({ dueDate: e.target.value || null })} />
-        </Field>
-        <Field label="Uhrzeit">
-          <input className="input" type="time" value={d.dueTime ?? ''} disabled={!d.dueDate && !d.rule} onChange={(e) => set({ dueTime: e.target.value || null })} />
-        </Field>
+  const subtasks = (
+    <div className="col" style={{ gap: 6 }}>
+      {d.subtasks.map((s, i) => (
+        <div className="row" key={s.id ?? i}>
+          <button
+            type="button"
+            className="check"
+            role="checkbox"
+            aria-checked={s.done}
+            aria-label="Erledigt"
+            onClick={() => set({ subtasks: d.subtasks.map((x, j) => (j === i ? { ...x, done: !x.done } : x)) })}
+          >
+            <Icon name="check" size={15} strokeWidth={3} />
+          </button>
+          <input className="input" value={s.title} onChange={(e) => set({ subtasks: d.subtasks.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
+          <IconButton icon="x" label="Entfernen" size="small" onClick={() => set({ subtasks: d.subtasks.filter((_, j) => j !== i) })} />
+        </div>
+      ))}
+      <div className="row">
+        <input
+          className="input"
+          value={newSub}
+          placeholder="Teilaufgabe hinzufügen"
+          onChange={(e) => setNewSub(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && newSub.trim()) {
+              e.preventDefault();
+              set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
+              setNewSub('');
+            }
+          }}
+        />
+        <IconButton
+          icon="plus"
+          label="Hinzufügen"
+          disabled={!newSub.trim()}
+          onClick={() => {
+            set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
+            setNewSub('');
+          }}
+        />
       </div>
-      {!d.dueDate && !d.rule && (
-        <div className="chips">
-          {[
-            ['Heute', 0],
-            ['Morgen', 1],
-            ['In 1 Woche', 7],
-          ].map(([l, n]) => (
-            <button key={l} type="button" className="chip" onClick={() => set({ dueDate: addDays(today(), n as number) })}>
-              {l}
-            </button>
-          ))}
-        </div>
-      )}
-      <Field label="Wiederholen" help="„Nach Plan“: feste Termine (z. B. jeden Montag). „Ab Erledigung“: nächster Termin zählt ab dem Tag, an dem erledigt wurde – gut für Dinge wie „Bettwäsche alle 2 Wochen“.">
-        <RuleEditor value={d.rule} onChange={(rule) => set({ rule })} start={d.dueDate ?? today()} />
-      </Field>
-      {d.rule && (
-        <>
-          <Segmented
-            full
-            value={d.basis}
-            onChange={(basis) => set({ basis })}
-            options={[
-              { value: 'schedule', label: 'Nach Plan' },
-              { value: 'completion', label: 'Ab Erledigung' },
-            ]}
-          />
-          {members.length === 2 && <ToggleRow label="Abwechselnd zuständig" checked={d.rotate} onChange={(rotate) => set({ rotate })} />}
-        </>
-      )}
-      <Field label="Kategorie">
-        <Chips value={d.category ?? ''} onChange={(c) => set({ category: d.category === c ? null : c })} options={cats.map((c) => ({ value: c, label: c }))} />
-      </Field>
-      <Field label="Teilaufgaben">
-        <div className="col" style={{ gap: 6 }}>
-          {d.subtasks.map((s, i) => (
-            <div className="row" key={s.id ?? i}>
-              <button
-                type="button"
-                className="check"
-                role="checkbox"
-                aria-checked={s.done}
-                aria-label="Erledigt"
-                onClick={() => set({ subtasks: d.subtasks.map((x, j) => (j === i ? { ...x, done: !x.done } : x)) })}
-              >
-                <Icon name="check" size={15} strokeWidth={3} />
-              </button>
-              <input className="input" value={s.title} onChange={(e) => set({ subtasks: d.subtasks.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
-              <IconButton icon="x" label="Entfernen" size="small" onClick={() => set({ subtasks: d.subtasks.filter((_, j) => j !== i) })} />
-            </div>
-          ))}
-          <div className="row">
-            <input
-              className="input"
-              value={newSub}
-              placeholder="Teilaufgabe hinzufügen"
-              onChange={(e) => setNewSub(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newSub.trim()) {
-                  e.preventDefault();
-                  set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
-                  setNewSub('');
-                }
-              }}
-            />
-            <IconButton
-              icon="plus"
-              label="Hinzufügen"
-              disabled={!newSub.trim()}
-              onClick={() => {
-                set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
-                setNewSub('');
-              }}
-            />
-          </div>
-        </div>
-      </Field>
-      <details className="more">
-        <summary>
-          <Icon name="chevron-right" size={16} /> Mehr
-        </summary>
-        <div className="col" style={{ gap: 14 }}>
-          <Field label="Notiz">
-            <textarea className="textarea" value={d.description} onChange={(e) => set({ description: e.target.value })} />
-          </Field>
-          <Field label="Wichtigkeit">
-            <Segmented
-              value={String(d.priority) as '0' | '1' | '2' | '3'}
-              onChange={(v) => set({ priority: Number(v) })}
-              options={[
-                { value: '0', label: 'Normal' },
-                { value: '2', label: 'Wichtig' },
-                { value: '3', label: 'Dringend' },
-              ]}
-            />
-          </Field>
-          <Field label="Foto">
-            <PhotoField value={d.photo} onChange={(photo) => set({ photo })} privateFile={d.visibility === 'private'} />
-          </Field>
-          <ToggleRow label="Erinnern" checked={d.remind} onChange={(remind) => set({ remind })} help="Benachrichtigung bei Fälligkeit (Einstellungen → Benachrichtigungen)." />
-          <ToggleRow
-            label="Privat"
-            sub={isWall ? undefined : 'Nur für dich sichtbar'}
-            checked={d.visibility === 'private'}
-            disabled={!acting}
-            onChange={(v) => set({ visibility: v ? 'private' : 'shared' })}
-          />
-        </div>
-      </details>
-      {task && <History type="task" id={task.id} />}
-    </Sheet>
+    </div>
+  );
+
+  return (
+    <Wizard
+      title={task ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'}
+      editing={!!task}
+      busy={busy}
+      onClose={onClose}
+      onFinish={() => void save()}
+      onDelete={task ? () => void remove() : undefined}
+      finishLabel={task ? 'Speichern' : 'Aufgabe anlegen'}
+      steps={[
+        {
+          key: 'what',
+          label: 'Was',
+          title: 'Was ist zu tun?',
+          valid: !!d.title.trim(),
+          content: (
+            <>
+              <input className="input wiz-big" value={d.title} placeholder="z. B. Bad putzen" aria-label="Titel" onChange={(e) => set({ title: e.target.value })} />
+              {cats.length > 0 && (
+                <Field label="Kategorie">
+                  <Chips value={d.category ?? ''} onChange={(c) => set({ category: d.category === c ? null : c })} options={cats.map((c) => ({ value: c, label: c }))} />
+                </Field>
+              )}
+              <Field label="Wichtigkeit">
+                <Segmented
+                  full
+                  value={String(d.priority) as '0' | '1' | '2' | '3'}
+                  onChange={(v) => set({ priority: Number(v) })}
+                  options={[
+                    { value: '0', label: 'Normal' },
+                    { value: '2', label: 'Wichtig' },
+                    { value: '3', label: 'Dringend' },
+                  ]}
+                />
+              </Field>
+            </>
+          ),
+        },
+        {
+          key: 'who',
+          label: 'Wer',
+          title: 'Wer kümmert sich?',
+          content: (
+            <>
+              <PersonPicker members={members} value={d.assignee} onChange={(v) => set({ assignee: v })} noneLabel="Offen" />
+              <ToggleRow
+                label="Privat"
+                sub={isWall ? undefined : 'Nur für dich sichtbar'}
+                checked={d.visibility === 'private'}
+                disabled={!acting}
+                onChange={(v) => set({ visibility: v ? 'private' : 'shared' })}
+              />
+            </>
+          ),
+        },
+        {
+          key: 'when',
+          label: 'Wann',
+          title: 'Bis wann?',
+          content: (
+            <>
+              <div className="wiz-quick">
+                {[
+                  ['Ohne Datum', null],
+                  ['Heute', 0],
+                  ['Morgen', 1],
+                  ['In 1 Woche', 7],
+                ].map(([l, n]) => {
+                  const v = n === null ? null : addDays(today(), n as number);
+                  return (
+                    <button key={l as string} type="button" className="chip" aria-pressed={d.dueDate === v} onClick={() => set({ dueDate: v, dueTime: v ? d.dueTime : null })}>
+                      {l}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid-2">
+                <Field label={d.rule ? 'Ab' : 'Datum'}>
+                  <input className="input" type="date" value={d.dueDate ?? ''} onChange={(e) => set({ dueDate: e.target.value || null })} />
+                </Field>
+                <Field label="Uhrzeit">
+                  <input className="input" type="time" value={d.dueTime ?? ''} disabled={!d.dueDate && !d.rule} onChange={(e) => set({ dueTime: e.target.value || null })} />
+                </Field>
+              </div>
+              <Field label="Wiederholen" help="„Nach Plan“: feste Termine (z. B. jeden Montag). „Ab Erledigung“: nächster Termin zählt ab dem Tag, an dem erledigt wurde – gut für Dinge wie „Bettwäsche alle 2 Wochen“.">
+                <RuleEditor value={d.rule} onChange={(rule) => set({ rule })} start={d.dueDate ?? today()} />
+              </Field>
+              {d.rule && (
+                <>
+                  <Segmented
+                    full
+                    value={d.basis}
+                    onChange={(basis) => set({ basis })}
+                    options={[
+                      { value: 'schedule', label: 'Nach Plan' },
+                      { value: 'completion', label: 'Ab Erledigung' },
+                    ]}
+                  />
+                  {members.length === 2 && <ToggleRow label="Abwechselnd zuständig" checked={d.rotate} onChange={(rotate) => set({ rotate })} />}
+                </>
+              )}
+              <ToggleRow label="Erinnern" checked={d.remind} onChange={(remind) => set({ remind })} help="Benachrichtigung bei Fälligkeit (Einstellungen → Benachrichtigungen)." />
+            </>
+          ),
+        },
+        {
+          key: 'more',
+          label: 'Details',
+          title: 'Noch etwas dazu?',
+          content: (
+            <>
+              <Field label="Teilaufgaben">{subtasks}</Field>
+              <Field label="Notiz">
+                <textarea className="textarea" value={d.description} onChange={(e) => set({ description: e.target.value })} />
+              </Field>
+              <Field label="Foto">
+                <PhotoField value={d.photo} onChange={(photo) => set({ photo })} privateFile={d.visibility === 'private'} />
+              </Field>
+              {task && <History type="task" id={task.id} />}
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }

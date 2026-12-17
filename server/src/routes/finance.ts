@@ -28,6 +28,7 @@ import { memberIds, memberName } from '../lib/auth';
 import { fileInfo, readFileBuf } from '../lib/files';
 import { getHousehold, householdTz, integrations } from '../lib/settings';
 import { logActivity } from '../lib/activity';
+import { partnerDid } from '../services/activity';
 import { notify } from '../services/notify';
 import { OcrError, localOcrAvailable, recognizeReceipt } from '../services/ocr';
 import {
@@ -43,8 +44,14 @@ import {
   type TxKind,
 } from '@shared/money';
 import { nextOccurrence, validateRule, type Rule } from '@shared/recurrence';
-import { addDays, todayIn } from '@shared/dates';
-import type { FinCategory, Goal, Receipt, ReceiptOcr, Recurring, Tx } from '@shared/types';
+import { addDays, diffDays, todayIn } from '@shared/dates';
+import type { FinAnalysis, FinCategory, Goal, Receipt, ReceiptOcr, Recurring, Tx } from '@shared/types';
+
+function addMonthKey(m: string, n: number): string {
+  const [y, mo] = m.split('-').map(Number);
+  const t = y * 12 + (mo - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+}
 
 // ---------------------------------------------------------------- Zeilen + DTOs
 
@@ -634,6 +641,7 @@ export async function financeRoutes(app: FastifyInstance) {
       return r;
     })();
     if (row.kind === 'expense') checkBudget(row.category_id, row.date);
+    if (row.visibility !== 'private') partnerDid(who ?? actor(req), 'money', `${row.description} ${formatMoney(row.amount)}`);
     emit(['finance']);
     return txDto(row);
   });
@@ -763,6 +771,113 @@ export async function financeRoutes(app: FastifyInstance) {
   });
 
   // ---------- Auswertung
+  // ---------- Auswertung: Einnahmen, Ausgaben, Bilanz je Monat/Jahr (Haushaltssicht, unabhängig davon wer zahlt)
+  app.get('/api/finance/analysis', async (req) => {
+    finAccess(req);
+    const q = parse(z.object({ period: z.enum(['month', 'year']).default('month'), at: z.string().regex(/^\d{4}(-\d{2})?$/).optional() }), req.query);
+    const tz = householdTz();
+    const now = todayIn(tz);
+    const key = q.at ? (q.period === 'month' ? q.at.slice(0, 7) : q.at.slice(0, 4)) : q.period === 'month' ? now.slice(0, 7) : now.slice(0, 4);
+    if (q.period === 'month' && key.length !== 7) throw badRequest('Monat erwartet (JJJJ-MM)');
+    const monthEnd = (m: string) => addDays(`${addMonthKey(m, 1)}-01`, -1);
+    const range = (k: string) => (k.length === 7 ? { from: `${k}-01`, to: monthEnd(k) } : { from: `${k}-01-01`, to: `${k}-12-31` });
+    const prevKey = key.length === 7 ? addMonthKey(key, -1) : String(Number(key) - 1);
+    const { from, to } = range(key);
+    const trendKeys = key.length === 7 ? Array.from({ length: 12 }, (_, i) => addMonthKey(key, i - 11)) : Array.from({ length: 12 }, (_, i) => `${key}-${String(i + 1).padStart(2, '0')}`);
+    const allFrom = [range(trendKeys[0]).from, range(prevKey).from, key.length === 7 ? range(addMonthKey(key, -6)).from : from].sort()[0];
+    const rows = activeTxs(allFrom, to).filter((r) => visibleTx(req, r) && r.status !== 'cancelled');
+    const catOf = (t: TxRow) => (t.kind === 'refund' && !t.category_id && t.refund_of ? (getTx(t.refund_of)?.category_id ?? null) : t.category_id);
+    const sum = (f: string, t: string) => {
+      let income = 0;
+      let expense = 0;
+      for (const r of rows) {
+        if (r.date < f || r.date > t) continue;
+        if (r.kind === 'income') income += r.amount;
+        else expense += spendOf(r);
+      }
+      return { income, expense, balance: income - expense };
+    };
+    const cur = sum(from, to);
+    const pr = range(prevKey);
+    const prev = { key: prevKey, ...sum(pr.from, pr.to) };
+    const inRange = rows.filter((r) => r.date >= from && r.date <= to);
+    const exp = new Map<string | null, { amount: number; prev: number; count: number }>();
+    const inc = new Map<string | null, { amount: number; count: number }>();
+    let fixed = 0;
+    for (const r of inRange) {
+      if (r.kind === 'income') {
+        const e = inc.get(r.category_id) ?? { amount: 0, count: 0 };
+        e.amount += r.amount;
+        e.count++;
+        inc.set(r.category_id, e);
+        continue;
+      }
+      const s = spendOf(r);
+      if (!s) continue;
+      if (r.recurring_id) fixed += s;
+      const c = catOf(r);
+      const e = exp.get(c) ?? { amount: 0, prev: 0, count: 0 };
+      e.amount += s;
+      e.count++;
+      exp.set(c, e);
+    }
+    for (const r of rows) {
+      if (r.date < pr.from || r.date > pr.to) continue;
+      const s = spendOf(r);
+      if (!s) continue;
+      const c = catOf(r);
+      const e = exp.get(c) ?? { amount: 0, prev: 0, count: 0 };
+      e.prev += s;
+      exp.set(c, e);
+    }
+    const trend = trendKeys.map((k) => {
+      const r = range(k);
+      const s = sum(r.from, r.to);
+      return { key: k, income: s.income, expense: s.expense };
+    });
+    let avgExpense: number | null = null;
+    let projected: number | null = null;
+    const daysTotal = diffDays(from, to) + 1;
+    const daysElapsed = now < from ? 0 : now > to ? daysTotal : diffDays(from, now) + 1;
+    if (key.length === 7) {
+      const before = Array.from({ length: 6 }, (_, i) => addMonthKey(key, -6 + i)).map((k) => sum(range(k).from, range(k).to).expense);
+      const withData = before.filter((v) => v > 0);
+      avgExpense = withData.length ? Math.round(withData.reduce((a, b) => a + b, 0) / withData.length) : null;
+      if (daysElapsed > 0 && daysElapsed < daysTotal) {
+        const variable = cur.expense - fixed;
+        projected = Math.round(fixed + (variable / daysElapsed) * daysTotal);
+      }
+    }
+    const largest = inRange
+      .filter((r) => r.kind === 'expense')
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5)
+      .map(txDto);
+    const result: FinAnalysis = {
+      period: q.period,
+      key,
+      from,
+      to,
+      ...cur,
+      savingsRate: cur.income > 0 ? Math.round((cur.balance / cur.income) * 1000) / 1000 : null,
+      prev,
+      fixed,
+      variable: cur.expense - fixed,
+      expenseByCategory: [...exp.entries()]
+        .filter(([, v]) => v.amount > 0 || v.prev > 0)
+        .map(([id, v]) => ({ id, ...v }))
+        .sort((a, b) => b.amount - a.amount),
+      incomeByCategory: [...inc.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amount - a.amount),
+      trend,
+      largest,
+      avgExpense,
+      projected,
+      daysElapsed,
+      daysTotal,
+    };
+    return result;
+  });
+
   app.get('/api/finance/report', async (req) => {
     finAccess(req);
     const q = parse(z.object({ year: z.coerce.number().int().min(2000).max(2100) }), req.query);

@@ -27,6 +27,7 @@ import { dayLabel, householdTz, today, timeOf } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
+import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
 
@@ -850,109 +851,149 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
 
   const showRule = !ev || ev.source === 'local' ? !(ev?.recurring && scope === 'one') : seriesEditable && scope === 'all';
 
+  const endBeforeStart = f.endDate < f.startDate || (!f.allDay && f.endDate === f.startDate && f.endTime < f.startTime);
+  const quickDays: Array<[string, DateStr]> = [
+    ['Heute', today()],
+    ['Morgen', addDays(today(), 1)],
+    ['Übermorgen', addDays(today(), 2)],
+  ];
+
   return (
-    <Sheet
-      open
-      onClose={onClose}
+    <Wizard
       title={ev ? 'Termin bearbeiten' : 'Neuer Termin'}
-      footer={
-        <div className="col" style={{ width: '100%', gap: 8 }}>
-          {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
-          <div className="row">
-            {ev?.recurring && (
-              <Segmented<'one' | 'all'>
-                value={scope}
-                onChange={setScope}
-                options={[
-                  { value: 'one', label: 'Nur dieser' },
-                  { value: 'all', label: 'Ganze Serie' },
-                ]}
-              />
-            )}
-            <span className="spacer" />
-            <Button variant="primary" onClick={() => void save()} loading={busy}>
-              Speichern
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      <input className="input input-big" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Titel" autoFocus={!ev} maxLength={200} />
-      {!ev && writableCals.length > 1 && (
-        <Field label="Kalender">
-          <Chips
-            value={f.calendarId}
-            onChange={(v) => set('calendarId', v)}
-            options={writableCals.map((c) => ({ value: c.id, label: c.source === 'local' ? 'Gemeinsam (App)' : c.name, color: c.color }))}
+      editing={!!ev}
+      busy={busy}
+      error={err}
+      onClose={onClose}
+      onFinish={() => void save()}
+      finishLabel={ev ? 'Speichern' : 'Termin anlegen'}
+      footExtra={
+        ev?.recurring ? (
+          <Segmented<'one' | 'all'>
+            full
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'one', label: 'Nur dieser' },
+              { value: 'all', label: 'Ganze Serie' },
+            ]}
           />
-        </Field>
-      )}
-      <ToggleRow label="Ganztägig" checked={f.allDay} onChange={(v) => set('allDay', v)} />
-      <div className="col" style={{ gap: 10 }}>
-        <Field label="Beginn">
-          <div className={f.allDay ? undefined : 'dt-row'}>
-            <input className="input" type="date" value={f.startDate} onChange={(e) => e.target.value && changeStart(e.target.value, f.startTime)} />
-            {!f.allDay && <input className="input" type="time" value={f.startTime} onChange={(e) => e.target.value && changeStart(f.startDate, e.target.value)} />}
-          </div>
-        </Field>
-        <Field label="Ende">
-          <div className={f.allDay ? undefined : 'dt-row'}>
-            <input className="input" type="date" value={f.endDate} min={f.startDate} onChange={(e) => e.target.value && set('endDate', e.target.value)} />
-            {!f.allDay && <input className="input" type="time" value={f.endTime} onChange={(e) => e.target.value && set('endTime', e.target.value)} />}
-          </div>
-        </Field>
-      </div>
-      {showRule && (
-        <Field label="Wiederholung">
-          <RuleEditor value={f.rule} onChange={(r) => set('rule', r)} start={f.startDate} />
-        </Field>
-      )}
-      {!isGoogle && members.length > 1 && (
-        <Field label="Für">
-          <PersonPicker members={members} value={f.responsible} onChange={(v) => set('responsible', v)} noneLabel="Haushalt" />
-        </Field>
-      )}
-      <Field label="Ort">
-        <input className="input" value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="optional" maxLength={300} />
-      </Field>
-      <Field label="Erinnerung">
-        <Chips
-          multi
-          value={f.reminders.map(String)}
-          onChange={(v) => {
-            const n = Number(v);
-            set('reminders', f.reminders.includes(n) ? f.reminders.filter((x) => x !== n) : [...f.reminders, n].sort((a, b) => a - b).slice(0, 5));
-          }}
-          options={REMINDERS.map((m) => ({ value: String(m), label: reminderLabel(m) }))}
-        />
-      </Field>
-      <ToggleRow
-        label="Privat"
-        icon="lock"
-        checked={f.private}
-        onChange={(v) => set('private', v)}
-        help="Die andere Person sieht nur „Beschäftigt“ – je nach Kalender-Freigabe. Am Wandtablet gilt die Einstellung des Geräts."
-        disabled={me.kind === 'wall' && !acting}
-      />
-      <details className="more">
-        <summary>
-          <Icon name="chevron-right" size={16} /> Mehr
-        </summary>
-        <div className="col">
-          <Field label="Notiz">
-            <textarea className="textarea" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
-          </Field>
-          <Field label="Zeitzone" help="Für Termine an einem anderen Ort, z. B. ein Flug. Angezeigt wird immer in der Zeit des Haushalts.">
-            <input className="input" list="tz-list" value={f.tz} onChange={(e) => set('tz', e.target.value)} />
-            <datalist id="tz-list">
-              {TZ_SUGGEST.map((z) => (
-                <option key={z} value={z} />
-              ))}
-            </datalist>
-          </Field>
-        </div>
-      </details>
-    </Sheet>
+        ) : undefined
+      }
+      steps={[
+        {
+          key: 'what',
+          label: 'Was',
+          title: 'Worum geht es?',
+          valid: !!f.title.trim(),
+          content: (
+            <>
+              <input className="input wiz-big" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Zahnarzt" aria-label="Titel" maxLength={200} />
+              <Field label="Ort">
+                <input className="input" value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="optional" maxLength={300} />
+              </Field>
+              {!ev && writableCals.length > 1 && (
+                <Field label="Kalender">
+                  <Chips
+                    value={f.calendarId}
+                    onChange={(v) => set('calendarId', v)}
+                    options={writableCals.map((c) => ({ value: c.id, label: c.source === 'local' ? 'Gemeinsam (App)' : c.name, color: c.color }))}
+                  />
+                </Field>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'when',
+          label: 'Wann',
+          title: 'Wann ist es?',
+          valid: !endBeforeStart,
+          content: (
+            <>
+              <div className="wiz-quick">
+                {quickDays.map(([l, d]) => (
+                  <button key={l} type="button" className="chip" aria-pressed={f.startDate === d} onClick={() => changeStart(d, f.startTime)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <ToggleRow label="Ganztägig" checked={f.allDay} onChange={(v) => set('allDay', v)} />
+              <Field label="Beginn">
+                <div className={f.allDay ? undefined : 'dt-row'}>
+                  <input className="input" type="date" value={f.startDate} onChange={(e) => e.target.value && changeStart(e.target.value, f.startTime)} />
+                  {!f.allDay && <input className="input" type="time" value={f.startTime} onChange={(e) => e.target.value && changeStart(f.startDate, e.target.value)} />}
+                </div>
+              </Field>
+              <Field label="Ende" error={endBeforeStart ? 'Ende liegt vor dem Beginn' : null}>
+                <div className={f.allDay ? undefined : 'dt-row'}>
+                  <input className="input" type="date" value={f.endDate} min={f.startDate} onChange={(e) => e.target.value && set('endDate', e.target.value)} />
+                  {!f.allDay && <input className="input" type="time" value={f.endTime} onChange={(e) => e.target.value && set('endTime', e.target.value)} />}
+                </div>
+              </Field>
+              {showRule && (
+                <Field label="Wiederholung">
+                  <RuleEditor value={f.rule} onChange={(r) => set('rule', r)} start={f.startDate} />
+                </Field>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'who',
+          label: 'Wer',
+          title: 'Für wen und wann erinnern?',
+          content: (
+            <>
+              {!isGoogle && members.length > 1 && (
+                <Field label="Für">
+                  <PersonPicker members={members} value={f.responsible} onChange={(v) => set('responsible', v)} noneLabel="Haushalt" />
+                </Field>
+              )}
+              <Field label="Erinnerung">
+                <Chips
+                  multi
+                  value={f.reminders.map(String)}
+                  onChange={(v) => {
+                    const n = Number(v);
+                    set('reminders', f.reminders.includes(n) ? f.reminders.filter((x) => x !== n) : [...f.reminders, n].sort((a, b) => a - b).slice(0, 5));
+                  }}
+                  options={REMINDERS.map((m) => ({ value: String(m), label: reminderLabel(m) }))}
+                />
+              </Field>
+              <ToggleRow
+                label="Privat"
+                icon="lock"
+                checked={f.private}
+                onChange={(v) => set('private', v)}
+                help="Die andere Person sieht nur „Beschäftigt“ – je nach Kalender-Freigabe. Am Wandtablet gilt die Einstellung des Geräts."
+                disabled={me.kind === 'wall' && !acting}
+              />
+            </>
+          ),
+        },
+        {
+          key: 'more',
+          label: 'Details',
+          title: 'Noch etwas dazu?',
+          content: (
+            <>
+              <Field label="Notiz">
+                <textarea className="textarea" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
+              </Field>
+              <Field label="Zeitzone" help="Für Termine an einem anderen Ort, z. B. ein Flug. Angezeigt wird immer in der Zeit des Haushalts.">
+                <input className="input" list="tz-list" value={f.tz} onChange={(e) => set('tz', e.target.value)} />
+                <datalist id="tz-list">
+                  {TZ_SUGGEST.map((z) => (
+                    <option key={z} value={z} />
+                  ))}
+                </datalist>
+              </Field>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 

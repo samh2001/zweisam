@@ -11,9 +11,10 @@ import { useSession } from '../../lib/session';
 import { ago, bytes, today } from '../../lib/format';
 import { toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
+import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
-import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 
 const PIN_COLORS = ['yellow', 'pink', 'blue', 'green', 'orange', 'purple', 'white'];
@@ -151,57 +152,68 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
     setBusy(false);
     if (r.ok || r.queued) onClose();
   };
+  const removePin = async () => {
+    if (!pin) return;
+    removeFromList<Pin>(['pins'], pin.id);
+    onClose();
+    await act('DELETE', `/api/pins/${pin.id}`, undefined, {
+      topics: ['pins'],
+      label: 'Notiz löschen',
+      queue: true,
+      ok: 'Notiz entfernt',
+      undo: () => void act('POST', `/api/pins/${pin.id}/restore`, {}, { topics: ['pins'], label: 'Wiederherstellen' }),
+    });
+  };
   return (
-    <Sheet
-      open
+    <Wizard
+      title={pin ? 'Notiz bearbeiten' : 'Neue Notiz'}
+      editing={!!pin}
+      busy={busy}
       onClose={onClose}
-      title={pin ? 'Notiz' : 'Neue Notiz'}
-      footer={
-        <>
-          {pin && (
-            <IconButton
-              icon="trash-2"
-              label="Löschen"
-              onClick={async () => {
-                removeFromList<Pin>(['pins'], pin.id);
-                onClose();
-                await act('DELETE', `/api/pins/${pin.id}`, undefined, {
-                  topics: ['pins'],
-                  label: 'Notiz löschen',
-                  queue: true,
-                  ok: 'Notiz entfernt',
-                  undo: () => void act('POST', `/api/pins/${pin.id}/restore`, {}, { topics: ['pins'], label: 'Wiederherstellen' }),
-                });
-              }}
-            />
-          )}
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!d.text.trim() && !d.photo}>
-            Anpinnen
-          </Button>
-        </>
-      }
-    >
-      <textarea className="textarea" style={{ background: PIN_HEX[d.color], color: '#2c2a1f', minHeight: 140, fontSize: '1.05rem' }} value={d.text} autoFocus={!pin} placeholder="Notiz …" onChange={(e) => setD({ ...d, text: e.target.value })} maxLength={1000} />
-      <div className="swatches">
-        {PIN_COLORS.map((c) => (
-          <button key={c} type="button" className="swatch" style={{ background: PIN_HEX[c] }} aria-pressed={d.color === c} aria-label={c} onClick={() => setD({ ...d, color: c })} />
-        ))}
-      </div>
-      <Field label="Foto">
-        <PhotoField value={d.photo} onChange={(photo) => setD({ ...d, photo })} />
-      </Field>
-      <Field label="Für">
-        <PersonPicker members={members} value={d.forUser} allowBoth={false} noneLabel="Beide" onChange={(v) => setD({ ...d, forUser: v as string | null })} />
-      </Field>
-      <Field label="Bis (danach automatisch ausgeblendet)">
-        <div className="row">
-          <input className="input" type="date" value={d.expiresAt ?? ''} min={today()} onChange={(e) => setD({ ...d, expiresAt: e.target.value || null })} />
-          {d.expiresAt && <IconButton icon="x" label="Ohne Ablauf" onClick={() => setD({ ...d, expiresAt: null })} />}
-        </div>
-      </Field>
-      <ToggleRow label="Oben anheften" checked={d.pinned} onChange={(pinned) => setD({ ...d, pinned })} />
-    </Sheet>
+      onFinish={() => void save()}
+      onDelete={pin ? () => void removePin() : undefined}
+      finishLabel="Anpinnen"
+      steps={[
+        {
+          key: 'text',
+          label: 'Notiz',
+          title: 'Was möchtest du anpinnen?',
+          valid: !!d.text.trim() || !!d.photo,
+          content: (
+            <>
+              <textarea className="textarea" style={{ background: PIN_HEX[d.color], color: '#2c2a1f', minHeight: 140, fontSize: '1.05rem' }} value={d.text} placeholder="Notiz …" aria-label="Notiz" onChange={(e) => setD({ ...d, text: e.target.value })} maxLength={1000} />
+              <div className="swatches">
+                {PIN_COLORS.map((c) => (
+                  <button key={c} type="button" className="swatch" style={{ background: PIN_HEX[c] }} aria-pressed={d.color === c} aria-label={c} onClick={() => setD({ ...d, color: c })} />
+                ))}
+              </div>
+              <Field label="Foto">
+                <PhotoField value={d.photo} onChange={(photo) => setD({ ...d, photo })} />
+              </Field>
+            </>
+          ),
+        },
+        {
+          key: 'who',
+          label: 'Für wen',
+          title: 'Für wen und wie lange?',
+          content: (
+            <>
+              <Field label="Für">
+                <PersonPicker members={members} value={d.forUser} allowBoth={false} noneLabel="Beide" onChange={(v) => setD({ ...d, forUser: v as string | null })} />
+              </Field>
+              <Field label="Bis (danach automatisch ausgeblendet)">
+                <div className="row">
+                  <input className="input" type="date" value={d.expiresAt ?? ''} min={today()} onChange={(e) => setD({ ...d, expiresAt: e.target.value || null })} />
+                  {d.expiresAt && <IconButton icon="x" label="Ohne Ablauf" onClick={() => setD({ ...d, expiresAt: null })} />}
+                </div>
+              </Field>
+              <ToggleRow label="Oben anheften" checked={d.pinned} onChange={(pinned) => setD({ ...d, pinned })} />
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -311,63 +323,84 @@ function CountdownSheet({ cd, onClose }: { cd: Countdown | null; onClose: () => 
       : await act('POST', '/api/countdowns', { ...d, id: uuid() }, { topics: ['countdowns'], label: 'Countdown', queue: true, ok: 'Countdown angelegt' });
     if (r.ok || r.queued) onClose();
   };
+  const removeCd = async () => {
+    if (!cd) return;
+    const r = await act('DELETE', `/api/countdowns/${cd.id}`, undefined, {
+      topics: ['countdowns'],
+      label: 'Countdown löschen',
+      ok: 'Gelöscht',
+      undo: () => void act('POST', `/api/countdowns/${cd.id}/restore`, {}, { topics: ['countdowns'], label: 'Wiederherstellen' }),
+    });
+    if (r.ok) onClose();
+  };
   return (
-    <Sheet
-      open
+    <Wizard
+      title={cd ? 'Countdown bearbeiten' : 'Neuer Countdown'}
+      editing={!!cd}
       onClose={onClose}
-      title={cd ? cd.title : 'Neuer Countdown'}
-      footer={
-        <>
-          {cd && (
-            <IconButton
-              icon="trash-2"
-              label="Löschen"
-              onClick={async () => {
-                const r = await act('DELETE', `/api/countdowns/${cd.id}`, undefined, {
-                  topics: ['countdowns'],
-                  label: 'Countdown löschen',
-                  ok: 'Gelöscht',
-                  undo: () => void act('POST', `/api/countdowns/${cd.id}/restore`, {}, { topics: ['countdowns'], label: 'Wiederherstellen' }),
-                });
-                if (r.ok) onClose();
-              }}
-            />
-          )}
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" onClick={() => void save()} disabled={!d.title.trim() || !d.date}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <Segmented
-        full
-        value={d.kind}
-        onChange={(kind) => setD({ ...d, kind, icon: KINDS[kind].icon, yearly: kind === 'birthday' || kind === 'anniversary' ? true : kind === 'vacation' ? false : d.yearly })}
-        options={(Object.keys(KINDS) as Countdown['kind'][]).map((k) => ({ value: k, label: KINDS[k].label }))}
-      />
-      <Field label="Titel">
-        <input className="input" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={d.kind === 'vacation' ? 'z. B. Sommerurlaub Italien' : d.kind === 'birthday' ? 'z. B. Mama' : ''} />
-      </Field>
-      <Field label={d.kind === 'birthday' ? 'Geburtsdatum' : 'Datum'}>
-        <input className="input" type="date" value={d.date} onChange={(e) => setD({ ...d, date: e.target.value })} />
-      </Field>
-      <ToggleRow label="Jedes Jahr" checked={d.yearly} onChange={(yearly) => setD({ ...d, yearly })} />
-      {(d.kind === 'birthday' || d.kind === 'anniversary') && (
-        <Field label="Gehört zu">
-          <PersonPicker members={members} value={d.personId} allowBoth={false} noneLabel="Niemand von uns" onChange={(v) => setD({ ...d, personId: v as string | null })} />
-        </Field>
-      )}
-      <Field label="Farbe">
-        <Swatches value={d.color} colors={COLORS} onChange={(color) => setD({ ...d, color })} />
-      </Field>
-      <details className="more">
-        <summary>
-          <Icon name="chevron-right" size={16} /> Symbol
-        </summary>
-        <IconPick value={d.icon} onChange={(icon) => setD({ ...d, icon })} icons={PICKABLE} />
-      </details>
-    </Sheet>
+      onFinish={() => void save()}
+      onDelete={cd ? () => void removeCd() : undefined}
+      finishLabel={cd ? 'Speichern' : 'Countdown anlegen'}
+      steps={[
+        {
+          key: 'kind',
+          label: 'Art',
+          title: 'Worauf freut ihr euch?',
+          valid: !!d.title.trim(),
+          content: (
+            <>
+              <div className="wiz-tiles">
+                {(Object.keys(KINDS) as Countdown['kind'][]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className="wiz-tile"
+                    aria-pressed={d.kind === k}
+                    onClick={() => setD({ ...d, kind: k, icon: KINDS[k].icon, yearly: k === 'birthday' || k === 'anniversary' ? true : k === 'vacation' ? false : d.yearly })}
+                  >
+                    <Icon name={KINDS[k].icon} size={20} />
+                    <span className="strong">{KINDS[k].label}</span>
+                  </button>
+                ))}
+              </div>
+              <input className="input wiz-big" value={d.title} aria-label="Titel" onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={d.kind === 'vacation' ? 'z. B. Sommerurlaub Italien' : d.kind === 'birthday' ? 'z. B. Mama' : 'Titel'} />
+            </>
+          ),
+        },
+        {
+          key: 'when',
+          label: 'Wann',
+          title: d.kind === 'birthday' ? 'Wann ist der Geburtstag?' : 'Wann ist es so weit?',
+          valid: !!d.date,
+          content: (
+            <>
+              <input className="input" type="date" aria-label="Datum" value={d.date} onChange={(e) => setD({ ...d, date: e.target.value })} />
+              <ToggleRow label="Jedes Jahr" checked={d.yearly} onChange={(yearly) => setD({ ...d, yearly })} />
+              {(d.kind === 'birthday' || d.kind === 'anniversary') && (
+                <Field label="Gehört zu">
+                  <PersonPicker members={members} value={d.personId} allowBoth={false} noneLabel="Niemand von uns" onChange={(v) => setD({ ...d, personId: v as string | null })} />
+                </Field>
+              )}
+            </>
+          ),
+        },
+        {
+          key: 'look',
+          label: 'Aussehen',
+          title: 'Wie soll es aussehen?',
+          content: (
+            <>
+              <Field label="Farbe">
+                <Swatches value={d.color} colors={COLORS} onChange={(color) => setD({ ...d, color })} />
+              </Field>
+              <Field label="Symbol">
+                <IconPick value={d.icon} onChange={(icon) => setD({ ...d, icon })} icons={PICKABLE} />
+              </Field>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 

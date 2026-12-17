@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import type { DesignSettings, HouseholdSettings, ModuleKey, StarMilestone } from '@shared/settings';
-import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, sortMilestones } from '@shared/settings';
+import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, fullOrder, sortMilestones } from '@shared/settings';
 import { STATES } from '@shared/holidays';
 import { act } from '../../lib/actions';
 import { api } from '../../lib/api';
@@ -490,8 +490,10 @@ function Household() {
   const [tz, setTz] = useState(h.timezone);
   const [geoQ, setGeoQ] = useState('');
   const [geo, setGeo] = useState<GeoResult[] | null>(null);
-  const [order, setOrder] = useState<ModuleKey[]>(h.nav.order);
-  useEffect(() => setOrder(h.nav.order), [h.nav.order]);
+  // Finanzen stecken im Büro → kein eigener Menüeintrag
+  const menuOrder = (o: ModuleKey[]) => fullOrder(o).filter((k) => k !== 'finance');
+  const [order, setOrder] = useState<ModuleKey[]>(menuOrder(h.nav.order));
+  useEffect(() => setOrder(menuOrder(h.nav.order)), [h.nav.order]);
   const search = async () => {
     if (geoQ.trim().length < 2) return;
     try {

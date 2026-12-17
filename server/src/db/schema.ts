@@ -576,4 +576,18 @@ export const MIGRATIONS: string[] = [
     active_until TEXT
   );
   `,
+  // 6: Push immer: Ruhezeit aus und Push-Kanal für alle Arten an (gespeicherte Einstellungen); Standort
+  `
+  UPDATE user_settings SET value = json_set(value, '$.quiet.enabled', json('false'), '$.types.calendar.channels.push', json('true'), '$.types.waste.channels.push', json('true'), '$.types.task.channels.push', json('true'), '$.types.case.channels.push', json('true'), '$.types.case_reminder.channels.push', json('true'), '$.types.star.channels.push', json('true'), '$.types.finance.channels.push', json('true'), '$.types.board.channels.push', json('true'), '$.types.shopping.channels.push', json('true'), '$.types.assigned.channels.push', json('true'), '$.types.partner_event.channels.push', json('true'), '$.types.chat.channels.push', json('true'))
+    WHERE key = 'notify' AND json_valid(value);
+  CREATE TABLE locations (
+    user_id TEXT PRIMARY KEY,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    accuracy REAL,
+    battery REAL,
+    charging INTEGER,
+    at TEXT NOT NULL
+  );
+  `,
 ];
