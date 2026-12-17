@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 import { reportServiceWorkerError } from './lib/cert';
+import { ErrorBoundary, reloadOnce } from './ui/ErrorBoundary';
 
 declare global {
   const __BUILD__: string;
@@ -10,9 +11,16 @@ declare global {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
+
+// Nach einem Server-Update fehlen alte Programmteile → neu laden statt weißer Seite
+window.addEventListener('vite:preloadError', (e) => {
+  if (reloadOnce()) e.preventDefault();
+});
 
 // Offline-Fähigkeit und Push (nur über https bzw. localhost möglich)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

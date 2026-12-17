@@ -13,6 +13,7 @@ import { applyTheme } from './lib/theme';
 import { defaultDesign } from '@shared/settings';
 import { Shell } from './shell/Shell';
 import { ConfirmHost, Toasts } from './ui/kit';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Login } from './pages/auth/Login';
 import { SetupWizard } from './pages/auth/Setup';
 import { InvitePage } from './pages/auth/Invite';
@@ -182,7 +183,9 @@ function Gate() {
 }
 
 function Lazy({ el }: { el: React.ReactNode }) {
+  const loc = useLocation();
   return (
+    <ErrorBoundary resetKey={loc.pathname}>
     <Suspense
       fallback={
         <div className="center" style={{ minHeight: '40vh' }}>
@@ -192,6 +195,7 @@ function Lazy({ el }: { el: React.ReactNode }) {
     >
       {el}
     </Suspense>
+    </ErrorBoundary>
   );
 }
 

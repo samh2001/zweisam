@@ -14,6 +14,7 @@ import { ago } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useCertProblem } from '../lib/cert';
 import { isStandalone, subscribePush } from '../lib/push';
 import { api, errorText } from '../lib/api';
@@ -46,6 +47,7 @@ export function useModules(): ModuleKey[] {
 export function Shell() {
   const { isWall, me } = useSession();
   const modules = useModules();
+  const loc = useLocation();
   useEffect(() => unlockAudio(), []);
   const unread = useApi<{ unread: number }>(['notifications', 'unread'], isWall ? null : '/api/notifications/unread', { refetchInterval: 120_000 });
   const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall || !me.user ? null : '/api/chat/unread', { refetchInterval: 120_000 });
@@ -56,7 +58,9 @@ export function Shell() {
       <Rail modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
       <main className="main" id="main">
         {isWall && <WallTopbar />}
-        <Outlet />
+        <ErrorBoundary resetKey={loc.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
       <BottomNav modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
       <StatusStrip />

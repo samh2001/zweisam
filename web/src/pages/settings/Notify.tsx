@@ -29,21 +29,22 @@ export function NotifySettings() {
   }, [prefs.data]);
 
   if (isWall && !acting) return <div className="card small muted">Bitte oben eine Person wählen.</div>;
-  if (prefs.isLoading || !p) return prefs.error ? <ErrorBox error={prefs.error} retry={() => void prefs.refetch()} /> : <Skeleton rows={5} />;
+  if (prefs.isLoading || !p || typeof p !== 'object' || !p.types) return prefs.error ? <ErrorBox error={prefs.error} retry={() => void prefs.refetch()} /> : <Skeleton rows={5} />;
 
   const save = (next: NotifyPrefs) => {
     setP(next);
     void act('PUT', '/api/notify/prefs', next, { topics: ['notify'], label: 'Benachrichtigungen', ok: 'Gespeichert' });
   };
   const setType = (t: NotifType, patch: Partial<NotifyPrefs['types'][NotifType]>) => save({ ...p, types: { ...p.types, [t]: { ...p.types[t], ...patch } } });
-  const ch = channels.data;
+  // nur gültige Antwort verwenden (alter/defekter Zwischenspeicher darf die Seite nicht leeren)
+  const ch = channels.data && typeof channels.data === 'object' && channels.data.push && channels.data.whatsapp ? channels.data : undefined;
   const wa = !!ch?.whatsapp.available && !!ch.whatsapp.phone && !!ch.whatsapp.consent;
 
   return (
     <div className="col" style={{ gap: 16 }}>
       {!isWall && <PushCard ch={ch} refetch={() => void channels.refetch()} />}
       {!isWall && ch?.whatsapp.available && <WhatsAppCard ch={ch} refetch={() => void channels.refetch()} />}
-      {(ch?.recentFailures.length ?? 0) > 0 && (
+      {(ch?.recentFailures?.length ?? 0) > 0 && (
         <div className="banner warn small">
           <Icon name="alert" size={16} />
           <span className="grow">
@@ -57,6 +58,7 @@ export function NotifySettings() {
         {(Object.keys(NOTIF_TYPES) as NotifType[]).map((t) => {
           const tp = p.types[t];
           const meta = NOTIF_TYPES[t];
+          if (!tp) return null;
           return (
             <div key={t} className="notif-type">
               <ToggleRow label={meta.label} sub={meta.hint} checked={tp.enabled} onChange={(enabled) => setType(t, { enabled })} />

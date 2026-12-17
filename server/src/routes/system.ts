@@ -10,11 +10,20 @@ import { fileInfo, filePath, storeFile } from '../lib/files';
 import { geocode, weatherFor } from '../services/weather';
 import { getHousehold } from '../lib/settings';
 import { isSetUp } from './auth';
+import { limitHit } from '../lib/auth';
 
 export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/health', async () => {
     db().prepare('SELECT 1').get();
     return { ok: true, version: config.version };
+  });
+
+  /** Absturz einer Seite im Browser → ins Serverprotokoll (für die Fehlersuche, ohne Inhalte) */
+  app.post('/api/client-error', async (req) => {
+    if (!req.auth || limitHit(`clienterr:${req.ip}`, 20, 10 * 60_000)) return { ok: true };
+    const b = parse(z.object({ message: z.string().max(500), stack: z.string().max(2000).optional(), path: z.string().max(200).optional() }), req.body);
+    req.log.warn({ clientError: b }, 'Seite im Browser abgestürzt');
+    return { ok: true };
   });
 
   app.get('/api/version', async () => ({ version: config.version, setUp: isSetUp() }));

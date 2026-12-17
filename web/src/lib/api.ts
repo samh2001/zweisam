@@ -91,6 +91,11 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
     throw new ApiError(res.status, j.error, j.message ?? 'Dienst nicht verfügbar');
   }
   const ct = res.headers.get('content-type') ?? '';
+  // Eine Seite (HTML) statt Daten – z. B. von einem Zwischenspeicher oder Proxy beim Server-Update – nie als Daten übernehmen
+  if (url.startsWith('/api/') && ct.includes('text/html')) {
+    console.warn('HTML statt Daten', url, res.status, res.url, res.type, res.redirected);
+    throw new OfflineError();
+  }
   const data = ct.includes('json') ? await res.json().catch(() => null) : await res.text();
   if (!res.ok) {
     const j = (data ?? {}) as { error?: string; message?: string; details?: unknown };
