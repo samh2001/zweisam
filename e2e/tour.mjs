@@ -41,6 +41,23 @@ export async function runTour(c) {
     const pr = await tour(A, 'handy', PAGES);
     assert(pr.length === 0, pr.join('\n'));
   });
+  await check('Kalender-Woche am Handy: Tage bleiben beim Scrollen oben stehen', async () => {
+    await A.goto(A.url().replace(/^(https?:\/\/[^/]+).*$/, '$1') + '/kalender');
+    await A.getByRole('button', { name: 'Woche', exact: true }).click();
+    const sc = A.locator('.tl-scroll');
+    await sc.waitFor({ timeout: 5000 });
+    await sc.evaluate((el) => (el.scrollTop = 0));
+    await A.waitForTimeout(200);
+    const head0 = await A.locator('.tl-head').nth(1).boundingBox();
+    await sc.evaluate((el) => (el.scrollTop = 400));
+    await A.waitForTimeout(200);
+    const head1 = await A.locator('.tl-head').nth(1).boundingBox();
+    const box = await sc.boundingBox();
+    assert(head0 && head1 && Math.abs(head0.y - head1.y) < 2, `Tageszeile verschoben: ${head0?.y} → ${head1?.y}`);
+    assert(box && box.y + box.height <= 844 - 60, `Woche zu lang: endet bei ${box && box.y + box.height}`);
+    await shot(A, 'handy-kalender-woche');
+    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+  });
   await check('Wandtablet quer 1280×800: alle Bereiche ohne Überlappung/Überlauf', async () => {
     const pr = await tour(
       W,

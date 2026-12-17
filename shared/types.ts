@@ -1,7 +1,7 @@
 /** Datenobjekte zwischen Server und Oberfläche. */
 import type { DateStr } from './dates';
 import type { Rule } from './recurrence';
-import type { HouseholdSettings, ModuleKey, NotifyPrefs, WallSettings, NotifType } from './settings';
+import type { DesignSettings, HouseholdSettings, ModuleKey, NotifyPrefs, WallSettings, NotifType } from './settings';
 import type { Cents, SplitSpec, TxKind, TxItem } from './money';
 import type { FormDef } from './forms';
 import type { WasteException, WasteSchedule, WasteType, Pickup } from './waste';
@@ -44,6 +44,8 @@ export interface Me {
   device: { id: string; name: string; settings: WallSettings } | null;
   members: Person[];
   household: HouseholdSettings;
+  /** eigenes Aussehen der angemeldeten Person (null = wie der Haushalt) */
+  design: DesignSettings | null;
   features: Features;
   /** Personen, die am Wandtablet gerade per PIN bestätigt sind */
   elevated: string[];
@@ -219,6 +221,20 @@ export interface Meal {
 }
 
 // ---------------------------------------------------------------- Sterne
+
+export interface ChatMessage {
+  id: string;
+  from: string;
+  kind: 'text' | 'image' | 'video' | 'drawing';
+  text: string | null;
+  file: { id: string; mime: string; size: number } | null;
+  replyTo: string | null;
+  /** Person → Emoji */
+  reactions: Record<string, string>;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+}
 
 export interface Star {
   id: string;

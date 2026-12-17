@@ -11,7 +11,7 @@ import { useSession } from '../../lib/session';
 import { ago, dayLabel, today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, Empty, Field, Menu, PersonPicker, Segmented, Sheet, Skeleton, Toggle } from '../../ui/kit';
+import { Avatar, Button, Chips, Empty, Field, Menu, PersonPicker, Segmented, Sheet, Skeleton, Toggle, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 
 export function useCases() {
@@ -210,7 +210,7 @@ export function CaseFields({ def, data, onChange, readOnly }: { def: FormDef; da
       case 'number':
         return (
           <Field key={f.id} label={label}>
-            <input className="input" inputMode="decimal" value={v === undefined || v === null ? '' : String(v)} placeholder={f.placeholder} onChange={(e) => set(f.id, e.target.value === '' ? null : Number(e.target.value.replace(',', '.')))} />
+            <NumInput decimals nullable value={typeof v === 'number' ? v : null} placeholder={f.placeholder ?? undefined} onChange={(n) => set(f.id, n)} />
           </Field>
         );
       case 'date':

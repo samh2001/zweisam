@@ -5,6 +5,7 @@ import {
   defaultHousehold,
   defaultNotifyPrefs,
   mergeDefaults,
+  type DesignSettings,
   type HouseholdSettings,
   type NotifyPrefs,
 } from '@shared/settings';
@@ -32,6 +33,13 @@ export function getUserSetting<T>(userId: string, key: string, def: T): T {
     | { value: string }
     | undefined;
   return mergeDefaults(def, json(row?.value, null));
+}
+
+/** Eigenes Aussehen einer Person (null = wie der Haushalt) */
+export function userDesign(userId: string): DesignSettings | null {
+  const row = db().prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'design'").get(userId) as { value: string } | undefined;
+  if (!row) return null;
+  return mergeDefaults(getHousehold().design, json(row.value, null));
 }
 
 export function setUserSetting(userId: string, key: string, value: unknown) {

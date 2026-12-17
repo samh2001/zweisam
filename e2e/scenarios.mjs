@@ -245,6 +245,75 @@ export async function runScenarios(c) {
     await B.locator('.nb-star').first().waitFor({ timeout: 6000 });
   });
 
+  await check('Stern lange drücken → Bearbeiten; Zwischenziel als Linie auf dem Board', async () => {
+    const r = await api(A, 'PATCH', '/api/settings/household', { stars: { milestones: [{ at: 1, label: 'Ein Kuss' }, { at: 5, label: 'Kino nach Wahl' }], milestoneScope: 'total' } });
+    assert(r.status === 200, `Zwischenziele ${r.status}`);
+    await go(B, '/sterne');
+    await B.locator('.nb-star').first().click({ button: 'right' });
+    await B.getByRole('menuitem', { name: 'Bearbeiten' }).click();
+    const sh = B.locator('.sheet').last();
+    await sh.getByPlaceholder('Oder eigener Grund').fill('Fahrrad geflickt');
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await waitFor(async () => (await api(B, 'GET', '/api/stars')).json.stars.some((x) => x.reason === 'Fahrrad geflickt'), { msg: 'Stern nicht geändert' });
+    await B.locator('.nb-mark', { hasText: '1' }).first().waitFor({ timeout: 5000 });
+    await B.locator('.nb-next', { hasText: 'Kino nach Wahl' }).first().waitFor({ timeout: 5000 });
+    await shot(B, 'handy-sterne-zwischenziel');
+  });
+
+  console.log('\nChat');
+  await check('Chat: Nachricht kommt sofort an, Reaktion, Wandtablet ohne Chat', async () => {
+    await go(A, '/chat');
+    await go(B, '/chat');
+    await A.getByLabel('Nachricht', { exact: true }).fill('Hallo Sam 👋 Kino heute?');
+    await A.getByRole('button', { name: 'Senden' }).click();
+    const got = B.locator('.msg.theirs', { hasText: 'Kino heute?' });
+    await got.waitFor({ timeout: 6000 });
+    await got.locator('.bubble').click({ button: 'right' });
+    await B.getByRole('button', { name: 'Reaktion ❤️' }).click();
+    await A.locator('.msg.mine .msg-reacts', { hasText: '❤️' }).waitFor({ timeout: 6000 });
+    await B.getByLabel('Nachricht', { exact: true }).fill('Ja! 🎬');
+    await B.getByRole('button', { name: 'Senden' }).click();
+    await A.locator('.msg.theirs', { hasText: 'Ja!' }).waitFor({ timeout: 6000 });
+    await go(W, '/');
+    assert((await W.locator('.rail a', { hasText: 'Chat' }).count()) === 0, 'Wand zeigt Chat');
+  });
+
+  await check('Chat: Zeichnung malen (Farbe, Rückgängig) und senden', async () => {
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Zeichnen' }).click();
+    const cv = A.locator('.draw-live');
+    await cv.waitFor();
+    const b = await cv.boundingBox();
+    const stroke = async (pts) => {
+      await A.mouse.move(b.x + pts[0][0], b.y + pts[0][1]);
+      await A.mouse.down();
+      for (const [x, y] of pts.slice(1)) await A.mouse.move(b.x + x, b.y + y, { steps: 4 });
+      await A.mouse.up();
+    };
+    await stroke([[60, 120], [120, 80], [180, 120], [120, 200], [60, 120]]);
+    await A.getByRole('radio', { name: 'Farbe #1e88e5' }).click();
+    await stroke([[200, 220], [260, 160], [320, 240]]);
+    await A.getByRole('button', { name: 'Rückgängig' }).click();
+    await A.getByRole('button', { name: 'Wiederholen' }).click();
+    await A.getByRole('button', { name: 'Sticker' }).click();
+    await A.getByRole('button', { name: 'Sticker ❤️' }).click();
+    await A.mouse.click(b.x + 120, b.y + 140);
+    await shot(A, 'handy-zeichnen');
+    await A.locator('.draw-send').click();
+    await B.locator('.msg.theirs .bubble.drawing img').last().waitFor({ timeout: 10000 });
+    await waitFor(async () => B.locator('.msg.theirs .bubble.drawing img').last().evaluate((i) => i.complete && i.naturalWidth > 100), { msg: 'Zeichnung lädt nicht' });
+  });
+
+  await check('Chat: Bild aus der Galerie senden', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHklEQVR4nGP8z8DAQApgIkn1qIZRDaMaRjUMKw0ANGQBH2V6OlYAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await A.locator('.chat-compose input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: png });
+    await B.locator('.msg.theirs .bubble.media:not(.drawing) img').last().waitFor({ timeout: 10000 });
+    await shot(B, 'handy-chat');
+  });
+
   console.log('\nBedienung');
   await check('Blatt am Griff nach unten wischen schließt es (kurzes Ziehen federt zurück)', async () => {
     await go(B, '/');
@@ -526,7 +595,15 @@ export async function runScenarios(c) {
     await A.getByRole('button', { name: 'Übersicht anpassen' }).click();
     const widget = A.locator('[aria-label="Einkauf"], [aria-label="Einkaufsliste"]').first();
     await widget.waitFor();
-    await widget.getByRole('button', { name: 'Entfernen' }).click({ force: true });
+    await shot(A, 'handy-dashboard-bearbeiten');
+    // Antippen öffnet die Einstellungen mit Position/Größe
+    await A.locator('.w-tap').nth(1).click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Nach vorne' }).click();
+    await shot(A, 'handy-widget-einstellungen');
+    await A.locator('.sheet').last().getByRole('button', { name: 'Schließen' }).click();
+    await A.locator('.sheet').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined);
+    await widget.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await widget.getByRole('button', { name: 'Entfernen' }).click();
     await A.getByRole('button', { name: 'Speichern' }).click();
     await A.waitForTimeout(600);
     const lay = (await api(A, 'GET', '/api/layouts')).json;

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { db, nowIso } from '../db/db';
 import { sha256, uuid } from './crypto';
@@ -74,5 +75,67 @@ export function readFileBuf(id: string): Buffer | null {
     return fs.readFileSync(filePath(id));
   } catch {
     return null;
+  }
+}
+
+// ---------------------------------------------------------------- Chat: Bilder, Zeichnungen, Videos (größer, gestreamt)
+
+/** Höchstgröße für Chat-Videos (MB, Umgebung `CHAT_MAX_MB`, Standard 100) */
+export const CHAT_MAX = Math.max(5, Number(process.env.CHAT_MAX_MB) || 100) * 1024 * 1024;
+
+/** Wie `sniffMime`, zusätzlich Videos (MP4/MOV/WebM) */
+export function sniffMedia(buf: Buffer): string | null {
+  const m = sniffMime(buf);
+  if (m && m !== 'application/pdf') return m;
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii');
+    return brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  }
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  return null;
+}
+
+/** Upload direkt auf die Platte schreiben (kein ganzer Puffer im Speicher), Typ an den ersten Bytes prüfen. */
+export async function storeMediaStream(
+  stream: NodeJS.ReadableStream & { truncated?: boolean },
+  opts: { name?: string | null; ownerId?: string | null },
+): Promise<StoredFile> {
+  const id = uuid().replace(/-/g, '');
+  const p = filePath(id);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = `${p}.part`;
+  const hash = createHash('sha256');
+  let size = 0;
+  let head = Buffer.alloc(0);
+  const out = fs.createWriteStream(tmp, { mode: 0o600 });
+  try {
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (head.length < 16) head = Buffer.concat([head, chunk.subarray(0, 16 - head.length)]);
+      hash.update(chunk);
+      if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
+    }
+    await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
+    if (stream.truncated) throw badRequest(`Datei ist größer als ${Math.round(CHAT_MAX / 1024 / 1024)} MB`, 'file_too_large');
+    const mime = sniffMedia(head);
+    if (!mime) throw badRequest('Nur Bilder (JPG, PNG, WebP, GIF) und Videos (MP4, MOV, WebM)', 'file_type');
+    if (!mime.startsWith('video/') && size > MAX_FILE) throw badRequest('Bild ist größer als 15 MB', 'file_too_large');
+    fs.renameSync(tmp, p);
+    const name = opts.name ? path.basename(opts.name).slice(0, 160) : null;
+    const sha = hash.digest('hex');
+    db()
+      .prepare('INSERT INTO files (id, name, mime, size, sha256, owner_id, private, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+      .run(id, name, mime, size, sha, opts.ownerId ?? null, nowIso());
+    return { id, mime, size, sha256: sha, name };
+  } catch (e) {
+    out.destroy();
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* egal */
+    }
+    if ((e as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE')
+      throw badRequest(`Datei ist größer als ${Math.round(CHAT_MAX / 1024 / 1024)} MB`, 'file_too_large');
+    throw e;
   }
 }

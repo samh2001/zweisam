@@ -555,4 +555,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE meals ADD COLUMN servings INTEGER;
   ALTER TABLE meals ADD COLUMN shopped_at TEXT;
   `,
+  // 5: Chat zwischen den beiden (Text, Bild, Video, Zeichnung) + Lesestand
+  `
+  CREATE TABLE chat_messages (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT,
+    file_id TEXT,
+    reply_to TEXT,
+    reactions TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    edited_at TEXT,
+    deleted_at TEXT
+  );
+  CREATE INDEX chat_messages_created ON chat_messages(created_at);
+  CREATE TABLE chat_reads (
+    user_id TEXT PRIMARY KEY,
+    last_read_at TEXT NOT NULL,
+    active_until TEXT
+  );
+  `,
 ];

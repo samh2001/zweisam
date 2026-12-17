@@ -216,4 +216,27 @@ describe('Gute Nudel Board', () => {
     // bleibt in der Historie sichtbar
     expect(s.body.stars.find((x: { id: string }) => x.id === id).revokedAt).toBeTruthy();
   });
+
+  it('Stern nachträglich bearbeiten', async () => {
+    const r = await h.a.post('/api/stars', { to: h.bId, reason: 'Gekocht' });
+    const p = await h.a.patch(`/api/stars/${r.body.id}`, { reason: 'Lecker gekocht', message: 'Danke!' });
+    expect(p.status).toBe(200);
+    expect(p.body.reason).toBe('Lecker gekocht');
+    expect(p.body.message).toBe('Danke!');
+  });
+
+  it('Zwischenziel: Benachrichtigung genau beim Erreichen', async () => {
+    const have = (await h.a.get('/api/stars')).body.totals[h.bId] ?? 0;
+    const p = await h.a.patch('/api/settings/household', { stars: { milestones: [{ at: have + 2, label: 'Kino nach Wahl' }], milestoneScope: 'total' } });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    const goal = async () => (await notes(h.b)).filter((n) => n.body === 'Kino nach Wahl');
+    // erster weiterer Stern: noch nichts, zweiter: Ziel erreicht
+    await h.a.post('/api/stars', { to: h.bId, reason: 'Aufgeräumt' });
+    expect(await goal()).toHaveLength(0);
+    await h.a.post('/api/stars', { to: h.bId, reason: 'Mitgedacht' });
+    expect(await goal()).toHaveLength(1);
+    expect((await notes(h.a)).filter((n) => n.body === 'Kino nach Wahl')).toHaveLength(1);
+    await h.a.post('/api/stars', { to: h.bId, reason: 'Gekocht' });
+    expect(await goal()).toHaveLength(1);
+  });
 });

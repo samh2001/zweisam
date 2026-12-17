@@ -20,3 +20,13 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     navigator.serviceWorker.register('/sw.js').catch(reportServiceWorkerError);
   });
 }
+
+// iPhone ignoriert „user-scalable=no“ teilweise → Pinch-Zoom abfangen (Zeichenflächen regeln Gesten selbst)
+for (const ev of ['gesturestart', 'gesturechange'] as const) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (e.touches.length > 1 && !(e.target as Element | null)?.closest?.('[data-allow-zoom]')) e.preventDefault();
+  },
+  { passive: false },
+);

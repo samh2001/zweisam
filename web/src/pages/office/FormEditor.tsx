@@ -6,7 +6,7 @@ import { FIELD_TYPES, STATUS_COLORS, BUILTIN_FORMS, validateFormDef, type FieldD
 import { act } from '../../lib/actions';
 import { PageHead } from '../../shell/Shell';
 import { Icon, PICKABLE } from '../../ui/icons';
-import { Button, COLORS, Empty, Field, IconButton, IconPick, Segmented, Skeleton, Swatches, Toggle, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Button, COLORS, Empty, Field, IconButton, IconPick, Segmented, Skeleton, Swatches, Toggle, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { useForms } from './Office';
 
 const slug = (s: string) =>
@@ -225,19 +225,19 @@ function Editor({ type }: { type: FormType | null }) {
             />
           </Field>
           <Field label="Frist (Tage nach Einreichung)">
-            <input className="input" type="number" min={0} max={365} value={d.deadlineDays ?? ''} placeholder="keine" onChange={(e) => set({ deadlineDays: e.target.value ? Math.max(0, Number(e.target.value)) : null })} />
+            <NumInput nullable min={0} max={365} value={d.deadlineDays ?? null} placeholder="keine" onChange={(v) => set({ deadlineDays: v })} />
           </Field>
           <ToggleRow label="Erinnern, solange offen" checked={d.reminder.enabled} onChange={(enabled) => set({ reminder: { ...d.reminder, enabled } })} help="Erinnert die zuständige Person, bis der Vorgang abgeschlossen ist – höchstens so oft wie angegeben." />
           {d.reminder.enabled && (
             <div className="grid-3">
               <Field label="Erste nach (h)">
-                <input className="input" type="number" min={1} value={d.reminder.firstAfterHours} onChange={(e) => set({ reminder: { ...d.reminder, firstAfterHours: Math.max(1, Number(e.target.value) || 1) } })} />
+                <NumInput min={1} max={8760} value={d.reminder.firstAfterHours} onChange={(v) => v !== null && set({ reminder: { ...d.reminder, firstAfterHours: v } })} />
               </Field>
               <Field label="Dann alle (h)">
-                <input className="input" type="number" min={1} value={d.reminder.intervalHours} onChange={(e) => set({ reminder: { ...d.reminder, intervalHours: Math.max(1, Number(e.target.value) || 1) } })} />
+                <NumInput min={1} max={8760} value={d.reminder.intervalHours} onChange={(v) => v !== null && set({ reminder: { ...d.reminder, intervalHours: v } })} />
               </Field>
               <Field label="Höchstens">
-                <input className="input" type="number" min={1} max={50} value={d.reminder.maxCount} onChange={(e) => set({ reminder: { ...d.reminder, maxCount: Math.max(1, Number(e.target.value) || 1) } })} />
+                <NumInput min={1} max={50} value={d.reminder.maxCount} onChange={(v) => v !== null && set({ reminder: { ...d.reminder, maxCount: v } })} />
               </Field>
             </div>
           )}

@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 42 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 47 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 110 Servertests
+npx vitest run                      # 118 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 42/42.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 47/47.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -76,7 +76,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Übersicht verschieben am Touch-Gerät nur über den Greifpunkt `.w-grip` (Pointer-Events, kein HTML-Drag).
    Bedienelemente ohne Textmarkierung (`user-select:none`, `-webkit-touch-callout:none`), Eingaben ≥ 16 px (kein Zoom).
 9h. **Untere Leiste (Handy)** je Person: `users.nav_bar` (JSON, NULL = Standard), Logik `bottomBar()` in
-   shared/settings.ts (Standard `DEFAULT_BAR` = Übersicht, Kalender, Aufgaben, Einkauf, Essen; max. `BAR_MAX` 5 + „Mehr“).
+   shared/settings.ts (Standard `DEFAULT_BAR` = Übersicht, Kalender, Chat, Einkauf, Essen; max. `BAR_MAX` 5 + „Mehr“).
    Einstellung „Leiste unten – nur für dich“ unter Aussehen; Haushalts-„Menü“ bleibt die Reihenfolge für Seitenleiste/Mehr.
 9g. **Push:** `sw.js` zeigt mit Ton/Vibration (`silent:false`, `vibrate`, `renotify`), Badge `badge-96.png`, App-Zähler;
    Server sendet `urgency: 'high'`, VAPID-Absender `VAPID_SUBJECT` oder neutrale mailto (Apple lehnt lokale ab).
@@ -93,6 +93,20 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    gesammelt, `SHOPPING_NOTICE_DELAY_MS` Standard 90 s, `flushShopping()` beim Beenden), Aufgabe zugewiesen (`taskAssigned`),
    neuer gemeinsamer Termin (`eventCreated`). Nie an sich selbst, nie bei privaten Einträgen, ohne Person (Wandtablet) keiner.
    Neue Benachrichtigungsarten: `NotifType` + `NOTIF_TYPES` + `defaultNotifyPrefs` in shared/settings.ts (Einstellungen zeigen sie automatisch).
+9k. **Chat** (`routes/chat.ts`, `web/src/pages/chat/Chat.tsx`, Zeichnen `Draw.tsx`): nur persönliche App (`requireUser`, Wand
+   blendet Modul `chat` aus). Nachrichten `chat_messages` (text/image/video/drawing, Reaktionen JSON, weich gelöscht),
+   Lesestand `chat_reads` (+ `active_until`: Chat offen → kein Push). Uploads über `POST /api/chat/upload`
+   (`storeMediaStream`, gestreamt, Typ per Magic Bytes, Videos bis `CHAT_MAX_MB` = 100); `GET /api/files/:id` kann Range (iPhone-Videos).
+   Seite füllt die Höhe (`body.chat-open`, `--navh`), beim Tippen verschwindet die untere Leiste (`chat-typing`).
+   Zeichnen = Befehlsliste (Rückgängig ohne Bildkopien), Ebenen Hintergrund/Zeichnung/Vorschau, Export PNG.
+9l. **Zahlenfelder** nur mit `NumInput` (kit.tsx): darf beim Tippen leer sein, übernimmt nur gültige Werte, `nullable` für „kein Wert“.
+   Nie `type="number"` mit `Number(x) || 1`.
+9m. **Aussehen je Person:** `PUT /api/me/design` (user_settings `design`, `null` = wie Wandtablet), `me.design`; Wand nutzt immer
+   `household.design`. Android-Leiste schwarz (`theme_color` im Manifest), kein Zoom (Viewport + Gesten in main.tsx).
+9n. **Gute Nudel:** lange drücken → Bearbeiten (`PATCH /api/stars/:id`) / Abkratzen; Zwischenziele `stars.milestones` +
+   `milestoneScope` (Monat/insgesamt) → Linie `.nb-mark` nach dem n-ten Stern, „noch x bis …“, Push an beide beim Erreichen.
+9o. **Übersicht bearbeiten:** je Kachel nur Greifpunkt `.w-grip`, Kreuz `.w-remove` (aria „Entfernen“) und Antippen (`.w-tap`) →
+   Blatt mit Größe, Position (Nach vorne/hinten), Titel, Aussehen, Entfernen. Kalender-Woche scrollt in sich (`.tl-scroll`, Kopf sticky).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

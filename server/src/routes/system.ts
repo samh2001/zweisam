@@ -65,6 +65,23 @@ export async function systemRoutes(app: FastifyInstance) {
     const q = req.query as { download?: string };
     const name = (f.name || `datei-${id.slice(0, 8)}`).replace(/[^\w.\- äöüÄÖÜß()]/g, '_');
     reply.header('Content-Disposition', `${q.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+    reply.header('Accept-Ranges', 'bytes');
+    // Videos (v. a. iPhone/Safari) laden nur in Teilen – Range-Anfragen bedienen
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    const size = fs.statSync(p).size;
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) {
+        reply.code(416).header('Content-Range', `bytes */${size}`);
+        return reply.send();
+      }
+      start = Math.max(0, start);
+      end = Math.max(start, end);
+      reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`).header('Content-Length', String(end - start + 1));
+      return reply.send(fs.createReadStream(p, { start, end }));
+    }
+    reply.header('Content-Length', String(size));
     return reply.send(fs.createReadStream(p));
   });
 

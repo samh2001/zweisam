@@ -11,7 +11,7 @@ import { burst } from '../../lib/fx';
 import { toast, toastError } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
-import { Button, Empty, Field, Help, IconButton, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
+import { Button, Empty, Field, Help, IconButton, NumInput, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
 
 export function useDishes() {
   return useApi<Dish[]>(['dishes'], '/api/dishes');
@@ -673,17 +673,16 @@ function IngredientEditor({ value, onChange }: { value: Ingredient[]; onChange: 
         <div className="ing-rows">
           {value.map((i, k) => (
             <div key={k} className="ing-row">
-              <input
+              <NumInput
                 className="input num ing-qty"
-                inputMode="decimal"
+                decimals
+                nullable
+                min={0}
+                max={99999}
                 aria-label={`Menge ${i.name}`}
                 placeholder="–"
-                value={i.qty === null ? '' : String(i.qty).replace('.', ',')}
-                onChange={(e) => {
-                  const t = e.target.value.replace(/[^\d,./]/g, '');
-                  const n = Number(t.replace(',', '.'));
-                  upd(k, { qty: t === '' ? null : Number.isFinite(n) && n > 0 ? n : i.qty });
-                }}
+                value={i.qty ?? null}
+                onChange={(v) => upd(k, { qty: v || null })}
               />
               <select className="select ing-unit" aria-label={`Einheit ${i.name}`} value={i.unit ?? ''} onChange={(e) => upd(k, { unit: e.target.value || null })}>
                 <option value="">–</option>

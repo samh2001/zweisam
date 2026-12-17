@@ -10,7 +10,7 @@ import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, Field, IconButton, Menu, MoneyInput, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Avatar, Button, Chips, Field, IconButton, Menu, MoneyInput, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { History } from '../../ui/History';
 import { KIND_LABEL, useCategories } from './fin';
 
@@ -368,12 +368,14 @@ export function SplitEditor({
             {members.map((m, i) => (
               <label key={m.id} className="row small" style={{ gap: 6 }}>
                 <Avatar person={m} size="small" />
-                <input
-                  className="input"
-                  inputMode="decimal"
+                <NumInput
+                  decimals
+                  min={0}
+                  max={100}
                   value={pct[m.id] ?? 0}
-                  onChange={(e) => {
-                    const v = Math.max(0, Math.min(100, Number(e.target.value.replace(',', '.')) || 0));
+                  onChange={(n) => {
+                    if (n === null) return;
+                    const v = n;
                     set({ percent: { ...pct, [m.id]: v, ...(ids.length === 2 ? { [ids[1 - i]]: Math.round((100 - v) * 100) / 100 } : {}) } });
                   }}
                   style={{ maxWidth: 90 }}

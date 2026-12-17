@@ -84,7 +84,7 @@ export default function Dashboard() {
   const q = useApi<Layouts>(['layouts'], '/api/layouts');
   const modules = useModules();
   const [editing, setEditing] = useState(false);
-  const [scope, setScope] = useState<'shared' | 'personal'>('shared');
+  const [scope, setScope] = useState<'shared' | 'personal'>('personal');
   const [draft, setDraft] = useState<WidgetConfig[] | null>(null);
   const [preview, setPreview] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -199,11 +199,6 @@ export default function Dashboard() {
     setOver(null);
   };
 
-  const cycleSize = (w: WidgetConfig) => {
-    const sizes = WIDGETS[w.type].sizes;
-    update(w.id, { size: sizes[(sizes.indexOf(w.size) + 1) % sizes.length] });
-  };
-
   if (q.isLoading && !q.data) return <Skeleton rows={6} />;
   if (q.error && !q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
 
@@ -220,8 +215,8 @@ export default function Dashboard() {
                 setDraft(normalizeLayout(src?.layout, 'phone').widgets.map((w) => ({ ...w })));
               }}
               options={[
-                { value: 'shared', label: 'Alle Handys' },
                 { value: 'personal', label: 'Nur ich' },
+                { value: 'shared', label: 'Alle Handys' },
               ]}
             />
           )}
@@ -296,10 +291,16 @@ export default function Dashboard() {
                 <Comp cfg={w} rows={sz.rows} wide={sz.cols >= 6} />
               </div>
               {editing && !preview && (
-                <div className="w-edit">
+                <>
+                  {/* Antippen = Einstellungen (Größe, Position, Aussehen) */}
+                  <button type="button" className="w-tap" aria-label={`${w.title || WIDGETS[w.type].title} anpassen`} onClick={() => setSettings(w)}>
+                    <span className="w-tap-label">
+                      <Icon name="settings" size={14} /> {sz.label}
+                    </span>
+                  </button>
                   <button
                     type="button"
-                    className="icon-btn small w-grip"
+                    className="w-grip"
                     aria-label="Ziehen zum Verschieben"
                     title="Ziehen zum Verschieben"
                     draggable={false}
@@ -309,16 +310,13 @@ export default function Dashboard() {
                     onPointerCancel={gripUp}
                     onContextMenu={(e) => e.preventDefault()}
                   >
-                    <Icon name="grip" size={18} />
+                    <Icon name="grip" size={20} />
                   </button>
-                  <IconButton icon="chevron-left" label="Nach vorne" size="small" disabled={i === 0} onClick={() => move(w.id, -1)} />
-                  <IconButton icon="chevron-right" label="Nach hinten" size="small" disabled={i === visible.length - 1} onClick={() => move(w.id, 1)} />
-                  <IconButton icon="maximize" label={`Größe: ${sz.label}`} size="small" onClick={() => cycleSize(w)} disabled={WIDGETS[w.type].sizes.length < 2} />
-                  <IconButton icon="settings" label="Einstellungen" size="small" onClick={() => setSettings(w)} />
-                  <IconButton icon="x" label="Entfernen" size="small" onClick={() => setDraft((d) => (d ?? []).filter((x) => x.id !== w.id))} />
-                </div>
+                  <button type="button" className="w-remove" aria-label="Entfernen" onClick={() => setDraft((d) => (d ?? []).filter((x) => x.id !== w.id))}>
+                    <Icon name="x" size={16} strokeWidth={3} />
+                  </button>
+                </>
               )}
-              {editing && !preview && <span className="w-size tiny">{sz.label}</span>}
             </section>
           );
         })}
@@ -346,6 +344,13 @@ export default function Dashboard() {
       {settings && (
         <WidgetSettings
           w={settings}
+          pos={visible.findIndex((x) => x.id === settings.id)}
+          count={visible.length}
+          onMove={(dir) => move(settings.id, dir)}
+          onRemove={() => {
+            setDraft((d) => (d ?? []).filter((x) => x.id !== settings.id));
+            setSettings(null);
+          }}
           onClose={() => setSettings(null)}
           onSave={(p) => {
             update(settings.id, p);
@@ -380,7 +385,23 @@ function AddWidget({ onClose, onAdd, present, modules, wall }: { onClose: () => 
   );
 }
 
-function WidgetSettings({ w, onClose, onSave }: { w: WidgetConfig; onClose: () => void; onSave: (p: Partial<WidgetConfig>) => void }) {
+function WidgetSettings({
+  w,
+  pos,
+  count,
+  onMove,
+  onRemove,
+  onClose,
+  onSave,
+}: {
+  w: WidgetConfig;
+  pos: number;
+  count: number;
+  onMove: (dir: -1 | 1) => void;
+  onRemove: () => void;
+  onClose: () => void;
+  onSave: (p: Partial<WidgetConfig>) => void;
+}) {
   const [title, setTitle] = useState(w.title ?? '');
   const [size, setSize] = useState<WidgetSize>(w.size);
   const [variant, setVariant] = useState(w.variant ?? 'default');
@@ -402,11 +423,24 @@ function WidgetSettings({ w, onClose, onSave }: { w: WidgetConfig; onClose: () =
         </Button>
       }
     >
-      <Field label="Titel">
-        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={WIDGETS[w.type].title} maxLength={40} />
-      </Field>
       <Field label="Größe">
         <Segmented<WidgetSize> value={size} onChange={setSize} options={WIDGETS[w.type].sizes.map((s) => ({ value: s, label: SIZES[s].label }))} />
+      </Field>
+      <Field label="Position">
+        <div className="row" style={{ gap: 10 }}>
+          <Button icon="chevron-left" onClick={() => onMove(-1)} disabled={pos <= 0}>
+            Nach vorne
+          </Button>
+          <span className="num strong muted">
+            {pos + 1} / {count}
+          </span>
+          <Button icon="chevron-right" onClick={() => onMove(1)} disabled={pos >= count - 1}>
+            Nach hinten
+          </Button>
+        </div>
+      </Field>
+      <Field label="Titel">
+        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={WIDGETS[w.type].title} maxLength={40} />
       </Field>
       <Field label="Aussehen">
         <Segmented
@@ -457,6 +491,9 @@ function WidgetSettings({ w, onClose, onSave }: { w: WidgetConfig; onClose: () =
         </Field>
       )}
       {w.type === 'clock' && <ToggleRow label="Sekunden anzeigen" checked={options.seconds === true} onChange={(v) => opt('seconds', v)} />}
+      <Button variant="ghost" icon="trash-2" onClick={onRemove}>
+        Widget entfernen
+      </Button>
     </Sheet>
   );
 }

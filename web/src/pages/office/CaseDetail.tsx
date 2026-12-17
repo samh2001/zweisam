@@ -9,7 +9,7 @@ import { useSession } from '../../lib/session';
 import { dayLabel, when } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, ErrorBox, Field, Menu, PersonPicker, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Avatar, Button, ErrorBox, Field, Menu, PersonPicker, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
 import { CaseFields } from './Office';
@@ -247,10 +247,10 @@ function ReminderSheet({ c, onClose }: { c: Case; onClose: () => void }) {
         <>
           <div className="grid-2">
             <Field label="Alle … Stunden">
-              <input className="input" type="number" min={1} max={1440} value={interval} onChange={(e) => setIntervalH(Math.max(1, Number(e.target.value) || 1))} />
+              <NumInput min={1} max={1440} value={interval} onChange={(v) => v !== null && setIntervalH(v)} />
             </Field>
             <Field label="Höchstens … mal">
-              <input className="input" type="number" min={1} max={50} value={max} onChange={(e) => setMax(Math.max(1, Number(e.target.value) || 1))} />
+              <NumInput min={1} max={50} value={max} onChange={(v) => v !== null && setMax(v)} />
             </Field>
           </div>
           <Button onClick={() => void send({ intervalHours: interval, maxCount: max }, 'Gespeichert')}>Übernehmen</Button>

@@ -28,9 +28,15 @@ export function useModules(): ModuleKey[] {
   const { me, isWall, wall } = useSession();
   return useMemo(() => {
     const order = me.household.nav.order.filter((k) => MODULES[k]);
-    for (const k of MODULE_ORDER) if (!order.includes(k)) order.push(k);
+    for (const k of MODULE_ORDER)
+      if (!order.includes(k)) {
+        const at = order.indexOf('settings');
+        if (at >= 0) order.splice(at, 0, k);
+        else order.push(k);
+      }
     return order.filter((k) => {
-      if (k === 'board' && false) return false;
+      // Chat ist privat zwischen den beiden – nie am Wandtablet
+      if (k === 'chat' && isWall) return false;
       if (isWall && wall?.modules[k] === false) return false;
       return true;
     });
@@ -42,7 +48,8 @@ export function Shell() {
   const modules = useModules();
   useEffect(() => unlockAudio(), []);
   const unread = useApi<{ unread: number }>(['notifications', 'unread'], isWall ? null : '/api/notifications/unread', { refetchInterval: 120_000 });
-  const badges: Partial<Record<ModuleKey, number>> = {};
+  const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall || !me.user ? null : '/api/chat/unread', { refetchInterval: 120_000 });
+  const badges: Partial<Record<ModuleKey, number>> = { chat: chatUnread.data?.unread || 0 };
 
   return (
     <div className="shell">
@@ -51,7 +58,7 @@ export function Shell() {
         {isWall && <WallTopbar />}
         <Outlet />
       </main>
-      <BottomNav modules={modules} unread={unread.data?.unread ?? 0} />
+      <BottomNav modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
       <StatusStrip />
       <CertBanner />
       {!isWall && me.user && <PushPrompt />}
@@ -119,12 +126,13 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
   );
 }
 
-function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }) {
+function BottomNav({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
   const { me } = useSession();
   const [more, setMore] = useState(false);
   const loc = useLocation();
   const main = bottomBar(modules, me.user?.navBar, me.household.nav.highlight);
   const others = modules.filter((k) => !main.includes(k));
+  const moreBadge = unread + others.reduce((n, k) => n + (badges[k] ?? 0), 0);
   const moreActive = others.some((k) => loc.pathname.startsWith(MODULES[k].path)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
   return (
@@ -134,20 +142,26 @@ function BottomNav({ modules, unread }: { modules: ModuleKey[]; unread: number }
           <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (isActive ? 'active' : '')}>
             <ModIcon k={k} size={22} />
             {MODULES[k].short}
+            {!!badges[k] && <span className="count-dot nav-badge">{badges[k]! > 9 ? '9+' : badges[k]}</span>}
           </NavLink>
         ))}
         <button type="button" className={moreActive ? 'active' : ''} onClick={() => setMore(true)} aria-haspopup="dialog">
           <Icon name="grid" size={23} />
           Mehr
-          {unread > 0 && <span className="count-dot nav-badge">{unread > 9 ? '9+' : unread}</span>}
+          {moreBadge > 0 && <span className="count-dot nav-badge">{moreBadge > 9 ? '9+' : moreBadge}</span>}
         </button>
       </nav>
       <Sheet open={more} onClose={() => setMore(false)} title="Mehr">
         <div className="more-grid">
           {others.map((k) => (
-            <NavLink key={k} to={MODULES[k].path}>
+            <NavLink key={k} to={MODULES[k].path} style={{ position: 'relative' }}>
               <ModIcon k={k} size={22} className="ico" />
               {MODULES[k].short}
+              {!!badges[k] && (
+                <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
+                  {badges[k]}
+                </span>
+              )}
             </NavLink>
           ))}
           {me.kind === 'user' && (
@@ -354,7 +368,7 @@ function PushPrompt() {
 function Celebrations() {
   const { me, members } = useSession();
   const [stamp, setStamp] = useState<number | null>(null);
-  const [star, setStar] = useState<{ to: string; n: number } | null>(null);
+  const [star, setStar] = useState<{ to: string; n: number; milestone?: string | null } | null>(null);
   useEffect(
     () =>
       onCelebrate((c) => {
@@ -363,8 +377,8 @@ function Celebrations() {
           if (s.confetti) confetti({ stars: true });
           if (c.to && c.to === me.user?.id) setTimeout(() => heartRain(12), 500);
           if (s.sound) sounds.star();
-          setStar({ to: c.to ?? '', n: Date.now() });
-          setTimeout(() => setStar(null), 2400);
+          setStar({ to: c.to ?? '', n: Date.now(), milestone: c.milestone ?? null });
+          setTimeout(() => setStar(null), c.milestone ? 4200 : 2400);
         } else if (c.kind === 'stamp') {
           sounds.stamp();
           setStamp(Date.now());
@@ -383,6 +397,11 @@ function Celebrations() {
             <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#f6c343" stroke="#d49a12" strokeWidth="1" />
           </svg>
           <div className="strong">Stern für {p.name}!</div>
+          {star.milestone && (
+            <div className="celebrate-goal">
+              <Icon name="gift" size={18} /> {star.milestone}
+            </div>
+          )}
         </div>
       )}
       {stamp && (

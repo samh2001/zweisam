@@ -103,8 +103,10 @@ export function SessionProvider({ me, children }: { me: Me; children: ReactNode 
   }, [isWall, wall]);
 
   // Design anwenden (und bei „nach Uhrzeit“ rechtzeitig umschalten)
+  // Am eigenen Gerät gilt das eigene Aussehen, am Wandtablet das des Haushalts
+  const design = (!isWall && me.design) || me.household.design;
   useEffect(() => {
-    const d = me.household.design;
+    const d = design;
     setTz(me.household.timezone);
     setSoundsEnabled(d.sounds);
     let timer: ReturnType<typeof setTimeout>;
@@ -120,7 +122,7 @@ export function SessionProvider({ me, children }: { me: Me; children: ReactNode 
       clearTimeout(timer);
       mq?.removeEventListener?.('change', onMq);
     };
-  }, [me.household.design, me.household.timezone, isWall]);
+  }, [design, me.household.timezone, isWall]);
 
   const person = useCallback((id: string | null | undefined) => me.members.find((m) => m.id === id), [me.members]);
 

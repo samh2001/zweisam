@@ -1,5 +1,5 @@
 /** Gute Nudel Board: Sterne als Sticker je Person, antippen zeigt den Grund, „Stern abkratzen“ nimmt einen zurück. */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Person, Star } from '@shared/types';
 import { MONTHS_LONG, addMonths, startOfMonth, endOfMonth, parseDate } from '@shared/dates';
 import { act } from '../../lib/actions';
@@ -10,7 +10,8 @@ import { useSession } from '../../lib/session';
 import { today, when } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Chips, Field, IconButton, Popover, Sheet, Skeleton } from '../../ui/kit';
+import { Avatar, Button, Chips, Field, IconButton, Popover, Sheet, Skeleton, useLongPress } from '../../ui/kit';
+import { sortMilestones, type StarMilestone } from '@shared/settings';
 
 export interface StarData {
   stars: Star[];
@@ -64,7 +65,15 @@ export default function Stars() {
   const [detail, setDetail] = useState<Star | null>(null);
   const [scrapeMode, setScrapeMode] = useState(false);
   const [scraping, setScraping] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ star: Star; el: HTMLElement } | null>(null);
+  const [edit, setEdit] = useState<Star | null>(null);
+  const [mark, setMark] = useState<{ m: StarMilestone; el: HTMLElement } | null>(null);
   const s = me.household.stars;
+  const milestones = sortMilestones(s.milestones ?? []);
+  const total = s.milestoneScope === 'total' && milestones.length > 0;
+  const all = useApi<StarData>(['stars', 'all', ''], total ? '/api/stars' : null);
+  /** Sterne je Person vor diesem Monat (nur wenn insgesamt gezählt wird) */
+  const before = (uid: string) => (total ? (all.data?.stars ?? []).filter((x) => !x.revokedAt && x.toUser === uid && x.date < month).length : 0);
   const p = parseDate(month);
   const isNow = month >= startOfMonth(today());
   const seen = useRef<Set<string> | null>(null);
@@ -126,6 +135,9 @@ export default function Stars() {
           {members.map((m) => {
             const mine = valid.filter((x) => x.toUser === m.id).sort((a, b) => a.givenAt.localeCompare(b.givenAt));
             const goal = s.monthlyGoal && mine.length >= s.monthlyGoal;
+            const off = before(m.id);
+            const count = off + mine.length;
+            const next = milestones.find((x) => x.at > count);
             return (
               <div key={m.id} className="nb-row" style={{ '--pc': m.color } as CSSProperties}>
                 <button type="button" className="nb-name" disabled={!canGive || (!isWall && acting === m.id)} onClick={() => setGive(m)} aria-label={`Stern für ${m.name}`}>
@@ -136,30 +148,42 @@ export default function Stars() {
                 <div className="nb-stars" aria-label={`Sterne für ${m.name}`}>
                   {!mine.length && <span className="nb-empty">noch keine Sterne</span>}
                   {mine.map((x, i) => {
-                    const j = jitter(x.id);
+                    const hit = milestones.find((ms) => ms.at === off + i + 1);
                     return (
-                      <button
+                      <StarSticker
                         key={x.id}
-                        type="button"
-                        className={`nb-star${fresh.has(x.id) ? ' new' : ''}${scraping === x.id ? ' off' : ''}`}
-                        style={{ '--jx': `${j.x}px`, '--jy': `${j.y}px`, '--jr': `${j.rot}deg`, '--js': j.s, '--wd': `${(i % 5) * 0.09}s` } as CSSProperties}
-                        aria-label={x.reason ? `Stern: ${x.reason}` : 'Stern'}
-                        onClick={(e) => {
-                          const el = e.currentTarget;
+                        star={x}
+                        i={i}
+                        color={s.starColor}
+                        fresh={fresh.has(x.id)}
+                        scraping={scraping === x.id}
+                        onTap={(el) => {
                           if (scrapeMode) scrape(x, el);
                           else setTip(tip?.star.id === x.id ? null : { star: x, el });
                         }}
-                      >
-                        <StarIcon size={30} color={s.starColor} className="sticker" />
-                        {scraping === x.id && (
-                          <span className="nb-shovel" aria-hidden="true">
-                            <Icon name="shovel" size={30} strokeWidth={2.2} />
-                          </span>
-                        )}
-                      </button>
+                        onLong={(el) => {
+                          if (!scrapeMode) setMenu({ star: x, el });
+                        }}
+                        after={
+                          hit ? (
+                            <button type="button" className="nb-mark on" aria-label={`${hit.at} Sterne: ${hit.label}`} onClick={(e) => setMark({ m: hit, el: e.currentTarget })}>
+                              <Icon name="gift" size={15} />
+                              <span className="num">{hit.at}</span>
+                            </button>
+                          ) : null
+                        }
+                      />
                     );
                   })}
                 </div>
+                {next && (
+                  <button type="button" className="nb-next" onClick={(e) => setMark({ m: next, el: e.currentTarget })}>
+                    <Icon name="gift" size={14} />
+                    <span className="grow ellipsis">
+                      noch <b className="num">{next.at - count}</b> bis {next.label}
+                    </span>
+                  </button>
+                )}
               </div>
             );
           })}
@@ -211,9 +235,134 @@ export default function Stars() {
       <Popover anchor={tip?.el ?? null} open={!!tip} onClose={() => setTip(null)} width={250}>
         {tip && <StarTip star={tip.star} />}
       </Popover>
+      <Popover anchor={mark?.el ?? null} open={!!mark} onClose={() => setMark(null)} width={240}>
+        {mark && (
+          <div className="nb-tip">
+            <div className="strong">
+              <Icon name="gift" size={16} /> {mark.m.at} Sterne
+            </div>
+            <div>{mark.m.label}</div>
+          </div>
+        )}
+      </Popover>
+      <Popover anchor={menu?.el ?? null} open={!!menu} onClose={() => setMenu(null)} width={210}>
+        {menu && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setEdit(menu.star);
+                setMenu(null);
+              }}
+            >
+              <Icon name="pencil" size={18} /> Bearbeiten
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item danger"
+              onClick={() => {
+                const { star, el } = menu;
+                setMenu(null);
+                scrape(star, el);
+              }}
+            >
+              <Icon name="shovel" size={18} /> Abkratzen
+            </button>
+          </>
+        )}
+      </Popover>
+      {edit && <EditStarSheet star={edit} onClose={() => setEdit(null)} />}
       {give && <GiveSheet to={give === 'pick' ? null : give} onClose={() => setGive(null)} />}
       {detail && <StarDetail star={detail} onClose={() => setDetail(null)} />}
     </>
+  );
+}
+
+function StarSticker({
+  star,
+  i,
+  color,
+  fresh,
+  scraping,
+  onTap,
+  onLong,
+  after,
+}: {
+  star: Star;
+  i: number;
+  color: string;
+  fresh: boolean;
+  scraping: boolean;
+  onTap: (el: HTMLElement) => void;
+  onLong: (el: HTMLElement) => void;
+  after: ReactNode;
+}) {
+  const j = jitter(star.id);
+  const lp = useLongPress(onLong);
+  return (
+    <>
+      <button
+        type="button"
+        className={`nb-star${fresh ? ' new' : ''}${scraping ? ' off' : ''}`}
+        style={{ '--jx': `${j.x}px`, '--jy': `${j.y}px`, '--jr': `${j.rot}deg`, '--js': j.s, '--wd': `${(i % 5) * 0.09}s` } as CSSProperties}
+        aria-label={star.reason ? `Stern: ${star.reason}` : 'Stern'}
+        {...lp}
+        onClick={(e) => onTap(e.currentTarget)}
+      >
+        <StarIcon size={30} color={color} className="sticker" />
+        {scraping && (
+          <span className="nb-shovel" aria-hidden="true">
+            <Icon name="shovel" size={30} strokeWidth={2.2} />
+          </span>
+        )}
+      </button>
+      {after}
+    </>
+  );
+}
+
+function EditStarSheet({ star, onClose }: { star: Star; onClose: () => void }) {
+  const { me, person } = useSession();
+  const quick = me.household.stars.quickReasons;
+  const [reason, setReason] = useState<string | null>(star.reason && quick.includes(star.reason) ? star.reason : null);
+  const [custom, setCustom] = useState(star.reason && !quick.includes(star.reason) ? star.reason : '');
+  const [message, setMessage] = useState(star.message ?? '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const r = await act('PATCH', `/api/stars/${star.id}`, { reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { topics: ['stars'], label: 'Stern ändern', ok: 'Gespeichert' });
+    setBusy(false);
+    if (r.ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Stern für ${person(star.toUser)?.name ?? ''}`}
+      footer={
+        <Button variant="primary" size="big" block icon="check" onClick={() => void save()} loading={busy}>
+          Speichern
+        </Button>
+      }
+    >
+      <Field label="Wofür?">
+        <Chips
+          value={reason}
+          onChange={(r) => {
+            setReason(reason === r ? null : r);
+            setCustom('');
+          }}
+          options={quick.map((r) => ({ value: r, label: r }))}
+        />
+        <input className="input" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Oder eigener Grund" maxLength={120} />
+      </Field>
+      <Field label="Nachricht (optional)">
+        <textarea className="textarea" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={500} placeholder="Danke, dass du …" />
+      </Field>
+    </Sheet>
   );
 }
 

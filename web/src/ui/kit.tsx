@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ButtonHTMLAttributes,
   type CSSProperties,
+  type InputHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -657,6 +658,84 @@ export function MoneyInput({
     </div>
   );
 }
+
+/**
+ * Zahlenfeld, das sich am Handy normal bedienen lässt: Während des Tippens darf es leer sein
+ * (kein erzwungenes „1“), erst beim Verlassen wird begrenzt bzw. der letzte gültige Wert wiederhergestellt.
+ * nullable: leer = null (z. B. „kein Ziel“).
+ */
+export function NumInput({
+  value,
+  onChange,
+  min,
+  max,
+  decimals,
+  nullable,
+  onBlur,
+  className = 'input',
+  ...rest
+}: {
+  value: number | null | undefined;
+  onChange: (v: number | null) => void;
+  min?: number;
+  max?: number;
+  decimals?: boolean;
+  nullable?: boolean;
+  onBlur?: () => void;
+  className?: string;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur' | 'type' | 'min' | 'max'>) {
+  const show = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+  const [text, setText] = useState(show(value));
+  const last = useRef(value ?? null);
+  useEffect(() => {
+    if ((value ?? null) !== last.current) {
+      last.current = value ?? null;
+      setText(show(value));
+    }
+  }, [value]);
+  const parse = (t: string) => {
+    const n = Number(t.replace(',', '.'));
+    return t.trim() === '' || !Number.isFinite(n) ? null : decimals ? n : Math.round(n);
+  };
+  const commit = (v: number | null) => {
+    last.current = v;
+    onChange(v);
+  };
+  return (
+    <input
+      {...rest}
+      className={className}
+      inputMode={decimals ? 'decimal' : 'numeric'}
+      value={text}
+      onChange={(e) => {
+        const t = e.target.value.replace(decimals ? /[^\d,.-]/g : /[^\d-]/g, '');
+        setText(t);
+        const n = parse(t);
+        if (n === null) {
+          if (nullable && t.trim() === '') commit(null);
+          return;
+        }
+        if ((min === undefined || n >= min) && (max === undefined || n <= max)) commit(n);
+      }}
+      onBlur={() => {
+        let n = parse(text);
+        if (n === null) {
+          if (nullable) {
+            setText('');
+            if (last.current !== null) commit(null);
+          } else setText(show(last.current));
+        } else {
+          if (min !== undefined) n = Math.max(min, n);
+          if (max !== undefined) n = Math.min(max, n);
+          setText(show(n));
+          if (n !== last.current) commit(n);
+        }
+        onBlur?.();
+      }}
+    />
+  );
+}
+NumInput.fieldControl = true;
 
 // ---------------------------------------------------------------- Personen
 

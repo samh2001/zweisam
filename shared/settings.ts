@@ -12,6 +12,7 @@ export type ModuleKey =
   | 'office'
   | 'finance'
   | 'board'
+  | 'chat'
   | 'settings';
 
 export const MODULES: Record<ModuleKey, { title: string; short: string; icon: string; path: string }> = {
@@ -25,6 +26,7 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   office: { title: 'Haushaltsbüro', short: 'Büro', icon: 'stamp', path: '/buero' },
   finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
+  chat: { title: 'Chat', short: 'Chat', icon: 'message-circle', path: '/chat' },
   settings: { title: 'Einstellungen', short: 'Einstellungen', icon: 'settings', path: '/einstellungen' },
 };
 
@@ -40,6 +42,7 @@ export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
   office: { emoji: '📮' },
   finance: { emoji: '💶' },
   board: { emoji: '📌' },
+  chat: { emoji: '💬' },
   settings: { emoji: '⚙️' },
 };
 
@@ -54,11 +57,12 @@ export const MODULE_ORDER: ModuleKey[] = [
   'office',
   'finance',
   'board',
+  'chat',
   'settings',
 ];
 
 /** Standard der unteren Leiste (Handy): Übersicht + die vier wichtigsten Bereiche */
-export const DEFAULT_BAR: ModuleKey[] = ['dashboard', 'calendar', 'tasks', 'shopping', 'meals'];
+export const DEFAULT_BAR: ModuleKey[] = ['dashboard', 'calendar', 'chat', 'shopping', 'meals'];
 export const BAR_MAX = 5;
 
 /** Untere Leiste: eigene Auswahl der Person oder Standard (Haushalts-Hervorhebung zuerst), nur aktive Bereiche */
@@ -108,6 +112,16 @@ export interface DesignSettings {
   sounds: boolean;
 }
 
+export interface StarMilestone {
+  at: number;
+  label: string;
+}
+/** Zwischenziele aufsteigend, doppelte Zahlen zusammengefasst */
+export function sortMilestones(ms: StarMilestone[]): StarMilestone[] {
+  const seen = new Set<number>();
+  return [...ms].sort((a, b) => a.at - b.at).filter((m) => (seen.has(m.at) ? false : (seen.add(m.at), true)));
+}
+
 export interface HouseholdSettings {
   name: string;
   timezone: string;
@@ -134,6 +148,10 @@ export interface HouseholdSettings {
     sound: boolean;
     /** Lobmeldungen dürfen einen Stern auslösen */
     praiseStars: boolean;
+    /** Zwischenziele („Zwischenlinien“) auf dem Board, z. B. 10 Sterne → Wunsch frei */
+    milestones: StarMilestone[];
+    /** Zählen je Monat oder über alle Zeit */
+    milestoneScope: 'month' | 'total';
   };
   finance: {
     categoriesSeeded: boolean;
@@ -201,6 +219,11 @@ export function defaultHousehold(): HouseholdSettings {
       confetti: true,
       sound: true,
       praiseStars: true,
+      milestones: [
+        { at: 10, label: 'Ein Wunsch frei' },
+        { at: 20, label: 'Essen gehen – du suchst aus' },
+      ],
+      milestoneScope: 'month',
     },
     finance: { categoriesSeeded: false, jointWeights: null, defaultSplit: 'equal', defaultPercent: null },
     receipts: { engine: 'local' },
@@ -255,7 +278,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -269,6 +292,7 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   shopping: { label: 'Einkaufsliste', hint: 'Wenn der andere etwas daraufsetzt (gesammelt)' },
   assigned: { label: 'Aufgabe für dich', hint: 'Wenn dir der andere eine Aufgabe gibt' },
   partner_event: { label: 'Neue Termine', hint: 'Wenn der andere einen gemeinsamen Termin einträgt' },
+  chat: { label: 'Chat', hint: 'Neue Nachrichten (nicht, wenn der Chat gerade offen ist)' },
 };
 
 export interface ChannelSet {
@@ -321,6 +345,7 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       shopping: { enabled: true, channels: ch(true, true) },
       assigned: { enabled: true, channels: ch(true, true) },
       partner_event: { enabled: true, channels: ch(true, true) },
+      chat: { enabled: true, channels: ch(false, true) },
     },
     quiet: { enabled: true, from: '22:00', to: '07:00' },
     muteUntil: null,

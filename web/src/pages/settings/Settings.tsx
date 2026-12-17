@@ -1,8 +1,8 @@
 /** Einstellungen: übersichtlich gruppiert, Details erst beim Öffnen eines Bereichs. */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
-import type { DesignSettings, HouseholdSettings, ModuleKey } from '@shared/settings';
-import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES } from '@shared/settings';
+import type { DesignSettings, HouseholdSettings, ModuleKey, StarMilestone } from '@shared/settings';
+import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, sortMilestones } from '@shared/settings';
 import { STATES } from '@shared/holidays';
 import { act } from '../../lib/actions';
 import { api } from '../../lib/api';
@@ -11,7 +11,7 @@ import { PageHead, useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
 import type { Glyphs } from '@shared/types';
-import { Avatar, Button, Chips, Field, IconButton, Segmented, Sheet, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Avatar, Button, Chips, Field, IconButton, Segmented, Sheet, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { ProfileFields, type ProfileDraft } from '../auth/ProfileFields';
 import { PasswordInput, passwordHint } from '../auth/PasswordInput';
@@ -351,16 +351,25 @@ function NavBarSetting() {
 }
 
 function Design() {
-  const { me } = useSession();
-  const [d, setD] = useState<DesignSettings>(me.household.design);
-  useEffect(() => setD(me.household.design), [me.household.design]);
+  const { me, isWall } = useSession();
+  // Eigenes Gerät: Aussehen nur für dich; Wandtablet: für den Haushalt
+  const own = !isWall && !!me.user;
+  const current = (own && me.design) || me.household.design;
+  const [d, setD] = useState<DesignSettings>(current);
+  useEffect(() => setD(current), [current]);
   const set = (patch: Partial<DesignSettings>) => {
     const next = { ...d, ...patch };
     setD(next);
-    void saveHousehold({ design: patch }, 'Aussehen gespeichert');
+    if (own) void act('PUT', '/api/me/design', { design: next }, { topics: ['me'], label: 'Aussehen', ok: 'Aussehen gespeichert' });
+    else void saveHousehold({ design: patch }, 'Aussehen gespeichert');
   };
   return (
     <div className="col" style={{ gap: 16 }}>
+      {own && me.design && (
+        <Button size="small" variant="ghost" icon="undo" onClick={() => void act('PUT', '/api/me/design', { design: null }, { topics: ['me'], label: 'Aussehen', ok: 'Wie das Wandtablet' })}>
+          Aussehen wie das Wandtablet
+        </Button>
+      )}
       <GlyphSetting />
       <NavBarSetting />
       <div className="card col" style={{ gap: 12 }}>
@@ -597,6 +606,59 @@ function Household() {
 
 // ---------------------------------------------------------------- Module
 
+function MilestoneEditor({
+  value,
+  scope,
+  onScope,
+  onSave,
+}: {
+  value: StarMilestone[];
+  scope: 'month' | 'total';
+  onScope: (s: 'month' | 'total') => void;
+  onSave: (v: StarMilestone[]) => void;
+}) {
+  const [list, setList] = useState(value);
+  useEffect(() => setList(value), [value]);
+  const clean = sortMilestones(list.filter((m) => m.at > 0 && m.label.trim()).map((m) => ({ at: m.at, label: m.label.trim() })));
+  const dirty = JSON.stringify(clean) !== JSON.stringify(sortMilestones(value));
+  const set = (i: number, p: Partial<StarMilestone>) => setList(list.map((m, k) => (k === i ? { ...m, ...p } : m)));
+  return (
+    <Field label="Zwischenziele" help="Nach so vielen Sternen gibt es etwas – auf dem Board als Linie zwischen den Sternen.">
+      <Segmented<'month' | 'total'>
+        value={scope}
+        onChange={onScope}
+        options={[
+          { value: 'month', label: 'Je Monat' },
+          { value: 'total', label: 'Insgesamt' },
+        ]}
+      />
+      <div className="ms-list">
+        {list.map((m, i) => (
+          <div key={i} className="ms-row">
+            <span className="ms-at">
+              <Icon name="star" size={15} />
+              <NumInput min={1} max={9999} value={m.at} onChange={(v) => v != null && set(i, { at: v })} aria-label="Sterne" />
+            </span>
+            <input className="input" value={m.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="z. B. Ein Wunsch frei" maxLength={80} aria-label="Belohnung" />
+            <IconButton icon="x" label="Zwischenziel entfernen" onClick={() => setList(list.filter((_, k) => k !== i))} />
+          </div>
+        ))}
+      </div>
+      <div className="row">
+        <Button size="small" variant="ghost" icon="plus" disabled={list.length >= 12} onClick={() => setList([...list, { at: (clean.at(-1)?.at ?? 0) + 10, label: '' }])}>
+          Zwischenziel
+        </Button>
+        <span className="spacer" />
+        {dirty && (
+          <Button size="small" variant="primary" onClick={() => onSave(clean)}>
+            Speichern
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 function ListEditor({ value, onSave, suggestions, label }: { value: string[]; onSave: (v: string[]) => void; suggestions?: string[]; label: string }) {
   const [list, setList] = useState(value);
   const [text, setText] = useState('');
@@ -776,8 +838,14 @@ function Modules() {
             />
           </Field>
           <Field label="Monatsziel">
-            <input className="input" type="number" min={0} max={500} value={h.stars.monthlyGoal ?? ''} placeholder="kein Ziel" onChange={(e) => void saveHousehold({ stars: { monthlyGoal: e.target.value ? Math.max(1, Number(e.target.value)) : null } })} />
+            <NumInput nullable min={1} max={500} value={h.stars.monthlyGoal ?? null} placeholder="kein Ziel" onChange={(v) => void saveHousehold({ stars: { monthlyGoal: v } })} />
           </Field>
+          <MilestoneEditor
+            value={h.stars.milestones ?? []}
+            scope={h.stars.milestoneScope ?? 'month'}
+            onScope={(milestoneScope) => void saveHousehold({ stars: { milestoneScope } })}
+            onSave={(milestones) => void saveHousehold({ stars: { milestones } })}
+          />
           <ToggleRow label="Konfetti" checked={h.stars.confetti} onChange={(confetti) => void saveHousehold({ stars: { confetti } })} />
           <ToggleRow label="Ton" checked={h.stars.sound} onChange={(sound) => void saveHousehold({ stars: { sound } })} />
           <ToggleRow label="Lob-Formulare vergeben Sterne" checked={h.stars.praiseStars} onChange={(praiseStars) => void saveHousehold({ stars: { praiseStars } })} />

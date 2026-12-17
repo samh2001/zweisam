@@ -12,7 +12,7 @@ import { listCameras } from '../../lib/scanner';
 import { toast, toastError } from '../../lib/toast';
 import { ago, when } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, Empty, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Avatar, Button, Empty, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
 import { PasswordInput } from '../auth/PasswordInput';
 
 // ---------------------------------------------------------------- Personen
@@ -160,10 +160,10 @@ function WallEditor({ id, settings, local }: { id: string; settings: WallSetting
             {s.scanner.camera && (
               <div className="grid-2">
                 <Field label="Bildabstand (ms)" help="Kleiner = schneller, aber mehr Rechenlast.">
-                  <input className="input" type="number" min={150} max={2000} step={50} value={s.scanner.interval} onChange={(e) => setS({ ...s, scanner: { ...s.scanner, interval: Number(e.target.value) } })} onBlur={() => sub('scanner', { interval: s.scanner.interval })} />
+                  <NumInput min={150} max={2000} value={s.scanner.interval} onChange={(v) => v !== null && (setS({ ...s, scanner: { ...s.scanner, interval: v } }), sub('scanner', { interval: v }))} />
                 </Field>
                 <Field label="Sperre gleicher Code (s)" help="So lange muss ein Code aus dem Bild verschwunden sein, bevor er erneut zählt.">
-                  <input className="input" type="number" min={1} max={30} value={s.scanner.cooldown} onChange={(e) => setS({ ...s, scanner: { ...s.scanner, cooldown: Number(e.target.value) } })} onBlur={() => sub('scanner', { cooldown: s.scanner.cooldown })} />
+                  <NumInput min={1} max={30} value={s.scanner.cooldown} onChange={(v) => v !== null && (setS({ ...s, scanner: { ...s.scanner, cooldown: v } }), sub('scanner', { cooldown: v }))} />
                 </Field>
               </div>
             )}
@@ -193,17 +193,17 @@ function WallEditor({ id, settings, local }: { id: string; settings: WallSetting
         )}
         <div className="grid-2">
           <Field label="Zur Übersicht nach (Min.)" help="0 = aus">
-            <input className="input" type="number" min={0} max={120} value={s.idleReturnMinutes} onChange={(e) => setS({ ...s, idleReturnMinutes: Number(e.target.value) })} onBlur={() => save({ idleReturnMinutes: s.idleReturnMinutes })} />
+            <NumInput min={0} max={120} value={s.idleReturnMinutes} onChange={(v) => v !== null && (setS({ ...s, idleReturnMinutes: v }), save({ idleReturnMinutes: v }))} />
           </Field>
           <Field label="Person abwählen nach (s)">
-            <input className="input" type="number" min={15} max={600} value={s.personTimeoutSec} onChange={(e) => setS({ ...s, personTimeoutSec: Number(e.target.value) })} onBlur={() => save({ personTimeoutSec: s.personTimeoutSec })} />
+            <NumInput min={15} max={600} value={s.personTimeoutSec} onChange={(v) => v !== null && (setS({ ...s, personTimeoutSec: v }), save({ personTimeoutSec: v }))} />
           </Field>
         </div>
       </div>
 
       <div className="card col" style={{ gap: 4 }}>
         <h3 style={{ marginBottom: 6 }}>Module am Tablet</h3>
-        {MODULE_ORDER.filter((k) => k !== 'dashboard' && k !== 'settings').map((k: ModuleKey) => (
+        {MODULE_ORDER.filter((k) => k !== 'dashboard' && k !== 'settings' && k !== 'chat').map((k: ModuleKey) => (
           <ToggleRow key={k} icon={MODULES[k].icon} label={MODULES[k].title} checked={s.modules[k] !== false} onChange={(v) => set('modules', { ...s.modules, [k]: v })} />
         ))}
       </div>

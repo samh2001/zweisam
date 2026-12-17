@@ -13,7 +13,7 @@ import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScan
 import { PageHead, useOutbox } from '../../shell/Shell';
 import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../../shell/ScanHost';
 import { Icon } from '../../ui/icons';
-import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress } from '../../ui/kit';
+import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { toast } from '../../lib/toast';
 
@@ -389,7 +389,7 @@ function ItemSheet({ item, categories, onClose }: { item: ShoppingItem; categori
       </Field>
       <div className="grid-2">
         <Field label="Menge">
-          <input className="input" inputMode="decimal" value={d.qty ?? ''} onChange={(e) => setD({ ...d, qty: e.target.value ? Number(e.target.value.replace(',', '.')) || null : null })} />
+          <NumInput decimals nullable min={0} max={9999} value={d.qty ?? null} onChange={(v) => setD({ ...d, qty: v || null })} />
         </Field>
         <Field label="Einheit">
           <select className="select" value={d.unit ?? ''} onChange={(e) => setD({ ...d, unit: e.target.value || null })}>

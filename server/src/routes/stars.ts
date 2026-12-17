@@ -5,7 +5,8 @@ import { uuid } from '../lib/crypto';
 import { emit } from '../lib/bus';
 import { auth, badRequest, forbidden, idParam, notFound, parse, requireActing, zDate, zId } from '../lib/http';
 import { isMember, memberName } from '../lib/auth';
-import { householdTz } from '../lib/settings';
+import { getHousehold, householdTz } from '../lib/settings';
+import { sortMilestones, type StarMilestone } from '@shared/settings';
 import { logActivity } from '../lib/activity';
 import { notify } from '../services/notify';
 import { todayIn } from '@shared/dates';
@@ -50,7 +51,7 @@ export function giveStar(input: {
   message?: string | null;
   date?: string | null;
   source?: string | null;
-}): { star: StarRow; created: boolean } {
+}): { star: StarRow; created: boolean; milestone?: StarMilestone & { count: number } } {
   if (input.source) {
     const prev = db().prepare('SELECT * FROM stars WHERE source = ?').get(input.source) as StarRow | undefined;
     if (prev) return { star: prev, created: false };
@@ -70,7 +71,35 @@ export function giveStar(input: {
     link: '/sterne',
     dedupe: `star:${id}`,
   });
-  return { star, created: true };
+  const milestone = reachedMilestone(star);
+  if (milestone) {
+    for (const uid of [input.to, input.from].filter((x): x is string => !!x))
+      notify({
+        userId: uid,
+        type: 'star',
+        title: `🎁 ${milestone.at} Sterne für ${memberName(input.to)}!`,
+        body: milestone.label,
+        link: '/sterne',
+        dedupe: `milestone:${input.to}:${star.date.slice(0, 7)}:${milestone.at}:${uid}`,
+      });
+  }
+  return { star, created: true, milestone: milestone ?? undefined };
+}
+
+/** Hat dieser Stern genau ein Zwischenziel erreicht? (zählt je Monat oder insgesamt) */
+export function reachedMilestone(star: StarRow): (StarMilestone & { count: number }) | null {
+  const s = getHousehold().stars;
+  const ms = sortMilestones(s.milestones ?? []);
+  if (!ms.length) return null;
+  const { n } = (
+    s.milestoneScope === 'total'
+      ? db().prepare('SELECT COUNT(*) AS n FROM stars WHERE to_user = ? AND revoked_at IS NULL').get(star.to_user)
+      : db()
+          .prepare("SELECT COUNT(*) AS n FROM stars WHERE to_user = ? AND revoked_at IS NULL AND substr(date, 1, 7) = ?")
+          .get(star.to_user, star.date.slice(0, 7))
+  ) as { n: number };
+  const hit = ms.find((m) => m.at === n);
+  return hit ? { ...hit, count: n } : null;
 }
 
 export async function starRoutes(app: FastifyInstance) {
@@ -112,8 +141,32 @@ export async function starRoutes(app: FastifyInstance) {
       if (r.created) logActivity(req, 'star', r.star.id, 'give', `Stern für ${memberName(b.to)}${b.reason ? `: ${b.reason}` : ''}`);
       return r;
     })();
-    emit(['stars'], res.created ? { celebrate: { kind: 'star', to: b.to, from, id: res.star.id } } : {});
+    emit(['stars'], res.created ? { celebrate: { kind: 'star', to: b.to, from, id: res.star.id, milestone: res.milestone?.label ?? null } } : {});
     return starDto(res.star);
+  });
+
+  /** Grund/Nachricht nachträglich ändern */
+  app.patch('/api/stars/:id', async (req) => {
+    auth(req);
+    requireActing(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(
+      z.object({
+        reason: z.string().trim().max(120).nullable().optional(),
+        message: z.string().trim().max(500).nullable().optional(),
+      }),
+      req.body,
+    );
+    const s = db().prepare('SELECT * FROM stars WHERE id = ?').get(id) as StarRow | undefined;
+    if (!s) throw notFound();
+    tx(() => {
+      db()
+        .prepare('UPDATE stars SET reason = ?, message = ? WHERE id = ?')
+        .run(b.reason !== undefined ? b.reason || null : s.reason, b.message !== undefined ? b.message || null : s.message, id);
+      logActivity(req, 'star', id, 'update', `Stern geändert${b.reason ? `: ${b.reason}` : ''}`);
+    })();
+    emit(['stars']);
+    return starDto(db().prepare('SELECT * FROM stars WHERE id = ?').get(id) as StarRow);
   });
 
   /** Falsch vergebenen Stern korrigieren (bleibt in der Historie sichtbar). */

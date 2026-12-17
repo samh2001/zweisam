@@ -15,6 +15,7 @@ import { taskRoutes } from './routes/tasks';
 import { shoppingRoutes } from './routes/shopping';
 import { wasteRoutes } from './routes/waste';
 import { mealRoutes } from './routes/meals';
+import { chatRoutes } from './routes/chat';
 import { starRoutes } from './routes/stars';
 import { officeRoutes } from './routes/office';
 import { financeRoutes } from './routes/finance';
@@ -157,6 +158,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(boardRoutes);
   await app.register(calendarRoutes);
   await app.register(notificationRoutes);
+  await app.register(chatRoutes);
 
   // Oberfläche
   const indexFile = path.join(config.webDist, 'index.html');

@@ -1,5 +1,5 @@
 /** Kalender: zusammengeführte Ansicht (lokal + Google beider Personen), Tag/Woche/Monat/Agenda, Termine anlegen/ändern/löschen. */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CalEvent, CalendarAccount, CalendarInfo, Person } from '@shared/types';
 import type { Rule } from '@shared/recurrence';
@@ -107,7 +107,7 @@ function rangeFor(view: View, anchor: DateStr): { from: DateStr; to: DateStr } {
 export default function Calendar() {
   const { isWall, person, members, me } = useSession();
   const nav = useNavigate();
-  const [view, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || (isWall ? 'week' : 'agenda'));
+  const [view, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || 'week');
   const setView = (v: View) => {
     localStorage.setItem('zw.calview', v);
     setViewRaw(v);
@@ -385,6 +385,19 @@ function Timeline({
     const i = window.setInterval(() => setNow(zonedParts(Date.now(), tz)), 60_000);
     return () => window.clearInterval(i);
   }, [tz]);
+  // Woche füllt genau den sichtbaren Bereich bis zur unteren Leiste; darin wird gescrollt (Tage bleiben oben)
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = scroller.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const nav = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
+      el.style.maxHeight = `${Math.max(320, window.innerHeight - top - nav - 16)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [days.length]);
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = Math.max(0, (Math.min(now.hh, 17) - 1.5) * HOUR);
@@ -430,12 +443,13 @@ function Timeline({
   const anyAllDay = cols.some((c) => c.allDay.length > 0);
 
   return (
-    <div ref={scroller} className="tl-scroll" style={{ maxHeight: 'calc(100dvh - 230px)', overflow: 'auto', borderRadius: 'var(--r-l)' }}>
-      <div className="timeline" style={{ '--days': days.length } as CSSProperties}>
+    <div ref={scroller} className="tl-scroll" style={{ overflow: 'auto', borderRadius: 'var(--r-l)' }}>
+      <div className={`timeline${days.length > 3 ? ' narrow' : ''}`} style={{ '--days': days.length } as CSSProperties}>
         <div className="tl-head" />
         {days.map((d) => (
-          <button key={d} type="button" className={`tl-head${d === t ? ' today' : ''}`} onClick={() => onDayHead(d)} style={{ border: 0, font: 'inherit', cursor: 'pointer' }}>
-            {WEEKDAYS_SHORT[isoWeekday(d) - 1]} {parseDate(d).d}.
+          <button key={d} type="button" className={`tl-head${d === t ? ' today' : ''}`} onClick={() => onDayHead(d)} aria-label={dayLabel(d, { weekday: true })}>
+            <span className="tl-wd">{WEEKDAYS_SHORT[isoWeekday(d) - 1]}</span>
+            <span className="tl-dn">{parseDate(d).d}</span>
           </button>
         ))}
         {anyAllDay && (
@@ -457,7 +471,7 @@ function Timeline({
         <div className="tl-hours">
           {Array.from({ length: 24 }, (_, h) => (
             <div key={h} className="tl-hour">
-              {h > 0 ? `${String(h).padStart(2, '0')}:00` : ''}
+              {h > 0 && <span>{String(h).padStart(2, '0')}</span>}
             </div>
           ))}
         </div>
@@ -491,9 +505,7 @@ function Timeline({
                   } as CSSProperties
                 }
               >
-                <div className="tiny" style={{ opacity: 0.8 }}>
-                  {eventTime(e, c.d)}
-                </div>
+                <div className="tl-ev-time">{eventTime(e, c.d)}</div>
                 <div>
                   {e.private && <Icon name="lock" size={11} />} {e.title}
                 </div>

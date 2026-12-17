@@ -4,9 +4,9 @@ import { z } from 'zod';
 import { zipSync, strToU8 } from 'fflate';
 import { db, json, nowIso, tx } from '../db/db';
 import { verifyPassword } from '../lib/crypto';
-import { emit } from '../lib/bus';
+import { emit, emitTo } from '../lib/bus';
 import { auth, badRequest, conflict, forbidden, parse, requireSensitive, requireUser, unauthorized, zColor, zTime } from '../lib/http';
-import { getHousehold, getMeta, getSecret, integrations, setHousehold, setMeta, setSecret } from '../lib/settings';
+import { getHousehold, getMeta, getSecret, integrations, setHousehold, setMeta, setSecret, setUserSetting } from '../lib/settings';
 import { balanceNow } from './finance';
 import { memberIds } from '../lib/auth';
 import { logActivity } from '../lib/activity';
@@ -26,24 +26,26 @@ import { isValidTimeZone } from '@shared/dates';
 const zModule = z.enum(MODULE_ORDER as [ModuleKey, ...ModuleKey[]]);
 const zStrList = (max: number, len = 40) => z.array(z.string().trim().min(1).max(len)).max(max);
 
+export const zDesign = z.object({
+  theme: z.enum(['light', 'dark', 'system', 'time']),
+  darkFrom: zTime,
+  darkTo: zTime,
+  palette: z.enum(Object.keys(PALETTES) as [string, ...string[]]),
+  accent: zColor.nullable(),
+  background: z.enum(['plain', 'soft', 'dots', 'paper']),
+  cardStyle: z.enum(['soft', 'flat', 'outline']),
+  fontScale: z.number().min(0.8).max(1.4),
+  density: z.enum(['compact', 'normal', 'comfy']),
+  animations: z.enum(['full', 'reduced', 'off']),
+  sounds: z.boolean(),
+});
+
 const zHousehold = z.object({
   name: z.string().trim().min(1).max(60),
   timezone: z.string().refine(isValidTimeZone, 'Unbekannte Zeitzone'),
   location: z.object({ name: z.string().max(120), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
   weatherEnabled: z.boolean(),
-  design: z.object({
-    theme: z.enum(['light', 'dark', 'system', 'time']),
-    darkFrom: zTime,
-    darkTo: zTime,
-    palette: z.enum(Object.keys(PALETTES) as [string, ...string[]]),
-    accent: zColor.nullable(),
-    background: z.enum(['plain', 'soft', 'dots', 'paper']),
-    cardStyle: z.enum(['soft', 'flat', 'outline']),
-    fontScale: z.number().min(0.8).max(1.4),
-    density: z.enum(['compact', 'normal', 'comfy']),
-    animations: z.enum(['full', 'reduced', 'off']),
-    sounds: z.boolean(),
-  }),
+  design: zDesign,
   nav: z.object({ order: z.array(zModule).max(20), highlight: z.array(zModule).max(5) }),
   tasks: z.object({ categories: zStrList(30) }),
   shopping: z.object({ categories: zStrList(40), scanRule: z.enum(['increment', 'ignore', 'separate']), productLookup: z.boolean() }),
@@ -60,6 +62,8 @@ const zHousehold = z.object({
     confetti: z.boolean(),
     sound: z.boolean(),
     praiseStars: z.boolean(),
+    milestones: z.array(z.object({ at: z.number().int().min(1).max(9999), label: z.string().trim().min(1).max(80) })).max(12),
+    milestoneScope: z.enum(['month', 'total']),
   }),
   finance: z.object({
     categoriesSeeded: z.boolean(),
@@ -164,6 +168,16 @@ export async function settingsRoutes(app: FastifyInstance) {
     logActivity(req, 'settings', 'household', 'update', `Einstellungen geändert: ${Object.keys(b).join(', ')}`);
     emit(['me', 'settings']);
     return next;
+  });
+
+  // ---------- Eigenes Aussehen (je Person; Wandtablet nutzt das des Haushalts)
+  app.put('/api/me/design', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ design: zDesign.nullable() }), req.body);
+    if (b.design) setUserSetting(uid, 'design', b.design);
+    else db().prepare("DELETE FROM user_settings WHERE user_id = ? AND key = 'design'").run(uid);
+    emitTo(uid, ['me']);
+    return { ok: true };
   });
 
   // ---------- Dashboard-Layouts

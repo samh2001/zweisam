@@ -15,6 +15,8 @@ export interface Celebration {
   to?: string;
   from?: string | null;
   id?: string;
+  /** Zwischenziel, das dieser Stern erreicht hat */
+  milestone?: string | null;
 }
 
 let state: Conn = 'connecting';

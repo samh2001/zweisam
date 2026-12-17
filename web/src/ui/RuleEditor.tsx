@@ -2,7 +2,7 @@
 import type { Rule, Freq } from '@shared/recurrence';
 import { describeRule } from '@shared/recurrence';
 import { WEEKDAYS_SHORT, isoWeekday, parseDate } from '@shared/dates';
-import { Field, Segmented } from './kit';
+import { Field, Segmented, NumInput } from './kit';
 
 export function RuleEditor({ value, onChange, start }: { value: Rule | null; onChange: (r: Rule | null) => void; start: string }) {
   const r = value;
@@ -30,7 +30,7 @@ export function RuleEditor({ value, onChange, start }: { value: Rule | null; onC
         <>
           <div className="row wrap">
             <span className="small strong">alle</span>
-            <input className="input" type="number" min={1} max={99} value={r.interval} style={{ width: 80 }} onChange={(e) => set({ interval: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} />
+            <NumInput min={1} max={99} value={r.interval} style={{ width: 80 }} aria-label="Intervall" onChange={(v) => v !== null && set({ interval: v })} />
             <span className="small strong">{r.interval === 1 ? freqLabel[r.freq][0] : freqLabel[r.freq][1]}</span>
           </div>
           {r.freq === 'week' && (
@@ -80,7 +80,7 @@ export function RuleEditor({ value, onChange, start }: { value: Rule | null; onC
               {endMode === 'until' && <input className="input" type="date" value={r.until ?? ''} min={start} style={{ width: 180 }} onChange={(e) => set({ until: e.target.value || null })} />}
               {endMode === 'count' && (
                 <div className="row">
-                  <input className="input" type="number" min={1} max={999} value={r.count ?? 10} style={{ width: 90 }} onChange={(e) => set({ count: Math.max(1, Number(e.target.value) || 1) })} />
+                  <NumInput min={1} max={999} value={r.count ?? 10} style={{ width: 90 }} aria-label="Anzahl" onChange={(v) => v !== null && set({ count: v })} />
                   <span className="small">Mal</span>
                 </div>
               )}

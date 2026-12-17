@@ -33,6 +33,18 @@ describe('Konten, Sitzungen, Zugriff', () => {
     expect((await h.b.get('/api/me')).body.user.glyphs).toBe('hybrid');
   });
 
+  it('Aussehen je Person: eigenes Design gilt nur für diese Person', async () => {
+    expect((await h.a.get('/api/me')).body.design).toBe(null);
+    const base = (await h.a.get('/api/me')).body.household.design;
+    const mine = { ...base, theme: 'dark', palette: base.palette };
+    expect((await h.a.put('/api/me/design', { design: mine })).status).toBe(200);
+    expect((await h.a.get('/api/me')).body.design.theme).toBe('dark');
+    expect((await h.b.get('/api/me')).body.design).toBe(null);
+    expect((await h.a.put('/api/me/design', { design: { ...base, theme: 'bunt' } })).status).toBe(400);
+    expect((await h.a.put('/api/me/design', { design: null })).status).toBe(200);
+    expect((await h.a.get('/api/me')).body.design).toBe(null);
+  });
+
   it('Untere Leiste je Person wählbar, sortierbar, zurücksetzbar', async () => {
     expect((await h.a.get('/api/me')).body.user.navBar).toBe(null);
     expect((await h.a.patch('/api/me/profile', { navBar: ['meals', 'shopping', 'dashboard'] })).status).toBe(200);
