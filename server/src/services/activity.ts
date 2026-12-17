@@ -1,0 +1,83 @@
+/**
+ * Hinweise an die andere Person, wenn jemand etwas für sie Relevantes tut:
+ * Einkaufsliste (gesammelt), Aufgabe zugewiesen, neuer Termin.
+ * Nie an die Person selbst; ohne bekannte Person (Wandtablet ohne Auswahl) kein Hinweis.
+ */
+import { memberIds, memberName } from '../lib/auth';
+import { notify } from './notify';
+
+/** Einkaufsliste: mehrere Einträge kurz hintereinander → eine Nachricht */
+export const SHOPPING_DELAY_MS = Number(process.env.SHOPPING_NOTICE_DELAY_MS ?? 90_000);
+const pending = new Map<string, { names: string[]; timer: NodeJS.Timeout | null }>();
+
+function others(by: string | null | undefined): string[] {
+  if (!by) return [];
+  return memberIds().filter((u) => u !== by);
+}
+
+export function shoppingAdded(by: string | null | undefined, name: string) {
+  if (!by) return;
+  const key = by;
+  const p = pending.get(key) ?? { names: [], timer: null };
+  if (!p.names.includes(name)) p.names.push(name);
+  if (!p.timer) {
+    p.timer = setTimeout(() => flushShopping(key), SHOPPING_DELAY_MS);
+    p.timer.unref?.();
+  }
+  pending.set(key, p);
+}
+
+/** Gesammelte Einkaufs-Hinweise sofort senden (Timer, Tests, Herunterfahren) */
+export function flushShopping(onlyBy?: string) {
+  for (const [by, p] of [...pending]) {
+    if (onlyBy && by !== onlyBy) continue;
+    pending.delete(by);
+    if (p.timer) clearTimeout(p.timer);
+    if (!p.names.length) continue;
+    const n = p.names.length;
+    const list = p.names.slice(0, 6).join(', ') + (n > 6 ? ` und ${n - 6} weitere` : '');
+    for (const uid of others(by)) {
+      notify({
+        userId: uid,
+        type: 'shopping',
+        title: n === 1 ? `🛒 ${memberName(by)}: ${p.names[0]}` : `🛒 ${memberName(by)} hat ${n} Sachen auf die Liste gesetzt`,
+        body: n === 1 ? 'Neu auf der Einkaufsliste' : list,
+        link: '/einkauf',
+        dedupe: `shop:${by}:${Date.now()}`,
+      });
+    }
+  }
+}
+
+/** Aufgabe wurde (neu) jemandem zugewiesen */
+export function taskAssigned(by: string | null | undefined, task: { id: string; title: string; dueDate?: string | null; private?: boolean }, assignee: string | null | undefined, version = 0) {
+  if (!by || !assignee || task.private) return;
+  const targets = assignee === 'both' ? others(by) : assignee !== by ? [assignee] : [];
+  for (const uid of targets) {
+    notify({
+      userId: uid,
+      type: 'assigned',
+      title: `✅ ${memberName(by)} hat dir eine Aufgabe gegeben`,
+      body: task.title,
+      reduced: { title: '✅ Neue Aufgabe für dich', body: 'In der App ansehen' },
+      link: `/aufgaben?t=${task.id}`,
+      dedupe: `assigned:${task.id}:${uid}:${version}`,
+    });
+  }
+}
+
+/** Neuer gemeinsamer Termin */
+export function eventCreated(by: string | null | undefined, ev: { id: string; title: string; when: string; private?: boolean }) {
+  if (!by || ev.private) return;
+  for (const uid of others(by)) {
+    notify({
+      userId: uid,
+      type: 'partner_event',
+      title: `📅 Neuer Termin von ${memberName(by)}`,
+      body: `${ev.title} · ${ev.when}`,
+      reduced: { title: '📅 Neuer Termin', body: 'In der App ansehen' },
+      link: '/kalender',
+      dedupe: `event-new:${ev.id}`,
+    });
+  }
+}

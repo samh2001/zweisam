@@ -4,6 +4,7 @@ import { db, nowIso, tx } from '../db/db';
 import { uuid } from '../lib/crypto';
 import { emit } from '../lib/bus';
 import { actor, auth, badRequest, conflict, idParam, notFound, parse, requireSensitive, zId } from '../lib/http';
+import { shoppingAdded } from '../services/activity';
 import { assertFile } from '../lib/files';
 import { getHousehold } from '../lib/settings';
 import { logActivity } from '../lib/activity';
@@ -119,6 +120,7 @@ export function addItem(input: AddInput): { item: ItemRow; merged: boolean } {
     )
     .run(id, input.name, input.qty ?? null, input.unit ?? null, category, input.brand ?? null, input.note ?? null, input.image ?? null, input.productId ?? null, input.by, input.via, now, now);
   if (!input.productId) touchHistory(input.name, category, input.unit ?? null, false);
+  shoppingAdded(input.by, input.name);
   return { item: getItem(id)!, merged: false };
 }
 

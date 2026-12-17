@@ -22,6 +22,7 @@ import {
   zRule,
   zTime,
 } from '../lib/http';
+import { taskAssigned } from '../services/activity';
 import { getTaskRow, spawnNext, taskDto, unspawn, type TaskRow } from '../services/tasks';
 import { cancelPending } from '../services/notify';
 import { householdTz } from '../lib/settings';
@@ -166,6 +167,7 @@ export async function taskRoutes(app: FastifyInstance) {
       logActivity(req, 'task', id, 'create', `Aufgabe „${b.title}“ angelegt`);
     })();
     emit(['tasks']);
+    taskAssigned(owner, { id, title: b.title, private: b.visibility === 'private' }, assignee);
     return taskDto(getTaskRow(id)!);
   });
 
@@ -224,6 +226,7 @@ export async function taskRoutes(app: FastifyInstance) {
     const row = getTaskRow(id)!;
     if (row.photo_file) setFilePrivacy(row.photo_file, row.owner_id, row.visibility === 'private');
     emit(['tasks']);
+    if (b.assignee !== undefined && b.assignee !== cur.assignee) taskAssigned(actor(req), { id, title: row.title, private: row.visibility === 'private' }, row.assignee, row.version);
     return taskDto(row);
   });
 

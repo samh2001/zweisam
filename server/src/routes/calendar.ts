@@ -20,6 +20,7 @@ import {
   zRule,
   zTime,
 } from '../lib/http';
+import { eventCreated } from '../services/activity';
 import { isMember, memberIds } from '../lib/auth';
 import { householdTz } from '../lib/settings';
 import { logActivity } from '../lib/activity';
@@ -41,7 +42,7 @@ import {
   type CalRow,
   type EventInput,
 } from '../services/google';
-import { addDays, diffDays, isValidTimeZone, zonedParts, zonedToUtc } from '@shared/dates';
+import { addDays, diffDays, fmtDate, isValidTimeZone, zonedParts, zonedToUtc } from '@shared/dates';
 import { occurrences, validateRule, type Rule } from '@shared/recurrence';
 import type { CalEvent, CalendarAccount, CalendarInfo } from '@shared/types';
 
@@ -544,6 +545,7 @@ export async function calendarRoutes(app: FastifyInstance) {
           logActivity(req, 'event', id, 'create', `Termin: ${n.title}`);
         })();
         emit(['calendar']);
+        eventCreated(by, { id, title: n.title, private: n.private, when: `${fmtDate(n.startDate, { weekday: true, short: true })}${n.allDay || !n.startTime ? '' : `, ${n.startTime} Uhr`}` });
       }
       const row = getLocal(id)!;
       return localDto(row, row.start_date, row.rule ? row : null, viewerOf(req));

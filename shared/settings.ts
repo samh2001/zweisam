@@ -255,7 +255,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -266,6 +266,9 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   star: { label: 'Gute Nudel Board', hint: 'Wenn du einen Stern bekommst' },
   finance: { label: 'Finanzen', hint: 'Fixkosten gebucht, Budget überschritten' },
   board: { label: 'Pinnwand', hint: 'Neue Notizen für dich' },
+  shopping: { label: 'Einkaufsliste', hint: 'Wenn der andere etwas daraufsetzt (gesammelt)' },
+  assigned: { label: 'Aufgabe für dich', hint: 'Wenn dir der andere eine Aufgabe gibt' },
+  partner_event: { label: 'Neue Termine', hint: 'Wenn der andere einen gemeinsamen Termin einträgt' },
 };
 
 export interface ChannelSet {
@@ -315,6 +318,9 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       star: { enabled: true, channels: ch(true, true) },
       finance: { enabled: true, channels: ch(true, false) },
       board: { enabled: true, channels: ch(true, false) },
+      shopping: { enabled: true, channels: ch(true, true) },
+      assigned: { enabled: true, channels: ch(true, true) },
+      partner_event: { enabled: true, channels: ch(true, true) },
     },
     quiet: { enabled: true, from: '22:00', to: '07:00' },
     muteUntil: null,

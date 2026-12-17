@@ -28,7 +28,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 106 Servertests
+npx vitest run                      # 110 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -89,6 +89,10 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Portionen haben (`meals.servings`, NULL = Rezept). Import `POST /api/dishes/import` liest schema.org/Recipe (JSON-LD)
    über `safeFetchText` (nur https, keine privaten Adressen; Test: `RECIPE_IMPORT_ALLOW_LOCAL=1`), speichert nichts.
    `Sheet` darf beim Tippen nie den Fokus holen (Effekt hängt nur an `open`, `onClose` über Ref) – sonst geht die Tastatur zu.
+9j. **Hinweise an die andere Person** (`services/activity.ts`): Einkaufsliste (`shoppingAdded` in `addItem`, je Person
+   gesammelt, `SHOPPING_NOTICE_DELAY_MS` Standard 90 s, `flushShopping()` beim Beenden), Aufgabe zugewiesen (`taskAssigned`),
+   neuer gemeinsamer Termin (`eventCreated`). Nie an sich selbst, nie bei privaten Einträgen, ohne Person (Wandtablet) keiner.
+   Neue Benachrichtigungsarten: `NotifType` + `NOTIF_TYPES` + `defaultNotifyPrefs` in shared/settings.ts (Einstellungen zeigen sie automatisch).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
