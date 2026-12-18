@@ -14,6 +14,7 @@ import { useSession } from '../../lib/session';
 import { dayLabel, today } from '../../lib/format';
 import { toastError, toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
+import { ShareButton } from '../chat/share';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, COLORS, Empty, Field, IconButton, IconPick, Menu, PersonPicker, Section, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
@@ -165,7 +166,7 @@ function ExceptionSheet({ p, type, onClose }: { p: Pick; type?: WasteTypeFull; o
     if (r.ok) onClose();
   };
   return (
-    <Sheet open onClose={onClose} title={`${type?.name ?? 'Abholung'} · ${fmtDate(p.date, { weekday: true, short: true })}`}>
+    <Sheet open onClose={onClose} title={`${type?.name ?? 'Abholung'} · ${fmtDate(p.date, { weekday: true, short: true })}`} actions={<ShareButton type="waste" id={`${p.typeId}:${p.date}`} />}>
       <Field label="Notiz (optional)">
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. laut Amtsblatt" />
       </Field>

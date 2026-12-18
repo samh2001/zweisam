@@ -233,7 +233,7 @@ export interface PersonLocation {
   position: { lat: number; lon: number; accuracy: number | null; battery: number | null; charging: boolean | null; at: string } | null;
 }
 
-export type ChatRefType = 'task' | 'event' | 'dish' | 'shopping' | 'pin' | 'case';
+export type ChatRefType = 'task' | 'event' | 'dish' | 'shopping' | 'list' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'goal' | 'waste';
 
 /** Verweis im Chat auf einen Eintrag der App – live aufgelöst für den Betrachter */
 export interface ChatRef {

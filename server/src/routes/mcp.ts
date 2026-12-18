@@ -20,6 +20,7 @@ import { randomToken, secretHash, uuid } from '../lib/crypto';
 import { badRequest, notFound, parse, requireSensitive, requireUser, type AuthContext } from '../lib/http';
 import { logActivity } from '../lib/activity';
 import { householdTz } from '../lib/settings';
+import { REF_TYPES } from '../services/chatRefs';
 import { addDays, nowIn } from '@shared/dates';
 import { parseIngredientLines } from '@shared/meals';
 
@@ -720,12 +721,12 @@ const TOOLS: Tool[] = [
   {
     name: 'chat_senden',
     title: 'Nachricht in den Chat',
-    description: 'Schreibt eine Nachricht in den gemeinsamen Chat (erscheint mit 🤖 als von der KI im Namen der Person). Optional als Ja/Nein-Umfrage oder mit Verweis auf eine Aufgabe/einen Termin.',
+    description: 'Schreibt eine Nachricht in den gemeinsamen Chat (erscheint mit 🤖 als von der KI im Namen der Person). Optional als Ja/Nein-Umfrage oder mit Verweis auf einen Eintrag (Aufgabe, Termin, Einkauf, Buchung …).',
     write: true,
     props: {
       text: S.str('Nachricht'),
       umfrage: { type: 'array', items: { type: 'string' }, description: 'Antworten für eine Abstimmung (2–6), Frage = text' },
-      verweisTyp: { type: 'string', enum: ['task', 'event', 'dish', 'shopping', 'pin', 'case'], description: 'Art des Verweises' },
+      verweisTyp: { type: 'string', enum: REF_TYPES, description: 'Art des Verweises (list = ganzer Einkaufszettel, ID „einkauf“; waste = „<MüllartId>:<Datum>“)' },
       verweisId: S.str('ID (bei Terminen der key)'),
     },
     required: ['text'],

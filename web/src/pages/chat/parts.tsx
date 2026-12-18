@@ -4,8 +4,9 @@
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CalEvent, Case, ChatMessage, ChatRef, ChatRefType, Dish, Person, Pin, ShoppingItem, Task } from '@shared/types';
-import { addDays } from '@shared/dates';
+import type { CalEvent, Case, ChatMessage, ChatRef, ChatRefType, Countdown, Dish, DocumentItem, Goal, Person, Pin, ShoppingItem, Task, Tx, WasteData } from '@shared/types';
+import { formatMoney } from '@shared/money';
+import { addDays, nextAnnual } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { api, errorText, fileUrl } from '../../lib/api';
 import { useApi } from '../../lib/query';
@@ -21,7 +22,7 @@ const TaskSheet = lazy(() => import('../tasks/Tasks').then((m) => ({ default: m.
 const EventSheet = lazy(() => import('../calendar/Calendar').then((m) => ({ default: m.EventSheet })));
 
 export { REF_META, RefCard } from './share';
-import { REF_META } from './share';
+import { LIST_ID, REF_META } from './share';
 
 // ---------------------------------------------------------------- Plus-Menü
 
@@ -31,38 +32,58 @@ const PLUS: Array<{ key: PlusChoice; icon: string; label: string; hide?: (o: { v
   { key: 'gallery', icon: 'image', label: 'Fotos & Videos' },
   { key: 'camera', icon: 'camera', label: 'Kamera' },
   { key: 'draw', icon: 'brush', label: 'Zeichnen' },
-  { key: 'voice', icon: 'mic', label: 'Sprach­nachricht', hide: (o) => !o.voice },
+  { key: 'voice', icon: 'mic', label: 'Sprach\u00adnachricht', hide: (o) => !o.voice },
   { key: 'poll', icon: 'vote', label: 'Abstimmung' },
   { key: 'location', icon: 'map-pin', label: 'Standort' },
-  { key: 'task', icon: REF_META.task.icon, label: 'Aufgabe' },
-  { key: 'event', icon: REF_META.event.icon, label: 'Termin' },
-  { key: 'dish', icon: REF_META.dish.icon, label: 'Rezept' },
-  { key: 'shopping', icon: REF_META.shopping.icon, label: 'Einkauf' },
-  { key: 'pin', icon: REF_META.pin.icon, label: 'Notiz' },
-  { key: 'case', icon: REF_META.case.icon, label: 'Antrag' },
+];
+
+/** Verweise auf Einträge der App – darauf kann man im Chat antworten */
+const APP_REFS: Array<{ key: ChatRefType; label: string; hide?: (o: { docs: boolean }) => boolean }> = [
+  { key: 'task', label: 'Aufgabe' },
+  { key: 'event', label: 'Termin' },
+  { key: 'shopping', label: 'Einkauf' },
+  { key: 'dish', label: 'Rezept' },
+  { key: 'pin', label: 'Notiz' },
+  { key: 'countdown', label: 'Countdown' },
+  { key: 'doc', label: 'Dokument', hide: (o) => !o.docs },
+  { key: 'waste', label: 'Müll' },
+  { key: 'case', label: 'Antrag' },
+  { key: 'tx', label: 'Buchung' },
+  { key: 'goal', label: 'Sparziel' },
 ];
 
 export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onClose: () => void; onPick: (c: PlusChoice) => void; voice: boolean }) {
+  const { me } = useSession();
+  const docs = me.household.documents.enabled;
+  const tile = (key: PlusChoice, icon: string, label: string) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      className="plus-tile"
+      onClick={() => {
+        onClose();
+        onPick(key);
+      }}
+    >
+      <span className="plus-ic">
+        <Icon name={icon} size={24} />
+      </span>
+      <span className="plus-label">{label}</span>
+    </button>
+  );
   return (
     <Sheet open={open} onClose={onClose} title="Senden">
-      <div className="plus-grid" role="menu" aria-label="Anhängen">
-        {PLUS.filter((p) => !p.hide?.({ voice })).map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            role="menuitem"
-            className="plus-tile"
-            onClick={() => {
-              onClose();
-              onPick(p.key);
-            }}
-          >
-            <span className="plus-ic">
-              <Icon name={p.icon} size={24} />
-            </span>
-            <span className="plus-label">{p.label}</span>
-          </button>
-        ))}
+      <div role="menu" aria-label="Anhängen" className="plus-menu">
+        <div className="plus-grid" role="group" aria-label="Medien">
+          {PLUS.filter((p) => !p.hide?.({ voice })).map((p) => tile(p.key, p.icon, p.label))}
+        </div>
+        <div className="plus-sec" aria-hidden="true">
+          Aus der App
+        </div>
+        <div className="plus-grid app" role="group" aria-label="Aus der App">
+          {APP_REFS.filter((p) => !p.hide?.({ docs })).map((p) => tile(p.key, REF_META[p.key].icon, p.label))}
+        </div>
       </div>
     </Sheet>
   );
@@ -314,6 +335,8 @@ interface PickItem {
   done?: boolean;
   color?: string | null;
   image?: string | null;
+  /** abweichende Art (z. B. ganzer Einkaufszettel in der Einkaufs-Auswahl) */
+  type?: ChatRefType;
 }
 
 export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClose: () => void; onPick: (ref: { type: ChatRefType; id: string }) => void }) {
@@ -327,7 +350,12 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
   const shopping = useApi<ShoppingItem[]>(['shopping'], type === 'shopping' ? '/api/shopping' : null);
   const pins = useApi<Pin[]>(['pins'], type === 'pin' ? '/api/pins' : null);
   const cases = useApi<Case[]>(['cases'], type === 'case' ? '/api/cases' : null);
-  const loading = [tasks, events, dishes, shopping, pins, cases].some((x) => x.isLoading);
+  const countdowns = useApi<Countdown[]>(['countdowns'], type === 'countdown' ? '/api/countdowns' : null);
+  const docs = useApi<DocumentItem[]>(['documents'], type === 'doc' ? '/api/documents' : null);
+  const txs = useApi<Tx[]>(['finance', 'tx', 'all', ''], type === 'tx' ? '/api/finance/tx?limit=1000' : null);
+  const goals = useApi<Goal[]>(['finance', 'goals'], type === 'goal' ? '/api/finance/goals' : null);
+  const waste = useApi<WasteData>(['waste', t0, 70], type === 'waste' ? `/api/waste?from=${t0}&to=${addDays(t0, 70)}` : null);
+  const loading = [tasks, events, dishes, shopping, pins, cases, countdowns, docs, txs, goals, waste].some((x) => x.isLoading);
 
   const items: PickItem[] = useMemo(() => {
     switch (type) {
@@ -348,13 +376,37 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
       case 'dish':
         return (dishes.data ?? []).map((d) => ({ id: d.id, title: d.name, sub: [d.prepMinutes ? `${d.prepMinutes} Min.` : null, d.favorite ? '♥' : null].filter(Boolean).join(' · '), image: d.photo }));
       case 'shopping':
-        return (shopping.data ?? []).filter((i) => i.status === 'open').map((i) => ({ id: i.id, title: i.name, sub: i.category }));
+      case 'list': {
+        const open = (shopping.data ?? []).filter((i) => i.status === 'open');
+        const whole: PickItem = { id: LIST_ID, type: 'list', title: 'Ganzer Einkaufszettel', sub: open.length ? `${open.length} offen` : 'Alles erledigt' };
+        return [whole, ...open.map((i) => ({ id: i.id, title: i.name, sub: i.category }))];
+      }
       case 'pin':
         return (pins.data ?? []).map((p) => ({ id: p.id, title: p.text.split('\n')[0].slice(0, 80) || 'Notiz', sub: p.text.split('\n').slice(1).join(' ').slice(0, 60), color: p.color }));
       case 'case':
         return (cases.data ?? []).map((c) => ({ id: c.id, title: c.title, sub: `Nr. ${c.number} · ${c.def.statuses.find((s) => s.key === c.status)?.label ?? c.status}`, done: c.statusKind === 'closed' }));
+      case 'countdown':
+        return (countdowns.data ?? [])
+          .map((c) => ({ c, next: nextAnnual(c.date, c.yearly, t0) }))
+          .sort((a, b) => (a.next < t0) === (b.next < t0) ? a.next.localeCompare(b.next) : a.next < t0 ? 1 : -1)
+          .map(({ c, next }) => ({ id: c.id, title: c.title, sub: dayLabel(next, { weekday: true }), color: c.color, done: next < t0 }));
+      case 'doc':
+        return (docs.data ?? []).filter((d) => d.visibility !== 'private').map((d) => ({ id: d.id, title: d.title, sub: d.category }));
+      case 'tx':
+        return (txs.data ?? [])
+          .filter((t) => t.visibility !== 'private' && t.status !== 'cancelled')
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .map((t) => ({ id: t.id, title: t.description, sub: `${formatMoney(t.amount)} · ${dayLabel(t.date)}` }));
+      case 'goal':
+        return (goals.data ?? []).filter((g) => !g.archived).map((g) => ({ id: g.id, title: g.name, sub: `${formatMoney(g.saved)} von ${formatMoney(g.target)}`, color: g.color, done: g.saved >= g.target }));
+      case 'waste': {
+        const types = new Map((waste.data?.types ?? []).map((t) => [t.id, t]));
+        return (waste.data?.pickups ?? []).slice(0, 30).map((p) => ({ id: `${p.typeId}:${p.date}`, title: types.get(p.typeId)?.name ?? 'Müll', sub: dayLabel(p.date, { weekday: true }), color: types.get(p.typeId)?.color ?? null, done: p.done }));
+      }
+      default:
+        return [];
     }
-  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, person]);
+  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, countdowns.data, docs.data, txs.data, goals.data, waste.data, person, t0]);
   const shown = q.trim() ? items.filter((i) => `${i.title} ${i.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : items;
   const meta = REF_META[type];
   const canCreate = type === 'task' || type === 'event';
@@ -380,12 +432,12 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
           {!loading && !shown.length && <Empty icon={meta.icon} title={q ? 'Nichts gefunden' : 'Noch nichts da'} mood="sleepy" />}
           <div className="pick-list">
             {shown.slice(0, 80).map((i) => (
-              <button key={i.id} type="button" className={`pick-row${i.done ? ' done' : ''}`} onClick={() => onPick({ type, id: i.id })}>
+              <button key={i.id} type="button" className={`pick-row${i.done ? ' done' : ''}${i.type ? ' pick-whole' : ''}`} onClick={() => onPick({ type: i.type ?? type, id: i.id })}>
                 {i.image ? (
                   <img className="pick-img" src={fileUrl(i.image)} alt="" loading="lazy" />
                 ) : (
                   <span className="pick-ic" style={i.color ? ({ '--rc': i.color } as CSSProperties) : undefined}>
-                    <Icon name={meta.icon} size={18} />
+                    <Icon name={REF_META[i.type ?? type].icon} size={18} />
                   </span>
                 )}
                 <span className="grow pick-text">

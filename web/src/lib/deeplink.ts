@@ -1,4 +1,4 @@
-/** Verknüpfungen in eine Seite: ?neu=1 öffnet direkt das Anlegen (z. B. aus dem Plus der Startseite). */
+/** Verknüpfungen in eine Seite: ?neu=1 öffnet direkt das Anlegen (z. B. aus dem Plus der Startseite), ?<key>=<id> einen Eintrag. */
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -20,4 +20,27 @@ export function useNewParam(run: () => void) {
       { replace: true },
     );
   }, [flag, setParams]);
+}
+
+/**
+ * Verknüpfung aus Chat/Push: `?<key>=<id>` öffnet den Eintrag, sobald die Liste geladen ist;
+ * danach wird der Parameter entfernt (Zurück öffnet ihn nicht erneut).
+ */
+export function useOpenParam<T extends { id: string }>(key: string, items: T[] | undefined, open: (item: T) => void) {
+  const [params, setParams] = useSearchParams();
+  const id = params.get(key);
+  const fn = useRef(open);
+  fn.current = open;
+  useEffect(() => {
+    if (!id || !items) return;
+    const it = items.find((x) => x.id === id);
+    if (it) fn.current(it);
+    setParams(
+      (p) => {
+        p.delete(key);
+        return p;
+      },
+      { replace: true },
+    );
+  }, [id, items, key, setParams]);
 }

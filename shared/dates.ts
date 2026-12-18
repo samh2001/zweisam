@@ -54,6 +54,18 @@ export function diffDays(a: DateStr, b: DateStr): number {
   return Math.round((dateToMs(b) - dateToMs(a)) / 86400000);
 }
 
+/** Nächster Termin eines jährlichen Datums ab t0 (29.2. → 28.2. in Nicht-Schaltjahren); nicht jährlich → unverändert */
+export function nextAnnual(date: DateStr, yearly: boolean, t0: DateStr): DateStr {
+  if (!yearly) return date;
+  const o = parseDate(date);
+  const y0 = parseDate(t0).y;
+  for (const y of [y0, y0 + 1]) {
+    const d = toDateStr(y, o.m, Math.min(o.d, daysInMonth(y, o.m)));
+    if (d >= t0) return d;
+  }
+  return date;
+}
+
 /** ISO-Wochentag: 1 = Montag … 7 = Sonntag */
 export function isoWeekday(d: DateStr): number {
   const w = new Date(dateToMs(d)).getUTCDay();

@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import type { Countdown, DocumentItem, Pin } from '@shared/types';
-import { addDays, diffDays, fmtDate, parseDate, toDateStr, daysInMonth } from '@shared/dates';
+import { addDays, diffDays, fmtDate, nextAnnual, parseDate } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { burst, heartRain } from '../../lib/fx';
 import { errorText, fileUrl, uploadFile, uuid } from '../../lib/api';
@@ -18,7 +18,7 @@ import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet
 import { ShareButton } from '../chat/share';
 import { PhotoField } from '../../ui/PhotoField';
 import { Fab } from '../../ui/Fab';
-import { useNewParam } from '../../lib/deeplink';
+import { useNewParam, useOpenParam } from '../../lib/deeplink';
 
 const PIN_COLORS = ['yellow', 'pink', 'blue', 'green', 'orange', 'purple', 'white'];
 const PIN_HEX: Record<string, string> = { yellow: '#fff3a8', pink: '#ffd6e3', blue: '#d4e7ff', green: '#d6f2dc', orange: '#ffe0c2', purple: '#e6dcff', white: '#ffffff' };
@@ -32,14 +32,8 @@ export function useCountdowns() {
 
 /** Nächster Termin eines Countdowns (jährlich → nächstes Jahr, 29.2. → 28.2. in Nicht-Schaltjahren) */
 export function nextDate(c: Countdown, t0 = today()): { date: string; days: number; years: number | null } {
-  if (!c.yearly) return { date: c.date, days: diffDays(t0, c.date), years: null };
-  const o = parseDate(c.date);
-  const y0 = parseDate(t0).y;
-  for (const y of [y0, y0 + 1]) {
-    const d = toDateStr(y, o.m, Math.min(o.d, daysInMonth(y, o.m)));
-    if (d >= t0) return { date: d, days: diffDays(t0, d), years: y - o.y };
-  }
-  return { date: c.date, days: 0, years: null };
+  const date = nextAnnual(c.date, c.yearly, t0);
+  return { date, days: diffDays(t0, date), years: c.yearly ? parseDate(date).y - parseDate(c.date).y : null };
 }
 
 function NewParam({ run }: { run: () => void }) {
@@ -232,6 +226,7 @@ export function countdownText(days: number): string {
 function Countdowns() {
   const q = useCountdowns();
   const [edit, setEdit] = useState<Countdown | 'new' | null>(null);
+  useOpenParam('c', q.data, setEdit);
   const t0 = today();
   const list = useMemo(
     () =>
@@ -322,6 +317,7 @@ function CountdownSheet({ cd, onClose }: { cd: Countdown | null; onClose: () => 
       title={cd ? 'Countdown bearbeiten' : 'Neuer Countdown'}
       editing={!!cd}
       onClose={onClose}
+      menu={cd ? <ShareButton type="countdown" id={cd.id} /> : undefined}
       onFinish={() => void save()}
       onDelete={cd ? () => void removeCd() : undefined}
       finishLabel={cd ? 'Speichern' : 'Countdown anlegen'}
@@ -396,6 +392,7 @@ function Documents() {
   const q = useApi<DocumentItem[]>(['documents'], '/api/documents');
   const { person } = useSession();
   const [edit, setEdit] = useState<DocumentItem | 'new' | null>(null);
+  useOpenParam('d', q.data, setEdit);
   const [search, setSearch] = useState('');
   const t0 = today();
   const list = (q.data ?? []).filter((d) => !search || `${d.title} ${d.category} ${d.note ?? ''}`.toLowerCase().includes(search.toLowerCase()));
@@ -480,6 +477,7 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
       open
       onClose={onClose}
       title={doc ? doc.title : 'Dokument hochladen'}
+      actions={doc && doc.visibility !== 'private' ? <ShareButton type="doc" id={doc.id} /> : undefined}
       footer={
         <>
           {doc && (

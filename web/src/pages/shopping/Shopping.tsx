@@ -10,7 +10,8 @@ import { useSession } from '../../lib/session';
 import { ago } from '../../lib/format';
 import { buzz, burst, confetti, sfx } from '../../lib/fx';
 import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScanner } from '../../lib/scanner';
-import { PageHead, useOutbox } from '../../shell/Shell';
+import { PageHead, useModules, useOutbox } from '../../shell/Shell';
+import { LIST_ID, ShareButton, ShareSheet, type RefTarget } from '../chat/share';
 import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../../shell/ScanHost';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress, NumInput } from '../../ui/kit';
@@ -37,6 +38,9 @@ export default function Shopping() {
   const [scanOpen, setScanOpen] = useState(false);
   const [assign, setAssign] = useState<{ scanId: string; barcode: string } | null>(null);
   const [productsOpen, setProductsOpen] = useState(false);
+  const [share, setShare] = useState<RefTarget | null>(null);
+  const modules = useModules();
+  const canShare = !isWall && modules.includes('chat');
   const queue = useOutbox();
   useNewParam(focusQuick);
   const cats = me.household.shopping.categories.length ? me.household.shopping.categories : SHOPPING_CATEGORIES;
@@ -91,6 +95,7 @@ export default function Shopping() {
           <>
             <Menu
               items={[
+                { label: 'Im Chat teilen', icon: 'share-chat', onClick: () => setShare({ type: 'list', id: LIST_ID }), hidden: !canShare },
                 { label: 'Erledigte entfernen', icon: 'trash-2', onClick: () => void clearDone(), hidden: !done.length },
                 { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true) },
               ]}
@@ -184,8 +189,10 @@ export default function Shopping() {
           onClose={() => setMenu(null)}
           onEdit={() => (setMenu(null), setEdit(menuItem))}
           onCheck={() => (setMenu(null), void check(menuItem, menuItem.status !== 'done'))}
+          onShare={canShare ? () => (setMenu(null), setShare({ type: 'shopping', id: menuItem.id })) : undefined}
         />
       )}
+      {share && <ShareSheet target={share} onClose={() => setShare(null)} />}
       {scanOpen && <CameraSheet onClose={() => setScanOpen(false)} />}
       {assign && <AssignSheet scan={assign} onClose={() => setAssign(null)} />}
       {productsOpen && <ProductsSheet onClose={() => setProductsOpen(false)} categories={cats} />}
@@ -251,7 +258,7 @@ function qtyStep(unit: string | null): number {
 }
 
 /** Kleines Menü nach langem Drücken: Menge, Abhaken, Bearbeiten, Entfernen */
-function ItemMenu({ item, anchor, onClose, onEdit, onCheck }: { item: ShoppingItem; anchor: HTMLElement; onClose: () => void; onEdit: () => void; onCheck: () => void }) {
+function ItemMenu({ item, anchor, onClose, onEdit, onCheck, onShare }: { item: ShoppingItem; anchor: HTMLElement; onClose: () => void; onEdit: () => void; onCheck: () => void; onShare?: () => void }) {
   const step = qtyStep(item.unit);
   const cur = item.qty ?? 1;
   const setQty = (q: number) => {
@@ -290,6 +297,11 @@ function ItemMenu({ item, anchor, onClose, onEdit, onCheck }: { item: ShoppingIt
         <button type="button" role="menuitem" className="menu-item" onClick={onEdit}>
           <Icon name="pencil" size={18} /> Bearbeiten
         </button>
+        {onShare && (
+          <button type="button" role="menuitem" className="menu-item" onClick={onShare}>
+            <Icon name="share-chat" size={18} /> Im Chat teilen
+          </button>
+        )}
         <button type="button" role="menuitem" className="menu-item danger" onClick={remove}>
           <Icon name="trash-2" size={18} /> Entfernen
         </button>
@@ -391,6 +403,7 @@ function ItemSheet({ item, categories, onClose }: { item: ShoppingItem; categori
       open
       onClose={onClose}
       title="Produkt"
+      actions={<ShareButton type="shopping" id={item.id} />}
       footer={
         <>
           <IconButton icon="trash-2" label="Entfernen" onClick={() => void remove()} />

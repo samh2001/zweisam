@@ -13,6 +13,8 @@ import { money, today } from '../../lib/format';
 import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Avatar, Button, COLORS, Chips, Empty, Field, IconButton, IconPick, MoneyInput, PersonPicker, Progress, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { useOpenParam } from '../../lib/deeplink';
+import { ShareButton } from '../chat/share';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { Fab } from '../../ui/Fab';
 import { SplitEditor } from './TxSheet';
@@ -308,6 +310,7 @@ export function Goals() {
   const q = useGoals();
   const [edit, setEdit] = useState<Goal | 'new' | null>(null);
   const [open, setOpen] = useState<Goal | null>(null);
+  useOpenParam('ziel', q.data, setOpen);
   const [archived, setArchived] = useState(false);
   const list = (q.data ?? []).filter((g) => g.archived === archived);
   return (
@@ -435,7 +438,12 @@ function GoalDetail({ goal, onClose, onEdit }: { goal: Goal; onClose: () => void
       open
       onClose={onClose}
       title={live.name}
-      head={<IconButton icon="pencil" label="Bearbeiten" onClick={onEdit} />}
+      actions={
+        <>
+          <ShareButton type="goal" id={goal.id} />
+          <IconButton icon="pencil" label="Bearbeiten" className="head-btn" onClick={onEdit} />
+        </>
+      }
       footer={
         <div className="row" style={{ width: '100%' }}>
           <Button

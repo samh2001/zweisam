@@ -5,6 +5,8 @@ import type { Receipt, Tx } from '@shared/types';
 import { MONTHS_LONG, fmtDate } from '@shared/dates';
 import { askForPin } from '../../lib/actions';
 import { qc } from '../../lib/query';
+import { api, errorText } from '../../lib/api';
+import { toastError } from '../../lib/toast';
 import { useSession } from '../../lib/session';
 import { money } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
@@ -119,6 +121,21 @@ function TxPage() {
   const [cat, setCat] = useState<string | null>(() => params.get('kat'));
   const [open, setOpen] = useState<Tx | null>(null);
   const catObj = (cats.data ?? []).find((c) => c.id === cat);
+  // Verknüpfung aus dem Chat: ?b=<id> öffnet die Buchung (auch außerhalb des gezeigten Zeitraums)
+  const deepTx = params.get('b');
+  useEffect(() => {
+    if (!deepTx) return;
+    void api<{ tx: Tx }>('GET', `/api/finance/tx/${encodeURIComponent(deepTx)}`)
+      .then((r) => setOpen(r.tx))
+      .catch((e) => toastError(errorText(e)));
+    setParams(
+      (p) => {
+        p.delete('b');
+        return p;
+      },
+      { replace: true },
+    );
+  }, [deepTx, setParams]);
 
   const groups = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -208,7 +225,8 @@ function TxPage() {
 // ---------------------------------------------------------------- Planen
 
 function PlanPage() {
-  const [tab, setTab] = useState<'fix' | 'budget' | 'goals'>(() => (sessionStorage.getItem('zw.fin.plan') as 'fix') || 'fix');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'fix' | 'budget' | 'goals'>(() => (params.get('ziel') ? 'goals' : (sessionStorage.getItem('zw.fin.plan') as 'fix') || 'fix'));
   return (
     <div className="col" style={{ gap: 14 }}>
       <Segmented<'fix' | 'budget' | 'goals'>

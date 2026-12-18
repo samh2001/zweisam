@@ -12,6 +12,7 @@ import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, Chips, Field, IconButton, Menu, MoneyInput, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
+import { ShareButton } from '../chat/share';
 import { History } from '../../ui/History';
 import { KIND_LABEL, useCategories } from './fin';
 
@@ -177,6 +178,8 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
       finishLabel={editing ? 'Speichern' : isIncome ? 'Einnahme speichern' : 'Ausgabe speichern'}
       menu={
         editing ? (
+          <>
+          {tx!.visibility !== 'private' && <ShareButton type="tx" id={tx!.id} />}
           <Menu
             size="small"
             items={[
@@ -185,6 +188,7 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
               { label: 'Löschen', icon: 'trash-2', danger: true, onClick: () => void remove() },
             ]}
           />
+          </>
         ) : undefined
       }
       steps={[

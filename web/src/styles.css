@@ -4717,3 +4717,8 @@ body.chat-typing .fab-wrap, body.kb-open .fab-wrap { display: none; }
 /* Aufgabe ablehnen: leise Zeile über den Knöpfen */
 .decline-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; justify-self: center; padding: 6px 14px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: .86rem; font-weight: 650; cursor: pointer; }
 .decline-link:hover { background: var(--surface-2); color: var(--danger); }
+/* Plus-Menü im Chat: Medien + „Aus der App“ */
+.plus-sec { margin: 10px 2px 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: .74rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.plus-grid.app { gap: 10px 6px; }
+.plus-grid.app .plus-ic { width: 48px; height: 48px; border-radius: 15px; background: var(--surface-2); color: var(--text); }
+.pick-row.pick-whole .pick-title { font-weight: 750; }

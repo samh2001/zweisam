@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 53 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 54 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 153 Servertests
+npx vitest run                      # 159 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 53/53.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 54/54.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -101,11 +101,15 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    blendet Modul `chat` aus). Nachrichten `chat_messages` (text/image/video/drawing, Reaktionen JSON, weich gelöscht),
    Lesestand `chat_reads` (+ `active_until`: Chat offen → kein Push). Uploads über `POST /api/chat/upload`
    (`storeMediaStream`, gestreamt, Typ per Magic Bytes, Videos bis `CHAT_MAX_MB` = 100); `GET /api/files/:id` kann Range (iPhone-Videos).
-   Seite füllt die Höhe (`body.chat-open`, `--navh`), beim Tippen verschwindet die untere Leiste (`chat-typing`).
+   Seite füllt die Höhe (`body.chat-open` per **Layout-Effekt**, `--navh`), beim Tippen verschwindet die untere Leiste (`chat-typing`).
+   Startet immer bei der letzten Nachricht: `atBottom` + ResizeObserver + `load`/`loadedmetadata` (Capture) halten unten,
+   auch bei gespeicherten Daten und nachladenden Bildern.
    Zeichnen = Befehlsliste (Rückgängig ohne Bildkopien), Ebenen Hintergrund/Zeichnung/Vorschau, Export PNG.
    **Plus rechts neben dem Eingabefeld** (`PlusSheet` in `pages/chat/parts.tsx`): Fotos/Videos, Kamera, Zeichnen,
-   Sprachnachricht (`recorder.ts`, `kind=audio`, Upload `?kind=audio`), Abstimmung, Standort und **Verweise**
-   (`kind=ref`, `ref_type/ref_id`: task/event/dish/shopping/pin/case). Verweise werden beim Lesen je Person aufgelöst
+   Sprachnachricht (`recorder.ts`, `kind=audio`, Upload `?kind=audio`), Abstimmung, Standort und **„Aus der App“ = Verweise**
+   (`kind=ref`, `ref_type/ref_id`: task/event/dish/shopping/**list** (ganzer Einkaufszettel, ID `einkauf`)/pin/countdown/doc/
+   case/tx/goal/**waste** (ID `<Müllart>:<Datum>`), Liste `REF_TYPES`). Neue Art: `ChatRefType` + `resolveRef` + `REF_META`
+   (`done`-Text) + `APP_REFS`/`RefPicker` + `ShareButton` im Blatt + Verknüpfung `?<key>=<id>` (`useOpenParam`). Verweise werden beim Lesen je Person aufgelöst
    (`services/chatRefs.ts`: gelöscht → „gelöscht“, privat → „Privat“); Privates lässt sich nicht teilen (`ref_private`).
    **„Im Chat teilen“** = `ShareButton` (`pages/chat/share.tsx`, runder Knopf im Sheet-Kopf neben dem X; Wizard `menu`, Sheet
    `actions`) bzw. Menüpunkt + `ShareSheet` (Antrag). Nie direkt senden: Sheet zeigt Vorschau (`GET /api/chat/ref`, prüft wie

@@ -396,6 +396,40 @@ export async function runScenarios(c) {
     assert(done?.status === 'done', `Aufgabe ${done?.status}`);
   });
 
+  await check('Einkaufszettel im Chat teilen, darauf antworten; Chat startet bei der letzten Nachricht', async () => {
+    for (let i = 0; i < 25; i++) await api(A, 'POST', '/api/chat', { id: `e2e-viel-${String(i).padStart(2, '0')}xx`, kind: 'text', text: `Zeile ${i} ` + 'bla '.repeat(8) });
+    await api(A, 'POST', '/api/shopping', { name: 'Kaffeebohnen' });
+    await go(A, '/einkauf');
+    await A.locator('.page-head').getByRole('button', { name: 'Mehr' }).click();
+    await A.getByRole('menuitem', { name: 'Im Chat teilen' }).click();
+    const share = A.locator('.sheet', { hasText: 'Nachricht dazu' });
+    await share.locator('.ref-card', { hasText: 'Einkaufszettel' }).waitFor({ timeout: 6000 });
+    await share.getByRole('textbox', { name: /Nachricht dazu/ }).fill('Fehlt noch was?');
+    await share.getByRole('button', { name: 'An Sam senden' }).click();
+    await share.waitFor({ state: 'detached' });
+    // Sam kommt über die untere Leiste (mit gespeicherten Daten) in den Chat → steht unten
+    await go(B, '/einkauf');
+    await B.locator('.bottom-nav').getByRole('link', { name: 'Chat' }).click();
+    const card = B.locator('.msg.theirs', { hasText: 'Fehlt noch was?' });
+    await card.locator('.ref-card', { hasText: 'Einkaufszettel' }).waitFor({ timeout: 6000 });
+    await waitFor(async () => B.evaluate(() => {
+      const el = document.querySelector('.chat-list');
+      return el && el.scrollHeight > el.clientHeight + 200 && el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    }), { msg: 'Chat steht nicht unten' });
+    await card.locator('.bubble').click({ button: 'right' });
+    await B.getByRole('menuitem', { name: 'Antworten' }).click();
+    await B.locator('.compose-ctx', { hasText: 'Einkaufszettel' }).waitFor();
+    await B.getByLabel('Nachricht', { exact: true }).fill('Kaffee!');
+    await B.getByRole('button', { name: 'Senden' }).click();
+    await B.locator('.msg.mine', { hasText: 'Kaffee!' }).locator('.quote', { hasText: 'Einkaufszettel' }).waitFor({ timeout: 6000 });
+    await shot(B, 'handy-chat-einkaufszettel');
+    const msgs = (await api(A, 'GET', '/api/chat')).json.messages;
+    const ref = msgs.find((m) => m.kind === 'ref' && m.ref?.type === 'list');
+    const re = msgs[msgs.length - 1];
+    assert(ref && re.replyTo === ref.id && re.text === 'Kaffee!', `Antwort ${JSON.stringify(re).slice(0, 160)}`);
+    assert(/offen/.test(ref.ref.sub ?? ''), `Zettel ${ref.ref.sub}`);
+  });
+
   console.log('\nBedienung');
   await check('Blatt am Griff nach unten wischen schließt es (kurzes Ziehen federt zurück)', async () => {
     await go(B, '/');

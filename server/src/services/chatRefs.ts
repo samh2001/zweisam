@@ -1,23 +1,33 @@
 /**
- * Verweise im Chat auf Einträge der App (Aufgabe, Termin, Rezept, Einkauf, Notiz, Antrag).
+ * Verweise im Chat auf Einträge der App (Aufgabe, Termin, Rezept, Einkauf + ganzer Einkaufszettel, Notiz, Countdown,
+ * Dokument, Antrag, Buchung, Sparziel, Müllabholung).
  * Werden beim Lesen für die betrachtende Person aufgelöst (Privates bleibt privat, Gelöschtes wird als solches gezeigt).
  */
 import { db } from '../db/db';
 import { memberName } from '../lib/auth';
 import { householdTz } from '../lib/settings';
 import { defOf } from '../routes/office';
-import { fmtDate, zonedParts } from '@shared/dates';
+import { diffDays, fmtDate, nextAnnual, todayIn, zonedParts } from '@shared/dates';
+import { formatMoney } from '@shared/money';
 import type { ChatRef, ChatRefType } from '@shared/types';
 
-export const REF_TYPES: ChatRefType[] = ['task', 'event', 'dish', 'shopping', 'pin', 'case'];
+export const REF_TYPES: ChatRefType[] = ['task', 'event', 'dish', 'shopping', 'list', 'pin', 'countdown', 'doc', 'case', 'tx', 'goal', 'waste'];
+/** Einziger Einkaufszettel des Haushalts (Verweis-ID) */
+export const LIST_ID = 'einkauf';
 
 const REF_LABEL: Record<ChatRefType, string> = {
   task: 'Aufgabe',
   event: 'Termin',
   dish: 'Rezept',
   shopping: 'Einkauf',
+  list: 'Einkaufszettel',
   pin: 'Notiz',
+  countdown: 'Countdown',
+  doc: 'Dokument',
   case: 'Antrag',
+  tx: 'Buchung',
+  goal: 'Sparziel',
+  waste: 'Müllabholung',
 };
 export const refLabel = (t: ChatRefType) => REF_LABEL[t];
 
@@ -30,6 +40,8 @@ function who(a: string | null): string | null {
   const n = memberName(a);
   return n ? `für ${n}` : null;
 }
+
+const inDays = (days: number) => (days === 0 ? 'heute' : days === 1 ? 'morgen' : days > 0 ? `in ${days} Tagen` : `vor ${-days} Tagen`);
 
 function gone(type: ChatRefType, id: string, title: string): ChatRef {
   return { type, id, title, sub: null, state: 'gone', link: null, color: null, image: null };
@@ -104,6 +116,61 @@ export function resolveRef(type: ChatRefType, id: string, viewer: string, snapsh
       if (!r || r.deleted_at) return gone(type, id, snapshot || 'Notiz');
       const [first, ...rest] = r.text.split('\n');
       return { type, id, title: first.slice(0, 120) || 'Notiz', sub: rest.join(' ').trim().slice(0, 120) || null, state: 'open', link: '/pinnwand', color: r.color, image: r.photo_file };
+    }
+    case 'list': {
+      if (id !== LIST_ID) return gone(type, id, snapshot || 'Einkaufszettel');
+      const open = d.prepare("SELECT name FROM shopping_items WHERE status = 'open' AND deleted_at IS NULL ORDER BY created_at").all() as Array<{ name: string }>;
+      const names = open.slice(0, 3).map((r) => r.name).join(', ');
+      const sub = open.length ? `${open.length} offen · ${names}${open.length > 3 ? ` +${open.length - 3}` : ''}` : 'Alles erledigt';
+      return { type, id, title: 'Einkaufszettel', sub, state: open.length ? 'open' : 'done', link: '/einkauf', color: null, image: null };
+    }
+    case 'countdown': {
+      const r = d.prepare('SELECT title, date, yearly, color, deleted_at FROM countdowns WHERE id = ?').get(id) as
+        | { title: string; date: string; yearly: number; color: string; deleted_at: string | null }
+        | undefined;
+      if (!r || r.deleted_at) return gone(type, id, snapshot || 'Countdown');
+      const t0 = todayIn(householdTz());
+      const next = nextAnnual(r.date, !!r.yearly, t0);
+      const days = diffDays(t0, next);
+      return { type, id, title: r.title, sub: `${inDays(days)} · ${fmtDate(next, { weekday: true, short: true })}`, state: days < 0 ? 'done' : 'open', link: `/pinnwand/countdowns?c=${id}`, color: r.color, image: null };
+    }
+    case 'doc': {
+      const r = d.prepare('SELECT title, category, visibility, owner_id, valid_until, deleted_at FROM documents WHERE id = ?').get(id) as
+        | { title: string; category: string; visibility: string; owner_id: string | null; valid_until: string | null; deleted_at: string | null }
+        | undefined;
+      if (!r || r.deleted_at) return gone(type, id, snapshot || 'Dokument');
+      if (r.visibility === 'private' && r.owner_id !== viewer) return hidden(type, id, 'Privates Dokument');
+      const sub = [r.category, r.valid_until ? `gültig bis ${fmtDate(r.valid_until, { short: true, year: true })}` : null].filter(Boolean).join(' · ');
+      return { type, id, title: r.title, sub, state: 'open', link: `/pinnwand/dokumente?d=${id}`, color: null, image: null };
+    }
+    case 'tx': {
+      const r = d.prepare('SELECT t.kind, t.date, t.amount, t.description, t.status, t.visibility, t.owner_id, t.deleted_at, c.name AS cat, c.color AS cat_color FROM fin_tx t LEFT JOIN fin_categories c ON c.id = t.category_id WHERE t.id = ?').get(id) as
+        | { kind: string; date: string; amount: number; description: string; status: string; visibility: string; owner_id: string | null; deleted_at: string | null; cat: string | null; cat_color: string | null }
+        | undefined;
+      if (!r || r.deleted_at) return gone(type, id, snapshot || 'Buchung');
+      if (r.visibility === 'private' && r.owner_id !== viewer) return hidden(type, id, 'Private Buchung');
+      const sign = r.kind === 'income' || r.kind === 'refund' ? '+' : '';
+      const sub = [`${sign}${formatMoney(r.amount)}`, fmtDate(r.date, { weekday: true, short: true }), r.cat].filter(Boolean).join(' · ');
+      return { type, id, title: r.description, sub, state: r.status === 'cancelled' ? 'done' : 'open', link: `/finanzen/buchungen?b=${id}`, color: r.cat_color, image: null };
+    }
+    case 'goal': {
+      const r = d.prepare('SELECT name, target, color, deadline FROM fin_goals WHERE id = ?').get(id) as
+        | { name: string; target: number; color: string; deadline: string | null }
+        | undefined;
+      if (!r) return gone(type, id, snapshot || 'Sparziel');
+      const saved = (d.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM fin_goal_entries WHERE goal_id = ?').get(id) as { s: number }).s;
+      const pct = r.target > 0 ? Math.min(100, Math.round((saved / r.target) * 100)) : 0;
+      const sub = `${formatMoney(saved)} von ${formatMoney(r.target)} · ${pct} %${r.deadline ? ` · bis ${fmtDate(r.deadline, { short: true, year: true })}` : ''}`;
+      return { type, id, title: r.name, sub, state: saved >= r.target ? 'done' : 'open', link: `/finanzen/planen?ziel=${id}`, color: r.color, image: null };
+    }
+    case 'waste': {
+      const [typeId, date] = id.split(':');
+      const r = d.prepare('SELECT name, color FROM waste_types WHERE id = ?').get(typeId) as { name: string; color: string } | undefined;
+      if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) return gone(type, id, snapshot || 'Müllabholung');
+      const done = !!d.prepare('SELECT 1 FROM waste_done WHERE type_id = ? AND date = ?').get(typeId, date);
+      const days = diffDays(todayIn(householdTz()), date);
+      const sub = `${fmtDate(date, { weekday: true, short: true })} · ${inDays(days)}`;
+      return { type, id, title: r.name, sub, state: done ? 'done' : 'open', link: '/muell', color: r.color, image: null };
     }
     case 'case': {
       const r = d.prepare('SELECT number, title, status, deadline, type_id, type_version FROM cases WHERE id = ?').get(id) as

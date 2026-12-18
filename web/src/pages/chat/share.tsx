@@ -1,5 +1,6 @@
 /**
- * Einträge der App im Chat teilen: Verweis-Karte, Knopf „Im Chat teilen“ (rund, im Kopf neben „Schließen“)
+ * Einträge der App im Chat teilen (Aufgabe, Termin, Rezept, Einkauf/Einkaufszettel, Notiz, Countdown, Dokument, Antrag,
+ * Buchung, Sparziel, Müll): Verweis-Karte, Knopf „Im Chat teilen“ (rund, im Kopf neben „Schließen“)
  * und Blatt mit Vorschau + Nachricht dazu. Gesendet wird erst auf „Senden“.
  */
 import { useState, type CSSProperties } from 'react';
@@ -15,14 +16,23 @@ import { useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Sheet, Skeleton } from '../../ui/kit';
 
-export const REF_META: Record<ChatRefType, { icon: string; label: string; share: string }> = {
-  task: { icon: 'list-checks', label: 'Aufgabe', share: 'Aufgabe teilen' },
-  event: { icon: 'calendar', label: 'Termin', share: 'Termin teilen' },
-  dish: { icon: 'chef-hat', label: 'Rezept', share: 'Rezept teilen' },
-  shopping: { icon: 'shopping-cart', label: 'Einkauf', share: 'Vom Einkaufszettel' },
-  pin: { icon: 'sticky-note', label: 'Notiz', share: 'Notiz teilen' },
-  case: { icon: 'stamp', label: 'Antrag', share: 'Antrag teilen' },
+export const REF_META: Record<ChatRefType, { icon: string; label: string; share: string; done: string }> = {
+  task: { icon: 'list-checks', label: 'Aufgabe', share: 'Aufgabe teilen', done: 'erledigt' },
+  event: { icon: 'calendar', label: 'Termin', share: 'Termin teilen', done: 'vorbei' },
+  dish: { icon: 'chef-hat', label: 'Rezept', share: 'Rezept teilen', done: 'abgeschlossen' },
+  shopping: { icon: 'shopping-cart', label: 'Einkauf', share: 'Vom Einkaufszettel', done: 'gekauft' },
+  list: { icon: 'list', label: 'Einkaufszettel', share: 'Einkaufszettel teilen', done: 'alles erledigt' },
+  pin: { icon: 'sticky-note', label: 'Notiz', share: 'Notiz teilen', done: 'abgeschlossen' },
+  countdown: { icon: 'hourglass', label: 'Countdown', share: 'Countdown teilen', done: 'vorbei' },
+  doc: { icon: 'file-text', label: 'Dokument', share: 'Dokument teilen', done: 'abgeschlossen' },
+  case: { icon: 'stamp', label: 'Antrag', share: 'Antrag teilen', done: 'abgeschlossen' },
+  tx: { icon: 'wallet', label: 'Buchung', share: 'Buchung teilen', done: 'storniert' },
+  goal: { icon: 'piggy-bank', label: 'Sparziel', share: 'Sparziel teilen', done: 'erreicht' },
+  waste: { icon: 'trash-2', label: 'Müll', share: 'Müllabholung teilen', done: 'rausgestellt' },
 };
+
+/** Einziger Einkaufszettel des Haushalts (Verweis-ID, wie im Server) */
+export const LIST_ID = 'einkauf';
 
 export interface RefTarget {
   type: ChatRefType;
@@ -50,10 +60,15 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
       await act('POST', `/api/tasks/${r.id}/${done ? 'complete' : 'reopen'}`, {}, { topics: ['tasks', 'chat'], label: done ? `„${r.title}“ erledigen` : `„${r.title}“ wieder öffnen`, ok: done ? 'Erledigt' : undefined });
     } else if (r.type === 'shopping') {
       await act('POST', `/api/shopping/${r.id}/check`, { done: r.state === 'open' }, { topics: ['shopping', 'chat'], label: `„${r.title}“ abhaken` });
+    } else if (r.type === 'waste') {
+      const [typeId, date] = r.id.split(':');
+      const done = r.state === 'open';
+      if (done) burst('sparkle');
+      await act('POST', '/api/waste/done', { typeId, date, done }, { topics: ['waste', 'tasks', 'chat'], label: `„${r.title}“ rausgestellt`, ok: done ? 'Rausgestellt' : undefined });
     }
     setBusy(false);
   };
-  const canToggle = !preview && live && (r.type === 'task' || r.type === 'shopping');
+  const canToggle = !preview && live && (r.type === 'task' || r.type === 'shopping' || r.type === 'waste');
   const link = preview ? null : r.link;
   const inner = (
     <>
@@ -67,7 +82,7 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
       <span className="ref-body">
         <span className="ref-kind">
           {meta.label}
-          {r.state === 'done' && (r.type === 'task' ? ' · erledigt' : r.type === 'shopping' ? ' · gekauft' : ' · abgeschlossen')}
+          {r.state === 'done' && ` · ${meta.done}`}
           {r.state === 'gone' && ' · gelöscht'}
         </span>
         <span className="ref-title">{r.title}</span>
@@ -88,7 +103,7 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
       {canToggle && (
         <button type="button" className={`ref-act${r.state === 'done' ? ' on' : ''}`} disabled={busy} onClick={() => void toggle()}>
           <Icon name={r.state === 'done' ? 'undo' : 'check'} size={16} />
-          {r.state === 'done' ? 'Wieder öffnen' : r.type === 'task' ? 'Erledigt' : 'Abhaken'}
+          {r.state === 'done' ? (r.type === 'waste' ? 'Doch nicht' : 'Wieder öffnen') : r.type === 'task' ? 'Erledigt' : r.type === 'waste' ? 'Rausgestellt' : 'Abhaken'}
         </button>
       )}
     </div>

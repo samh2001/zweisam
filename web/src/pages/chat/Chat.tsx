@@ -133,7 +133,8 @@ export default function Chat() {
   const pin = pinned.length ? pinned[pinIdx % pinned.length] : null;
 
   // ------------------------------------------------------------ Seitenaufbau: volle Höhe, Liste scrollt innen
-  useEffect(() => {
+  // Layout-Effekt: muss vor dem ersten „nach unten scrollen“ greifen, sonst ist die Liste noch nicht begrenzt
+  useLayoutEffect(() => {
     document.body.classList.add('chat-open');
     const nav = () => {
       const h = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
@@ -187,14 +188,31 @@ export default function Chat() {
     if (lastId && document.visibilityState === 'visible') void api('POST', '/api/chat/read', { active: true }).catch(() => undefined);
   }, [lastId]);
 
-  // ------------------------------------------------------------ Scrollen: unten bleiben, wenn man unten war
+  // ------------------------------------------------------------ Scrollen: startet bei der letzten Nachricht, bleibt unten
   const toBottom = (smooth = false) => {
     const el = list.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
   };
   useLayoutEffect(() => {
     if (atBottom.current) toBottom();
   }, [all.length, pending.length, q.data, partnerTyping]);
+  // Später geladene Bilder/Videos und Größenänderungen (Tastatur, Eingabefeld) schieben sonst nach oben
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const stick = () => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    const ro = new ResizeObserver(stick);
+    ro.observe(el);
+    el.addEventListener('load', stick, true);
+    el.addEventListener('loadedmetadata', stick, true);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('load', stick, true);
+      el.removeEventListener('loadedmetadata', stick, true);
+    };
+  }, [isWall]);
   const onScroll = () => {
     const el = list.current!;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -783,7 +801,10 @@ function MenuBtn({ icon, label, onClick, danger }: { icon: string; label: string
 
 function snippet(m: ChatMessage): string {
   if (m.deletedAt) return 'Gelöscht';
-  if (m.kind === 'ref' && m.ref) return `${REF_META[m.ref.type].label}: ${m.ref.title}${m.text ? ` – ${m.text}` : ''}`;
+  if (m.kind === 'ref' && m.ref) {
+    const label = REF_META[m.ref.type].label;
+    return `${label === m.ref.title ? label : `${label}: ${m.ref.title}`}${m.text ? ` – ${m.text}` : ''}`;
+  }
   if (m.kind === 'poll' && m.poll) return `Abstimmung: ${m.poll.question}`;
   if (m.kind === 'location') return 'Standort';
   if (m.kind === 'audio') return `Sprachnachricht${m.duration ? ` (${fmtSeconds(m.duration)})` : ''}`;
