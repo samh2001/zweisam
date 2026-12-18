@@ -14,6 +14,7 @@ import { Wizard } from '../../ui/Wizard';
 import { Glyph } from '../../ui/Glyph';
 import { Fab } from '../../ui/Fab';
 import { Button, Empty, Field, Help, IconButton, NumInput, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
+import { ShareButton } from '../chat/share';
 
 export function useDishes() {
   return useApi<Dish[]>(['dishes'], '/api/dishes');
@@ -147,6 +148,7 @@ export function RecipeView({ dish, onClose, onEdit, servings: initial }: { dish:
       wide
       onClose={onClose}
       title={dish.name}
+      actions={<ShareButton type="dish" id={dish.id} />}
       footer={
         <div className="recipe-actions">
           {onEdit && (

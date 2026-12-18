@@ -19,6 +19,7 @@ import { Icon } from '../../ui/icons';
 import { Avatar, Empty, IconButton, Popover, Skeleton, useLongPress } from '../../ui/kit';
 import { currentPosition } from '../../lib/geo';
 import { AudioPlayer, LocationCard, PlusSheet, PollCard, PollSheet, RefCard, RefPicker, REF_META, SearchSheet, type PlusChoice } from './parts';
+import { RefAttachment, type RefTarget } from './share';
 import { canRecord, fmtSeconds, useRecorder, type Recording } from './recorder';
 
 const DrawEditor = lazy(() => import('./Draw').then((m) => ({ default: m.DrawEditor })));
@@ -107,6 +108,8 @@ export default function Chat() {
   const [plus, setPlus] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [picker, setPicker] = useState<ChatRefType | null>(null);
+  /** gewählter Verweis, der mit der nächsten Nachricht mitgeht */
+  const [attach, setAttach] = useState<RefTarget | null>(null);
   const [search, setSearch] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -246,6 +249,18 @@ export default function Chat() {
 
   const sendText = async () => {
     const t = text.trim();
+    if (attach && !editing) {
+      const ref = attach;
+      setAttach(null);
+      setText('');
+      if (ta.current) ta.current.style.height = 'auto';
+      const ok = await sendSpecial('ref', { ref, text: t || null }, REF_META[ref.type].share);
+      if (!ok) {
+        setAttach(ref);
+        setText(t);
+      }
+      return;
+    }
     if (!t) return;
     if (editing) {
       const r = await act('PATCH', `/api/chat/${editing.id}`, { text: t }, { topics: ['chat'], label: 'Nachricht ändern' });
@@ -280,9 +295,12 @@ export default function Chat() {
     return r.ok;
   };
 
-  const sendRef = (ref: { type: ChatRefType; id: string }) => {
+  /** Verweis gewählt → hängt über dem Eingabefeld, Nachricht dazu tippen, dann senden */
+  const sendRef = (ref: RefTarget) => {
     setPicker(null);
-    void sendSpecial('ref', { ref }, REF_META[ref.type].share);
+    setEditing(null);
+    setAttach(ref);
+    window.setTimeout(() => ta.current?.focus(), 80);
   };
 
   const sendLocation = async () => {
@@ -431,6 +449,7 @@ export default function Chat() {
   }
 
   const hasText = !!text.trim();
+  const canSend = hasText || (!!attach && !editing);
   const voiceOk = canRecord();
 
   return (
@@ -537,6 +556,7 @@ export default function Chat() {
             />
           </div>
         )}
+        {attach && !editing && rec.state === 'idle' && <RefAttachment target={attach} onRemove={() => setAttach(null)} />}
         {rec.state !== 'idle' ? (
           <div className="compose-row rec-row" role="group" aria-label="Sprachnachricht">
             <IconButton icon="trash-2" label="Verwerfen" className="compose-btn" onClick={() => void rec.stop(false)} />
@@ -587,12 +607,12 @@ export default function Chat() {
                 onClick={() => setPlus(true)}
               />
             )}
-            {hasText || editing || !voiceOk ? (
+            {canSend || editing || !voiceOk ? (
               <button
                 type="button"
                 className="compose-send"
                 aria-label={editing ? 'Speichern' : 'Senden'}
-                disabled={!hasText}
+                disabled={!canSend}
                 onPointerDown={(e) => e.preventDefault() /* Tastatur bleibt offen */}
                 onClick={() => void sendText()}
               >

@@ -15,6 +15,7 @@ import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
 import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { ShareButton } from '../chat/share';
 import { PhotoField } from '../../ui/PhotoField';
 import { Fab } from '../../ui/Fab';
 import { useNewParam } from '../../lib/deeplink';
@@ -167,6 +168,7 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
       onClose={onClose}
       onFinish={() => void save()}
       onDelete={pin ? () => void removePin() : undefined}
+      menu={pin ? <ShareButton type="pin" id={pin.id} /> : undefined}
       finishLabel="Anpinnen"
       steps={[
         {

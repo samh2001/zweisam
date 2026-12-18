@@ -36,6 +36,24 @@ describe('Chat: Verweise, Abstimmung, Anheften, Suche, Sprachnachricht', () => {
     expect((await h.a.post('/api/chat', { id: 'r6-ref-3', kind: 'ref', ref: { type: 'task', id: 'gibt-es-nicht' } })).status).toBe(404);
   });
 
+  it('Vorschau vor dem Teilen: gleiche Prüfungen wie beim Senden, Nachricht dazu als Text', async () => {
+    const t = (await h.a.post('/api/tasks', { title: 'Fahrrad reparieren', assignee: h.bId })).body;
+    const pv = await h.a.get(`/api/chat/ref?type=task&id=${t.id}`);
+    expect(pv.status, JSON.stringify(pv.body)).toBe(200);
+    expect(pv.body.title).toBe('Fahrrad reparieren');
+    expect(pv.body.state).toBe('open');
+    const priv = (await h.a.post('/api/tasks', { title: 'Überraschung', visibility: 'private' })).body;
+    const p2 = await h.a.get(`/api/chat/ref?type=task&id=${priv.id}`);
+    expect(p2.status).toBe(400);
+    expect(p2.body.error).toBe('ref_private');
+    expect((await h.a.get('/api/chat/ref?type=task&id=gibt-es-nicht')).status).toBe(404);
+    expect((await h.a.get('/api/chat/ref?type=quatsch&id=x')).status).toBe(400);
+    expect((await h.wall.get(`/api/chat/ref?type=task&id=${t.id}`)).status).toBe(403);
+    const sent = await h.a.post('/api/chat', { id: 'r6-ref-msg', kind: 'ref', ref: { type: 'task', id: t.id }, text: 'Machst du das am Samstag?' });
+    expect(sent.body.text).toBe('Machst du das am Samstag?');
+    expect(sent.body.ref.title).toBe('Fahrrad reparieren');
+  });
+
   it('Verweis auf Termin mit Kategorie-Farbe', async () => {
     const d = addDays(today(), 3);
     const ev = await h.a.post('/api/calendar/events', { id: 'r6-ev-1', calendarId: 'local', title: 'Kino', allDay: false, startDate: d, startTime: '20:00', endTime: '22:00', category: 'freunde', color: '#3d74c5' });

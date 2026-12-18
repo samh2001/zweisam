@@ -77,6 +77,7 @@ export function Sheet({
   head,
   actions,
   dismissable = true,
+  ownClose,
 }: {
   open: boolean;
   onClose: () => void;
@@ -88,6 +89,8 @@ export function Sheet({
   /** zusätzliche Knöpfe in der Kopfzeile (vor „Schließen“) */
   actions?: ReactNode;
   dismissable?: boolean;
+  /** „Schließen“ sitzt im eigenen Kopf (`head`), z. B. im Schritt-Assistenten neben dem Titel */
+  ownClose?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -137,7 +140,7 @@ export function Sheet({
           <div className="sheet-head">
             {head ?? <h2 id={titleId}>{title}</h2>}
             {actions}
-            {dismissable && <IconButton icon="x" label="Schließen" onClick={onClose} />}
+            {dismissable && !ownClose && <IconButton icon="x" label="Schließen" className="head-btn" onClick={onClose} />}
           </div>
         )}
         <div className="sheet-body">{children}</div>

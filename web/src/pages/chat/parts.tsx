@@ -20,14 +20,8 @@ import { fmtSeconds } from './recorder';
 const TaskSheet = lazy(() => import('../tasks/Tasks').then((m) => ({ default: m.TaskSheet })));
 const EventSheet = lazy(() => import('../calendar/Calendar').then((m) => ({ default: m.EventSheet })));
 
-export const REF_META: Record<ChatRefType, { icon: string; label: string; share: string }> = {
-  task: { icon: 'list-checks', label: 'Aufgabe', share: 'Aufgabe teilen' },
-  event: { icon: 'calendar', label: 'Termin', share: 'Termin teilen' },
-  dish: { icon: 'chef-hat', label: 'Rezept', share: 'Rezept teilen' },
-  shopping: { icon: 'shopping-cart', label: 'Einkauf', share: 'Vom Einkaufszettel' },
-  pin: { icon: 'sticky-note', label: 'Notiz', share: 'Notiz teilen' },
-  case: { icon: 'stamp', label: 'Antrag', share: 'Antrag teilen' },
-};
+export { REF_META, RefCard } from './share';
+import { REF_META } from './share';
 
 // ---------------------------------------------------------------- Plus-Menü
 
@@ -71,56 +65,6 @@ export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onC
         ))}
       </div>
     </Sheet>
-  );
-}
-
-// ---------------------------------------------------------------- Verweis-Karte
-
-export function RefCard({ r }: { r: ChatRef }) {
-  const nav = useNavigate();
-  const meta = REF_META[r.type];
-  const [busy, setBusy] = useState(false);
-  const live = r.state === 'open' || r.state === 'done';
-  const toggle = async () => {
-    setBusy(true);
-    if (r.type === 'task') {
-      const done = r.state === 'open';
-      if (done) burst('sparkle');
-      await act('POST', `/api/tasks/${r.id}/${done ? 'complete' : 'reopen'}`, {}, { topics: ['tasks', 'chat'], label: done ? `„${r.title}“ erledigen` : `„${r.title}“ wieder öffnen`, ok: done ? 'Erledigt' : undefined });
-    } else if (r.type === 'shopping') {
-      await act('POST', `/api/shopping/${r.id}/check`, { done: r.state === 'open' }, { topics: ['shopping', 'chat'], label: `„${r.title}“ abhaken` });
-    }
-    setBusy(false);
-  };
-  const canToggle = live && (r.type === 'task' || r.type === 'shopping');
-  return (
-    <div className={`ref-card state-${r.state}`} style={r.color ? ({ '--rc': r.color } as CSSProperties) : undefined}>
-      <button type="button" className="ref-main" disabled={!r.link} onClick={() => r.link && nav(r.link)} aria-label={`${meta.label} öffnen: ${r.title}`}>
-        {r.image && live ? (
-          <img className="ref-img" src={fileUrl(r.image)} alt="" loading="lazy" />
-        ) : (
-          <span className="ref-ic">
-            <Icon name={r.state === 'gone' ? 'ban' : r.state === 'hidden' ? 'lock' : meta.icon} size={20} />
-          </span>
-        )}
-        <span className="ref-body">
-          <span className="ref-kind">
-            {meta.label}
-            {r.state === 'done' && (r.type === 'task' ? ' · erledigt' : r.type === 'shopping' ? ' · gekauft' : ' · abgeschlossen')}
-            {r.state === 'gone' && ' · gelöscht'}
-          </span>
-          <span className="ref-title">{r.title}</span>
-          {r.sub && <span className="ref-sub">{r.sub}</span>}
-        </span>
-        {r.link && <Icon name="chevron-right" size={18} className="ref-go" />}
-      </button>
-      {canToggle && (
-        <button type="button" className={`ref-act${r.state === 'done' ? ' on' : ''}`} disabled={busy} onClick={() => void toggle()}>
-          <Icon name={r.state === 'done' ? 'undo' : 'check'} size={16} />
-          {r.state === 'done' ? 'Wieder öffnen' : r.type === 'task' ? 'Erledigt' : 'Abhaken'}
-        </button>
-      )}
-    </div>
   );
 }
 

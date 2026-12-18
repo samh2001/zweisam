@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 52 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 53 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 152 Servertests
+npx vitest run                      # 153 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 52/52.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 53/53.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -107,7 +107,10 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Sprachnachricht (`recorder.ts`, `kind=audio`, Upload `?kind=audio`), Abstimmung, Standort und **Verweise**
    (`kind=ref`, `ref_type/ref_id`: task/event/dish/shopping/pin/case). Verweise werden beim Lesen je Person aufgelöst
    (`services/chatRefs.ts`: gelöscht → „gelöscht“, privat → „Privat“); Privates lässt sich nicht teilen (`ref_private`).
-   „Im Chat teilen“ aus Aufgabe/Termin über `shareToChat()` (`lib/chatShare.ts`). Abstimmung `poll` JSON
+   **„Im Chat teilen“** = `ShareButton` (`pages/chat/share.tsx`, runder Knopf im Sheet-Kopf neben dem X; Wizard `menu`, Sheet
+   `actions`) bzw. Menüpunkt + `ShareSheet` (Antrag). Nie direkt senden: Sheet zeigt Vorschau (`GET /api/chat/ref`, prüft wie
+   `shareableRef()` beim Senden) + Feld „Nachricht dazu“, erst „An … senden“ schickt (`shareToChat`, Text = Bildunterschrift).
+   Im Chat hängt ein gewählter Verweis als Chip über dem Eingabefeld (`RefAttachment`), Senden schickt Verweis + Text. Abstimmung `poll` JSON
    (`POST /api/chat/:id/vote`, Beenden nur Ersteller), Anheften (`pinned_at`), Suche, „schreibt …“ (`emitTo`, `zw-typing`).
    Server-Kopfzeile `Permissions-Policy` muss `microphone=(self)` erlauben (sonst keine Sprachnachricht).
 9l. **Zahlenfelder** nur mit `NumInput` (kit.tsx): darf beim Tippen leer sein, übernimmt nur gültige Werte, `nullable` für „kein Wert“.
@@ -132,13 +135,14 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Kategorien (antippen → Buchungen gefiltert `?kat=&von=&bis=`), fix/variabel, größte Ausgaben, Hochrechnung.
    Wer-wem-schuldet nur noch als kleine Zeile `.fin-settle`, wenn offen. Alte Seite „Auswertung“ → Weiterleitung.
 9t. **Anlegen = Schritt-Assistent** (`ui/Wizard.tsx`): Schritte mit Frage als Überschrift, Schrittleiste oben, „Weiter“ erst
-   bei gültigem Schritt, Enter in einzeiligem Feld = Weiter; beim Bearbeiten Schritte frei antippbar + Speichern jederzeit.
+   bei gültigem Schritt, Enter in einzeiligem Feld = Weiter; beim Bearbeiten Schritte frei antippbar + Speichern jederzeit
+   (Fuß dann ohne Abbrechen/Zurück). Kopfknöpfe rund in `.head-btns` (`menu` + eigenes X, Sheet `ownClose`); Zusatz unten `footExtra`.
    Genutzt für Aufgabe, Termin, Rezept, Ausgabe/Einnahme, Antrag, Fixkosten, Sparziel, Notiz, Countdown. Neue Anlegen-Dialoge
    ebenso bauen (e2e-Helfer `wizNext`).
 9u. **Fehlerfang:** `ErrorBoundary` um jede Seite (Shell + Lazy) und die ganze App; HTML-Antworten auf `/api/` werden nie als
    Daten übernommen (`api.ts`); Abstürze → `POST /api/client-error` ins Serverprotokoll.
 9v. **Aufgaben ablehnen:** `POST /api/tasks/:id/decline {reason}` nur zuständige Person (nicht Ersteller selbst) → geht
-   an die erstellende Person zurück, `declined_by/at/reason`, Hinweis mit Link `/aufgaben?t=<id>`; neue Zuweisung löscht es.
+   an die erstellende Person zurück, `declined_by/at/reason`, Hinweis mit Link `/aufgaben?t=<id>`; neue Zuweisung löscht es. Knopf „Aufgabe ablehnen“ unten im Aufgaben-Sheet (`footExtra`).
 9w. **Termin-Farbe/-Kategorie:** `local_events.color/category`, Google-Termine über `event_tags` (Schlüssel = Termin-Key).
    Kategorien im Haushalt (`calendar.categories`, Standard `EVENT_CATEGORIES`), Farbe: eigene > Kategorie > Kalender > Person
    (`eventColor`). Private Termine zeigen der anderen Person keine Kategorie. `?e=<key>` öffnet einen Termin.

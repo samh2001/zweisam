@@ -4700,3 +4700,20 @@ body.chat-typing .fab-wrap, body.kb-open .fab-wrap { display: none; }
 }
 .ai-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; font-size: 0.92rem; }
 .ai-steps li::marker { color: var(--accent-text); font-weight: 800; }
+
+/* ---------------------------------------------------------------- Blattkopf: runde Knöpfe (Im Chat teilen, Menü, Schließen) */
+.head-btns { display: flex; align-items: center; gap: 8px; flex: none; }
+.head-btn, .head-btns .icon-btn { width: 38px; height: 38px; background: var(--surface-2); color: var(--text-2); }
+.head-btn:hover, .head-btns .icon-btn:hover { background: var(--surface-3); }
+.wiz-title-row { min-height: 38px; }
+/* Teilen: Vorschau wie im Chat, Nachricht dazu */
+.share-preview .ref-card { background: var(--surface-2); border: 1px solid var(--line); }
+.ref-card.preview .ref-main { cursor: default; }
+.share-text { resize: none; min-height: 92px; line-height: 1.4; }
+/* angehängter Verweis über dem Chat-Eingabefeld */
+.compose-ref { --rc: var(--accent); border-left-color: var(--rc); padding: 6px 6px 6px 8px; gap: 10px; }
+.compose-ref .ref-kind { line-height: 1.2; }
+.ref-ic.small { width: 34px; height: 34px; border-radius: 10px; }
+/* Aufgabe ablehnen: leise Zeile über den Knöpfen */
+.decline-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; justify-self: center; padding: 6px 14px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: .86rem; font-weight: 650; cursor: pointer; }
+.decline-link:hover { background: var(--surface-2); color: var(--danger); }

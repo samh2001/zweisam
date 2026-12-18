@@ -224,16 +224,37 @@ export async function runScenarios(c) {
     assert((await W.getByText('Geschenk für Sam').count()) === 0, 'Wand zeigt private Aufgabe');
   });
 
+  await check('Aufgabe im Chat teilen: Vorschau, Nachricht dazu, erst dann senden', async () => {
+    await api(A, 'POST', '/api/tasks', { title: 'Fahrrad flicken', assignee: ids.b });
+    await go(A, '/aufgaben');
+    await A.locator('.list-item', { hasText: 'Fahrrad flicken' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('button', { name: 'Im Chat teilen' }).click();
+    const share = A.locator('.sheet', { hasText: 'Nachricht dazu' });
+    await share.locator('.ref-card', { hasText: 'Fahrrad flicken' }).waitFor({ timeout: 6000 });
+    await share.getByRole('textbox', { name: /Nachricht dazu/ }).fill('Bis Sonntag?');
+    await shot(A, 'handy-teilen');
+    const before = (await api(B, 'GET', '/api/chat')).json.messages.length;
+    await share.getByRole('button', { name: 'An Sam senden' }).click();
+    await share.waitFor({ state: 'detached' });
+    const msgs = await waitFor(async () => {
+      const m = (await api(B, 'GET', '/api/chat')).json.messages;
+      return m.length > before ? m : null;
+    }, { msg: 'nicht im Chat' });
+    const last = msgs[msgs.length - 1];
+    assert(last.kind === 'ref' && last.ref?.title === 'Fahrrad flicken' && last.text === 'Bis Sonntag?', `geteilt: ${JSON.stringify(last).slice(0, 200)}`);
+    await sh.getByRole('button', { name: 'Schließen' }).click();
+  });
+
   await check('Aufgabe ablehnen → geht mit Grund an Alex zurück', async () => {
     const t = (await api(A, 'POST', '/api/tasks', { title: 'Reifen wechseln', assignee: ids.b })).json;
     await go(B, '/aufgaben');
     await B.locator('.list-item', { hasText: 'Reifen wechseln' }).click();
     const sh = B.locator('.sheet').last();
-    await sh.getByRole('button', { name: 'Mehr' }).click();
-    await B.getByRole('menuitem', { name: 'Ablehnen' }).click();
-    const dec = B.locator('.sheet', { hasText: 'Aufgabe ablehnen' });
+    await sh.getByRole('button', { name: 'Aufgabe ablehnen' }).click();
+    const dec = B.getByRole('dialog', { name: 'Aufgabe ablehnen' });
     await dec.getByRole('button', { name: 'Keine Zeit' }).click();
-    await dec.getByRole('button', { name: 'Ablehnen' }).click();
+    await dec.getByRole('button', { name: 'Ablehnen', exact: true }).click();
     await dec.waitFor({ state: 'detached' });
     await go(A, '/aufgaben');
     await A.locator('.list-item', { hasText: 'Reifen wechseln' }).getByText(/abgelehnt von Sam/).waitFor({ timeout: 6000 });
@@ -361,8 +382,13 @@ export async function runScenarios(c) {
     await A.getByRole('menuitem', { name: 'Aufgabe' }).click();
     const pk = A.locator('.sheet').last();
     await pk.getByRole('button', { name: /Keller aufräumen/ }).click();
+    // Verweis hängt über dem Eingabefeld – erst mit Nachricht senden
+    await A.locator('.compose-ref', { hasText: 'Keller aufräumen' }).waitFor();
+    await A.getByLabel('Nachricht', { exact: true }).fill('Schaffst du das heute?');
+    await A.getByRole('button', { name: 'Senden' }).click();
     const card = B.locator('.ref-card', { hasText: 'Keller aufräumen' });
     await card.waitFor({ timeout: 6000 });
+    await B.locator('.msg.theirs .caption', { hasText: 'Schaffst du das heute?' }).waitFor({ timeout: 6000 });
     await shot(B, 'handy-chat-abstimmung');
     await card.getByRole('button', { name: 'Erledigt' }).click();
     await A.locator('.ref-card.state-done', { hasText: 'Keller aufräumen' }).waitFor({ timeout: 6000 });

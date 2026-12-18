@@ -7,9 +7,10 @@ import { fileUrl, uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { dayLabel, when } from '../../lib/format';
-import { PageHead } from '../../shell/Shell';
+import { PageHead, useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, ErrorBox, Field, Menu, PersonPicker, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
+import { ShareSheet } from '../chat/share';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
 import { CaseFields } from './Office';
@@ -18,10 +19,12 @@ export default function CaseDetail() {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const q = useApi<{ case: Case; history: ActivityEntry[] }>(['cases', id], `/api/cases/${id}`);
-  const { person } = useSession();
+  const { person, isWall } = useSession();
+  const chat = useModules().includes('chat');
   const [statusTo, setStatusTo] = useState<string | null>(null);
   const [edit, setEdit] = useState(false);
   const [remind, setRemind] = useState(false);
+  const [share, setShare] = useState(false);
 
   if (q.isLoading) return <Skeleton rows={6} />;
   if (q.error || !q.data) return <ErrorBox error={q.error ?? new Error('Nicht gefunden')} retry={() => void q.refetch()} />;
@@ -48,6 +51,7 @@ export default function CaseDetail() {
         actions={
           <Menu
             items={[
+              { label: 'Im Chat teilen', icon: 'share-chat', onClick: () => setShare(true), hidden: isWall || !chat },
               { label: 'Bearbeiten', icon: 'pencil', onClick: () => setEdit(true) },
               { label: 'Erinnerungen', icon: 'bell', onClick: () => setRemind(true), hidden: c.statusKind === 'closed' },
               { label: 'Stern vergeben', icon: 'star', onClick: () => void act('POST', `/api/cases/${c.id}/star`, {}, { topics: ['cases', 'stars'], label: 'Stern', ok: 'Stern vergeben' }), hidden: !c.def.starField || !!c.starId },
@@ -120,6 +124,7 @@ export default function CaseDetail() {
       {statusTo && <StatusSheet c={c} statusKey={statusTo} onClose={() => setStatusTo(null)} />}
       {edit && <EditSheet c={c} onClose={() => setEdit(false)} />}
       {remind && <ReminderSheet c={c} onClose={() => setRemind(false)} />}
+      {share && <ShareSheet target={{ type: 'case', id: c.id }} onClose={() => setShare(false)} />}
     </>
   );
 }

@@ -50,7 +50,7 @@ export function Wizard({
   error?: string | null;
   /** zusätzliche Zeile über den Knöpfen (z. B. „Nur dieser / Ganze Serie“) */
   footExtra?: ReactNode;
-  /** z. B. Menü mit Stornieren/Löschen neben dem Titel */
+  /** runde Knöpfe rechts neben dem Titel (vor „Schließen“), z. B. Im Chat teilen oder ein Menü */
   menu?: ReactNode;
 }) {
   const steps = all.filter((s) => !s.hidden);
@@ -92,11 +92,15 @@ export function Wizard({
       open
       onClose={onClose}
       wide={wide}
+      ownClose
       head={
         <div className="wiz-head">
           <div className="wiz-title-row">
             <div className="wiz-title">{title}</div>
-            {menu}
+            <div className="head-btns">
+              {menu}
+              <IconButton icon="x" label="Schließen" className="head-btn" onClick={onClose} />
+            </div>
           </div>
           <ol className="wiz-steps" aria-label="Schritte">
             {steps.map((s, n) => {
@@ -126,7 +130,7 @@ export function Wizard({
         {footExtra}
         <div className="wiz-foot">
           {onDelete && <IconButton icon="trash-2" label="Löschen" onClick={onDelete} />}
-          {idx > 0 ? (
+          {editing ? null : idx > 0 ? (
             <Button icon="arrow-left" onClick={() => go(idx - 1)}>
               Zurück
             </Button>

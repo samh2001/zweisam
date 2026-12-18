@@ -10,7 +10,7 @@ import { badRequest, forbidden, idParam, notFound, parse, requireUser, zId } fro
 import { memberIds, memberName, partnerOf } from '../lib/auth';
 import { CHAT_MAX, fileInfo, storeMediaStream } from '../lib/files';
 import { notify } from '../services/notify';
-import type { ChatMessage, ChatPoll, ChatRefType } from '@shared/types';
+import type { ChatMessage, ChatPoll, ChatRef, ChatRefType } from '@shared/types';
 import { REF_TYPES, refLabel, resolveRef } from '../services/chatRefs';
 
 interface Row {
@@ -99,6 +99,15 @@ export const zChatPost = z.object({
 });
 export type ChatPost = z.infer<typeof zChatPost>;
 
+/** Eintrag für den gemeinsamen Chat auflösen – nur, was es gibt und was beide sehen dürfen */
+export function shareableRef(uid: string, type: ChatRefType, id: string): ChatRef {
+  const r = resolveRef(type, id, uid);
+  if (!r || r.state === 'gone' || r.state === 'hidden') throw notFound(`${r ? refLabel(r.type) : 'Eintrag'} nicht gefunden`);
+  if (memberIds().some((m) => m !== uid && resolveRef(type, id, m)?.state === 'hidden'))
+    throw badRequest(`${refLabel(r.type)} ist privat – nur du siehst sie`, 'ref_private');
+  return r;
+}
+
 /** Nachricht anlegen (Chat-Seite, „Im Chat teilen“, KI-Anbindung). Idempotent über die ID. */
 export function postChat(uid: string, b: ChatPost): ChatMessage {
   const prev = get(b.id);
@@ -116,12 +125,7 @@ export function postChat(uid: string, b: ChatPost): ChatMessage {
   }
   if (b.kind === 'ref') {
     if (!b.ref) throw badRequest('Verweis fehlt');
-    const r = resolveRef(b.ref.type, b.ref.id, uid);
-    if (!r || r.state === 'gone' || r.state === 'hidden') throw notFound(`${r ? refLabel(r.type) : 'Eintrag'} nicht gefunden`);
-    // Im gemeinsamen Chat nur teilen, was alle sehen dürfen
-    if (memberIds().some((m) => m !== uid && resolveRef(b.ref!.type, b.ref!.id, m)?.state === 'hidden'))
-      throw badRequest(`${refLabel(r.type)} ist privat – nur du siehst sie`, 'ref_private');
-    meta.title = r.title;
+    meta.title = shareableRef(uid, b.ref.type, b.ref.id).title;
   }
   if (b.kind === 'poll') {
     if (!b.poll) throw badRequest('Frage fehlt');
@@ -249,6 +253,13 @@ export async function chatRoutes(app: FastifyInstance) {
       )
       .all(like, like, like) as Row[];
     return { results: rows.map((r) => chatDto(r, uid)) };
+  });
+
+  /** Vorschau beim Teilen (vor dem Senden, mit denselben Prüfungen) */
+  app.get('/api/chat/ref', async (req) => {
+    const uid = requireUser(req);
+    const q = parse(z.object({ type: z.enum(REF_TYPES as [ChatRefType, ...ChatRefType[]]), id: z.string().min(1).max(420) }), req.query);
+    return shareableRef(uid, q.type, q.id);
   });
 
   app.get('/api/chat/unread', async (req) => {

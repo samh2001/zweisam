@@ -32,7 +32,7 @@ import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, IconPick, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { Fab } from '../../ui/Fab';
-import { shareToChat } from '../../lib/chatShare';
+import { ShareButton } from '../chat/share';
 import { useNewParam } from '../../lib/deeplink';
 
 // ---------------------------------------------------------------- Daten
@@ -708,11 +708,7 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
           {e.title}
         </span>
       }
-      actions={
-        !isWall && !e.busyOnly && !e.private ? (
-          <Menu items={[{ label: 'Im Chat teilen', icon: 'share-chat', onClick: () => void shareToChat({ type: 'event', id: e.key }).then(onClose) }]} />
-        ) : undefined
-      }
+      actions={!e.busyOnly && !e.private ? <ShareButton type="event" id={e.key} /> : undefined}
       footer={
         e.writable && !e.busyOnly ? (
           <div className="row" style={{ width: '100%' }}>

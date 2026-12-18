@@ -16,8 +16,8 @@ import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
 import { Fab } from '../../ui/Fab';
-import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
-import { shareToChat } from '../../lib/chatShare';
+import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
+import { ShareButton } from '../chat/share';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
@@ -466,15 +466,13 @@ export function TaskSheet({
       onFinish={() => void save()}
       onDelete={task ? () => void remove() : undefined}
       finishLabel={task ? 'Speichern' : 'Aufgabe anlegen'}
-      menu={
-        task ? (
-          <Menu
-            size="small"
-            items={[
-              { label: 'Im Chat teilen', icon: 'share-chat', hidden: isWall || task.visibility === 'private', onClick: () => void shareToChat({ type: 'task', id: task.id }) },
-              { label: 'Ablehnen', icon: 'thumbs-down', hidden: !canDecline, onClick: () => setDeclining(true) },
-            ]}
-          />
+      menu={task && task.visibility !== 'private' ? <ShareButton type="task" id={task.id} /> : undefined}
+      footExtra={
+        canDecline ? (
+          <button type="button" className="decline-link" onClick={() => setDeclining(true)}>
+            <Icon name="thumbs-down" size={16} />
+            Aufgabe ablehnen
+          </button>
         ) : undefined
       }
       steps={[
