@@ -736,6 +736,94 @@ export async function runScenarios(c) {
     await waitFor(async () => !(await api(B, 'GET', '/api/location')).json.people.find((p) => p.userId === ids.a)?.position, { msg: 'Position bleibt nach Ausschalten' });
   });
 
+  console.log('\nRunde 8');
+  await check('Tastatur per Zurück zu (Fokus bleibt): Plus und Leiste sofort wieder da', async () => {
+    const vp = A.viewportSize();
+    await go(A, '/einkauf');
+    await A.getByLabel('Produkt hinzufügen').focus();
+    await A.setViewportSize({ width: vp.width, height: vp.height - 300 });
+    await waitFor(() => A.evaluate(() => document.body.classList.contains('kb-open')), { timeout: 3000, msg: 'Tastatur nicht erkannt' });
+    assert(!(await A.locator('.fab').isVisible()), 'Plus sichtbar trotz Tastatur');
+    await A.setViewportSize(vp);
+    await waitFor(() => A.evaluate(() => !document.body.classList.contains('kb-open')), { timeout: 3000, msg: 'bleibt im Tastatur-Zustand' });
+    assert(await A.locator('.fab').isVisible(), 'Plus weg nach Schließen der Tastatur');
+    assert(await A.locator('.bottom-nav').isVisible(), 'Leiste weg nach Schließen der Tastatur');
+    assert(await A.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Produkt hinzufügen'), 'Fokus verloren');
+  });
+
+  await check('Chat: Sam sieht sofort, dass Alex schreibt – auch außerhalb des Chats', async () => {
+    await go(B, '/aufgaben');
+    await go(A, '/chat');
+    await A.getByLabel('Nachricht', { exact: true }).fill('Hallo, ich schreib gerade');
+    await B.locator('.bottom-nav .nav-typing').waitFor({ timeout: 6000 });
+    await shot(B, 'handy-schreibt-leiste');
+    // in der App zum Chat wechseln: die Punkte sind sofort da (kein Warten auf das nächste Zeichen)
+    await B.locator('.bottom-nav a[href="/chat"]').click();
+    await B.locator('.typing-msg').waitFor({ timeout: 3000 });
+    await A.getByLabel('Nachricht', { exact: true }).fill('');
+    await B.locator('.typing-msg').waitFor({ state: 'detached', timeout: 6000 });
+  });
+
+  await check('Hinweise: keine Zahl, beim Öffnen gleich gelesen, Chat stapelt sich nicht', async () => {
+    await api(B, 'POST', '/api/notify/test', { channel: 'app' });
+    const chatBefore = (await api(B, 'GET', '/api/notifications')).json.items.filter((n) => n.type === 'chat').length;
+    await api(A, 'POST', '/api/chat', { id: 'r8-e2e-chat', kind: 'text', text: 'Nur Push, nicht in die Liste' });
+    assert((await api(B, 'GET', '/api/notifications/unread')).json.unread > 0, 'nichts ungelesen');
+    await go(B, '/');
+    assert((await B.locator('.bottom-nav button', { hasText: 'Mehr' }).locator('.count-dot').count()) === 0, 'Zahl an „Mehr“');
+    await go(B, '/benachrichtigungen');
+    await waitFor(async () => (await api(B, 'GET', '/api/notifications/unread')).json.unread === 0, { timeout: 6000, msg: 'beim Öffnen nicht gelesen' });
+    const chatAfter = (await api(B, 'GET', '/api/notifications')).json.items.filter((n) => n.type === 'chat').length;
+    assert(chatAfter === chatBefore, 'Chat-Nachricht in der Hinweis-Liste');
+  });
+
+  await check('Ausblenden: Essen weg aus Leiste/Menü, per Link erreichbar, Zeichnen weg, alles zurück', async () => {
+    const barLabels = async () => (await A.locator('.bottom-nav > a, .bottom-nav > button').allInnerTexts()).map((t) => t.replace(/\d+/g, '').trim());
+    await go(A, '/einstellungen/ausblenden');
+    await A.getByRole('switch', { name: 'Essensplanung' }).click();
+    await A.locator('.hide-area', { hasText: 'Chat' }).getByRole('button', { name: 'Zeichnen' }).click();
+    await waitFor(async () => (await api(A, 'GET', '/api/me')).json.hidden?.includes('chat.draw'), { timeout: 5000, msg: 'nicht gespeichert' });
+    await waitFor(async () => !(await barLabels()).includes('Essen'), { timeout: 5000, msg: `Essen noch in der Leiste: ${await barLabels()}` });
+    await shot(A, 'handy-ausblenden');
+    assert(((await api(B, 'GET', '/api/me')).json.hidden ?? []).length === 0, 'gilt auch für Sam');
+    await go(A, '/essen');
+    await A.locator('.page-head', { hasText: 'Essen' }).waitFor({ timeout: 5000 });
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Anhängen' }).click();
+    await A.getByRole('menuitem', { name: 'Kamera' }).waitFor({ timeout: 5000 });
+    assert((await A.getByRole('menuitem', { name: 'Zeichnen' }).count()) === 0, 'Zeichnen noch im Plus-Menü');
+    assert((await A.getByRole('menuitem', { name: 'Rezept' }).count()) === 0, 'Rezept noch im Plus-Menü');
+    await A.keyboard.press('Escape');
+    await go(A, '/einstellungen/ausblenden');
+    await A.getByRole('button', { name: 'Alles wieder einblenden' }).click();
+    await waitFor(async () => (await barLabels()).includes('Essen'), { timeout: 5000, msg: 'Essen nicht zurück' });
+  });
+
+  await check('Abhaken mit Foto: verlangt → erst mit Foto erledigt, Notiz + Foto im Verlauf', async () => {
+    const t = await api(A, 'POST', '/api/tasks', { title: 'Küche wischen', needPhoto: true });
+    assert(t.status === 200, `Aufgabe ${t.status}`);
+    await go(A, '/aufgaben');
+    await A.locator('.list-item', { hasText: 'Küche wischen' }).getByRole('checkbox').click();
+    const sh = A.locator('.sheet', { hasText: 'Erledigt?' });
+    await sh.waitFor({ timeout: 5000 });
+    assert(await sh.getByRole('button', { name: 'Erledigt' }).isDisabled(), 'ohne Foto abhakbar');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAIklEQVR4nGO8E2XDQA3ARBVTRg0aNWjUoFGDRg0aNYgiAACNmgGilHWW1QAAAABJRU5ErkJggg==', 'base64');
+    await sh.locator('input[type=file]').setInputFiles({ name: 'kueche.png', mimeType: 'image/png', buffer: png });
+    await waitFor(() => sh.getByRole('button', { name: 'Erledigt' }).isEnabled(), { timeout: 8000, msg: 'Foto nicht übernommen' });
+    await sh.locator('textarea').fill('Boden glänzt');
+    await shot(A, 'handy-abhaken-foto');
+    await sh.getByRole('button', { name: 'Erledigt' }).click();
+    await waitFor(async () => (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json.task.status === 'done', { timeout: 6000, msg: 'nicht erledigt' });
+    const d = (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json;
+    assert(d.task.donePhoto && d.task.doneNote === 'Boden glänzt', `Nachweis fehlt: ${JSON.stringify(d.task)}`);
+    assert(d.history.some((e) => e.action === 'complete' && e.proof?.photo === d.task.donePhoto), 'nicht im Verlauf');
+    await go(A, `/aufgaben?t=${t.json.id}`);
+    await A.locator('.proof-card').waitFor({ timeout: 5000 });
+    assert(await A.locator('.proof-card img').evaluate((img) => img.complete && img.naturalWidth > 0), 'Foto lädt nicht');
+    await shot(A, 'handy-abhaken-nachweis');
+    await A.keyboard.press('Escape');
+  });
+
   console.log('\nAnpassung');
   await check('Farbe/Symbol ändern; Widget entfernen löscht keine Daten', async () => {
     const before = (await shoppingItems(A)).length;

@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import type { DesignSettings, HouseholdSettings, ModuleKey, StarMilestone } from '@shared/settings';
 import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, fullOrder, sortMilestones } from '@shared/settings';
 import { STATES } from '@shared/holidays';
+import { HIDE_AREAS } from '@shared/hide';
 import { act } from '../../lib/actions';
 import { api } from '../../lib/api';
 import { useSession } from '../../lib/session';
@@ -35,6 +36,7 @@ const SECTIONS: SectionDef[] = [
   { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, PIN', user: true },
   { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
   { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' },
+  { path: 'ausblenden', title: 'Ausblenden', icon: 'eye-off', sub: 'Was du nicht brauchst – nur für dich', user: true },
   { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
   { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Gute Nudel Board, Finanzen …' },
   { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' },
@@ -53,6 +55,7 @@ export default function Settings() {
       <Route path="profil" element={<Page title="Profil & Sicherheit"><Profile /></Page>} />
       <Route path="personen" element={<Page title="Personen"><PeopleSettings /></Page>} />
       <Route path="design" element={<Page title="Aussehen"><Design /></Page>} />
+      <Route path="ausblenden" element={<Page title="Ausblenden"><HideSettings /></Page>} />
       <Route path="haushalt" element={<Page title="Haushalt"><Household /></Page>} />
       <Route path="module" element={<Page title="Module"><Modules /></Page>} />
       <Route path="kalender" element={<Page title="Kalender"><CalendarSettings /></Page>} />
@@ -64,6 +67,54 @@ export default function Settings() {
       <Route path="daten" element={<Page title="Daten & Sicherung"><DataSettings /></Page>} />
       <Route path="*" element={<Navigate to="/einstellungen" replace />} />
     </Routes>
+  );
+}
+
+/** Persönlich ausblenden: Bereiche ganz oder einzelne Teile. Funktionen und Hinweise bleiben, Links öffnen weiter. */
+function HideSettings() {
+  const { me, isWall } = useSession();
+  if (isWall || !me.user) return <Navigate to="/einstellungen" replace />;
+  const hidden = me.hidden ?? [];
+  const docs = me.household.documents.enabled;
+  const save = (next: string[]) => void act('PUT', '/api/me/hidden', { hidden: next }, { topics: ['me'], label: 'Ausblenden' });
+  const set = (key: string, show: boolean) => save(show ? hidden.filter((k) => k !== key) : [...hidden, key]);
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      {HIDE_AREAS.map((a) => {
+        const fixed = a.module === 'dashboard';
+        const on = fixed || !hidden.includes(a.module);
+        const feats = a.features.filter((f) => f.key !== 'board.docs' || docs);
+        return (
+          <div key={a.module} className={`card hide-area${on ? '' : ' off'}`}>
+            {fixed ? (
+              <div className="toggle-row">
+                <Icon name={MODULES[a.module].icon} size={20} className="muted" />
+                <span className="grow strong">{MODULES[a.module].title}</span>
+              </div>
+            ) : (
+              <ToggleRow icon={MODULES[a.module].icon} label={MODULES[a.module].title} checked={on} onChange={(v) => set(a.module, v)} />
+            )}
+            {on && feats.length > 0 && (
+              <div className="chips hide-feats" role="group" aria-label={`${MODULES[a.module].title}: Teile`}>
+                {feats.map((f) => {
+                  const shown = !hidden.includes(f.key);
+                  return (
+                    <button key={f.key} type="button" className={`chip${shown ? '' : ' hide-off'}`} aria-pressed={shown} onClick={() => set(f.key, !shown)}>
+                      <Icon name={shown ? f.icon : 'eye-off'} size={14} /> {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {hidden.length > 0 && (
+        <Button variant="ghost" icon="eye" block onClick={() => save([])}>
+          Alles wieder einblenden
+        </Button>
+      )}
+    </div>
   );
 }
 

@@ -98,3 +98,110 @@ describe('Chat: auf alles antworten – Verweise auf weitere Bereiche', () => {
     expect((await preview(h.a, 'waste', `${t.body.id}:kein-datum`)).status).toBe(404);
   });
 });
+
+describe('Runde 8: Hinweise stapeln sich nicht', () => {
+  it('Chat landet nur als Push, nicht in der Hinweis-Liste', async () => {
+    const before = (await h.b.get('/api/notifications')).body.items.length as number;
+    expect((await h.a.post('/api/chat', { id: 'r8-chat-note', kind: 'text', text: 'Hallo du' })).status).toBe(200);
+    const list = (await h.b.get('/api/notifications')).body.items as Array<{ type: string }>;
+    expect(list.length).toBe(before);
+    const all = (await h.b.get('/api/notifications?all=1')).body.items as Array<{ type: string; body: string }>;
+    expect(all.some((n) => n.type === 'chat' && n.body.includes('Hallo du'))).toBe(true);
+  });
+
+  it('Gezeigte Hinweise als gelesen, Liste leeren nur eigene', async () => {
+    await h.a.post('/api/notify/test', { channel: 'app' });
+    await h.b.post('/api/notify/test', { channel: 'app' });
+    const items = (await h.a.get('/api/notifications')).body.items as Array<{ id: string; readAt: string | null }>;
+    const ids = items.filter((n) => !n.readAt).map((n) => n.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect((await h.a.post('/api/notifications/read-all', { ids })).status).toBe(200);
+    expect((await h.a.get('/api/notifications/unread')).body.unread).toBe(0);
+    // fremde IDs ändern nichts
+    const bIds = ((await h.b.get('/api/notifications')).body.items as Array<{ id: string }>).map((n) => n.id);
+    await h.a.post('/api/notifications/read-all', { ids: bIds });
+    expect((await h.b.get('/api/notifications/unread')).body.unread).toBeGreaterThan(0);
+    expect((await h.a.del('/api/notifications')).status).toBe(200);
+    expect((await h.a.get('/api/notifications')).body.items.length).toBe(0);
+    expect((await h.b.get('/api/notifications')).body.items.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Runde 8: Aufräumen', () => {
+  it('Gelesenes nach 14 Tagen, alles nach 30 Tagen weg', async () => {
+    const { db } = await import('../src/db/db');
+    const { cleanup } = await import('../src/services/scheduler');
+    const uid = h.bId;
+    const ins = db().prepare(`INSERT INTO notifications (id, user_id, type, title, body, link, dedupe, created_at, read_at, in_app) VALUES (?, ?, 'system', ?, '', NULL, ?, ?, ?, 1)`);
+    const ago = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
+    ins.run('r8-old-read', uid, 'alt gelesen', 'r8-a', ago(20), ago(19));
+    ins.run('r8-old-unread', uid, 'alt ungelesen', 'r8-b', ago(20), null);
+    ins.run('r8-very-old', uid, 'sehr alt', 'r8-c', ago(40), null);
+    ins.run('r8-new-read', uid, 'neu gelesen', 'r8-d', ago(2), ago(1));
+    cleanup();
+    const left = (db().prepare("SELECT id FROM notifications WHERE id LIKE 'r8-%'").all() as Array<{ id: string }>).map((r) => r.id).sort();
+    expect(left).toEqual(['r8-new-read', 'r8-old-unread']);
+  });
+});
+
+describe('Runde 8: Ausblenden je Person', () => {
+  it('speichert nur bekannte Schlüssel, nur für die eigene Person', async () => {
+    expect((await h.a.get('/api/me')).body.hidden).toEqual([]);
+    const r = await h.a.put('/api/me/hidden', { hidden: ['meals', 'chat.draw', 'chat.draw', 'office.finance'] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.hidden).toEqual(['meals', 'chat.draw', 'office.finance']);
+    expect((await h.a.get('/api/me')).body.hidden).toEqual(['meals', 'chat.draw', 'office.finance']);
+    expect((await h.b.get('/api/me')).body.hidden).toEqual([]);
+    expect((await h.a.put('/api/me/hidden', { hidden: ['settings'] })).status).toBe(400);
+    expect((await h.a.put('/api/me/hidden', { hidden: ['gibtsnicht'] })).status).toBe(400);
+    expect((await h.wall.put('/api/me/hidden', { hidden: ['meals'] })).status).toBe(403);
+    // Funktion bleibt: ausgeblendetes Essen ist weiter erreichbar
+    expect((await h.a.get(`/api/meals?from=${today()}&to=${today()}`)).status).toBe(200);
+    expect((await h.a.put('/api/me/hidden', { hidden: [] })).body.hidden).toEqual([]);
+    expect((await h.a.get('/api/me')).body.hidden).toEqual([]);
+  });
+});
+
+describe('Runde 8: Abhaken mit Foto/Notiz', () => {
+  it('verlangter Nachweis, freiwillig nachreichen, Verlauf, Serie übernimmt Pflicht', async () => {
+    const t = await h.a.post('/api/tasks', { title: 'Filter wechseln', needPhoto: true, needNote: true, repeat: { rule: { freq: 'week', interval: 1, start: today() }, basis: 'schedule' } });
+    expect(t.status, JSON.stringify(t.body)).toBe(200);
+    expect(t.body).toMatchObject({ needPhoto: true, needNote: true, doneNote: null, donePhoto: null });
+    const no = await h.b.post(`/api/tasks/${t.body.id}/complete`, {});
+    expect(no.status).toBe(400);
+    expect(no.body.error).toBe('proof_required');
+    expect((await h.b.post(`/api/tasks/${t.body.id}/complete`, { note: 'Erledigt, alter Filter im Müll' })).body.error).toBe('proof_required');
+    const f = await upload(h.b, '/api/files', {}, { name: 'filter.png', type: 'image/png', data: Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex') });
+    expect(f.status, JSON.stringify(f.body)).toBe(200);
+    const ok = await h.b.post(`/api/tasks/${t.body.id}/complete`, { note: 'Erledigt, alter Filter im Müll', photo: f.body.id });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.task).toMatchObject({ status: 'done', doneNote: 'Erledigt, alter Filter im Müll', donePhoto: f.body.id });
+    expect(ok.body.next).toMatchObject({ needPhoto: true, needNote: true, status: 'open' });
+    const hist = (await h.a.get(`/api/activity/task/${t.body.id}`)).body as Array<{ action: string; summary: string; proof: { note: string; photo: string } | null }>;
+    const c = hist.find((e) => e.action === 'complete')!;
+    expect(c.summary).toContain('„Erledigt, alter Filter im Müll“');
+    expect(c.proof).toEqual({ note: 'Erledigt, alter Filter im Müll', photo: f.body.id });
+    // Wieder öffnen leert den Nachweis an der Aufgabe, der Verlauf bleibt
+    const re = await h.b.post(`/api/tasks/${t.body.id}/reopen`, {});
+    expect(re.body.task).toMatchObject({ status: 'open', doneNote: null, donePhoto: null });
+    expect(((await h.a.get(`/api/activity/task/${t.body.id}`)).body as Array<{ action: string }>).some((e) => e.action === 'complete')).toBe(true);
+  });
+
+  it('ohne Pflicht: sofort abhaken, Notiz/Foto freiwillig nachreichen', async () => {
+    const t = await h.a.post('/api/tasks', { title: 'Blumen gießen' });
+    const done = await h.a.post(`/api/tasks/${t.body.id}/complete`, {});
+    expect(done.body.task.status).toBe('done');
+    const add = await h.a.post(`/api/tasks/${t.body.id}/complete`, { note: 'Auch die auf dem Balkon' });
+    expect(add.body.task.doneNote).toBe('Auch die auf dem Balkon');
+    const hist = (await h.a.get(`/api/activity/task/${t.body.id}`)).body as Array<{ action: string; summary: string }>;
+    expect(hist.find((e) => e.action === 'proof')?.summary).toContain('Auch die auf dem Balkon');
+    expect((await h.a.post(`/api/tasks/${t.body.id}/complete`, { photo: 'gibtesnicht-123' })).status).toBe(400);
+  });
+
+  it('Verlauf privater Aufgaben nur für die Besitzerin', async () => {
+    const p = await h.a.post('/api/tasks', { title: 'Geschenk kaufen', visibility: 'private' });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect((await h.a.get(`/api/activity/task/${p.body.id}`)).status).toBe(200);
+    expect((await h.b.get(`/api/activity/task/${p.body.id}`)).status).toBe(404);
+  });
+});

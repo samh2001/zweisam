@@ -914,12 +914,41 @@ export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void 
 
 export function Toasts() {
   const list = useToasts();
+  const box = useRef<HTMLDivElement>(null);
+  // Plus-Knopf weicht den Hinweisen nach oben aus (sonst liegen sie übereinander)
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const set = () => {
+      const h = list.length ? el.offsetHeight : 0;
+      document.body.style.setProperty('--toast-h', `${h}px`);
+      document.body.classList.toggle('has-toast', h > 0);
+    };
+    set();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(set) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [list.length]);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div ref={box} className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
         <div key={t.id} className={`toast${t.kind === 'error' ? ' error' : ''}`}>
           <Icon name={t.kind === 'error' ? 'alert' : 'check'} size={18} />
           <div className="grow">{t.text}</div>
+          {t.extra && (
+            <button
+              type="button"
+              className="toast-extra"
+              aria-label={t.extra.label}
+              title={t.extra.label}
+              onClick={() => {
+                t.extra!.run();
+                dismiss(t.id);
+              }}
+            >
+              <Icon name={t.extra.icon} size={18} />
+            </button>
+          )}
           {t.action && (
             <button
               type="button"

@@ -12,6 +12,8 @@ import { shareToChat } from '../../lib/chatShare';
 import { burst } from '../../lib/fx';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
+import { completeById } from '../tasks/Complete';
 import { useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Sheet, Skeleton } from '../../ui/kit';
@@ -55,9 +57,9 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
   const toggle = async () => {
     setBusy(true);
     if (r.type === 'task') {
-      const done = r.state === 'open';
-      if (done) burst('sparkle');
-      await act('POST', `/api/tasks/${r.id}/${done ? 'complete' : 'reopen'}`, {}, { topics: ['tasks', 'chat'], label: done ? `„${r.title}“ erledigen` : `„${r.title}“ wieder öffnen`, ok: done ? 'Erledigt' : undefined });
+      // Erledigen (verlangt die Aufgabe Foto/Notiz, öffnet sich das Blatt dafür)
+      if (r.state === 'open') await completeById(r.id, r.title);
+      else await act('POST', `/api/tasks/${r.id}/reopen`, {}, { topics: ['tasks', 'chat', 'activity'], label: `„${r.title}“ wieder öffnen` });
     } else if (r.type === 'shopping') {
       await act('POST', `/api/shopping/${r.id}/check`, { done: r.state === 'open' }, { topics: ['shopping', 'chat'], label: `„${r.title}“ abhaken` });
     } else if (r.type === 'waste') {
@@ -115,7 +117,8 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
 /** Runder Knopf für Blattköpfe – nur in der persönlichen App mit Chat */
 export function ShareButton({ type, id, onShared }: RefTarget & { onShared?: () => void }) {
   const { isWall } = useSession();
-  const chat = useModules().includes('chat');
+  const hidden = useHidden();
+  const chat = useModules().includes('chat') && !hidden('chat.refs');
   const [open, setOpen] = useState(false);
   if (isWall || !chat) return null;
   return (

@@ -24,6 +24,7 @@ import { act } from '../../lib/actions';
 import { api, uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { dayLabel, householdTz, today, timeOf } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
@@ -123,7 +124,10 @@ function rangeFor(view: View, anchor: DateStr): { from: DateStr; to: DateStr } {
 export default function Calendar() {
   const { isWall, person, members, me } = useSession();
   const nav = useNavigate();
-  const [view, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || 'week');
+  const [chosen, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || 'week');
+  const hidden = useHidden();
+  const viewOn = (v: View) => v === 'week' || !hidden(`calendar.${v}`);
+  const view: View = viewOn(chosen) ? chosen : 'week';
   const setView = (v: View) => {
     localStorage.setItem('zw.calview', v);
     setViewRaw(v);
@@ -220,17 +224,21 @@ export default function Calendar() {
           </>
         }
         tabs={
-          <Segmented<View>
-            value={view}
-            onChange={setView}
-            label="Ansicht"
-            options={[
-              { value: 'day', label: 'Tag' },
-              { value: 'week', label: 'Woche' },
-              { value: 'month', label: 'Monat' },
-              { value: 'agenda', label: 'Liste' },
-            ]}
-          />
+          (['day', 'month', 'agenda'] as View[]).some(viewOn) && (
+            <Segmented<View>
+              value={view}
+              onChange={setView}
+              label="Ansicht"
+              options={(
+                [
+                  { value: 'day', label: 'Tag' },
+                  { value: 'week', label: 'Woche' },
+                  { value: 'month', label: 'Monat' },
+                  { value: 'agenda', label: 'Liste' },
+                ] as Array<{ value: View; label: string }>
+              ).filter((o) => viewOn(o.value))}
+            />
+          )
         }
       />
       {reauth.length > 0 && (

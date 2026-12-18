@@ -76,9 +76,10 @@ const zPrefs = z.object({
 export async function notificationRoutes(app: FastifyInstance) {
   app.get('/api/notifications', async (req) => {
     const uid = whose(req);
-    const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(300).default(100) }), req.query);
+    // all=1: auch reine Push-Hinweise (z. B. Chat), die nicht in der Liste stehen
+    const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(300).default(100), all: z.enum(['0', '1']).optional() }), req.query);
     const rows = db()
-      .prepare('SELECT * FROM notifications WHERE user_id = ? AND in_app = 1 ORDER BY created_at DESC LIMIT ?')
+      .prepare(`SELECT * FROM notifications WHERE user_id = ?${q.all === '1' ? '' : ' AND in_app = 1'} ORDER BY created_at DESC LIMIT ?`)
       .all(uid, q.limit) as NRow[];
     const unread = (db().prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND in_app = 1 AND read_at IS NULL').get(uid) as { n: number }).n;
     return { items: rows.map((r) => dto(r, auth(req).kind === 'wall')), unread };
@@ -99,9 +100,26 @@ export async function notificationRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /** Alle (oder die gezeigten) als gelesen – passiert automatisch beim Öffnen der Liste */
   app.post('/api/notifications/read-all', async (req) => {
     const uid = whose(req);
-    db().prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(nowIso(), uid);
+    const b = parse(z.object({ ids: z.array(z.string().min(6).max(64)).max(300).optional() }), req.body ?? {});
+    const now = nowIso();
+    if (b.ids) {
+      const up = db().prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL');
+      db().transaction(() => b.ids!.forEach((id) => up.run(now, id, uid)))();
+    } else db().prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(now, uid);
+    emitTo(uid, ['notifications']);
+    return { ok: true };
+  });
+
+  /** Liste leeren (nur die eigene) */
+  app.delete('/api/notifications', async (req) => {
+    const uid = whose(req);
+    db().transaction(() => {
+      db().prepare('DELETE FROM deliveries WHERE notification_id IN (SELECT id FROM notifications WHERE user_id = ? AND in_app = 1)').run(uid);
+      db().prepare('DELETE FROM notifications WHERE user_id = ? AND in_app = 1').run(uid);
+    })();
     emitTo(uid, ['notifications']);
     return { ok: true };
   });

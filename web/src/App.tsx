@@ -11,7 +11,7 @@ import { startSync, stopSync } from './lib/sync';
 import { clearOutbox } from './lib/outbox';
 import { applyTheme } from './lib/theme';
 import { MODULES, defaultDesign } from '@shared/settings';
-import { Shell, useModules } from './shell/Shell';
+import { Shell, useModulePath, useModules } from './shell/Shell';
 import { ConfirmHost, Toasts } from './ui/kit';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Login } from './pages/auth/Login';
@@ -232,7 +232,8 @@ function Home() {
     sessionStorage.setItem(STARTED, '1');
     return true;
   });
-  const target = me.startPage && modules.includes(me.startPage) ? MODULES[me.startPage].path : null;
+  const path = useModulePath();
+  const target = me.startPage && modules.includes(me.startPage) ? path(me.startPage) : null;
   const [go] = useState(() => (initial ? target : null));
   useEffect(() => {
     // Zwischenspeicher war älter als die Wahl (z. B. am anderen Gerät geändert) → mit frischen Daten kurz nach dem Start noch springen

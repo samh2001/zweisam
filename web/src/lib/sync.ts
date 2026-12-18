@@ -5,6 +5,7 @@
  * - Nach jeder Wiederverbindung: alles neu laden und Warteschlange senden
  */
 import { useSyncExternalStore } from 'react';
+import { onTypingEvent } from './typing';
 import { invalidateTopics, qc } from './query';
 import { flushOutbox, setOutboxSavedHandler, outboxEntries } from './outbox';
 
@@ -91,8 +92,8 @@ function open() {
   es.onmessage = (ev) => {
     lastBeat = Date.now();
     try {
-      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration; typing?: string };
-      if (m.typing) window.dispatchEvent(new CustomEvent('zw-typing', { detail: m.typing }));
+      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration; typing?: string; active?: boolean };
+      if (m.typing) onTypingEvent(m.typing, m.active !== false);
       if (m.reload) {
         qc.clear();
         window.location.reload();

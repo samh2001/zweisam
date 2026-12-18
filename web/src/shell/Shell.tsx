@@ -8,12 +8,15 @@ import { inWindow, nowIn } from '@shared/dates';
 import { useSession } from '../lib/session';
 import { useApi } from '../lib/query';
 import { useConn, onCelebrate } from '../lib/sync';
+import { useTyping } from '../lib/typing';
+import { useHidden } from '../lib/hidden';
 import { discard, outboxEntries, retryEntry, subscribeOutbox, flushOutbox } from '../lib/outbox';
 import { confetti, heartRain, sounds, unlockAudio } from '../lib/fx';
 import { ago } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
+import { CompleteHost } from '../pages/tasks/Complete';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
@@ -25,9 +28,10 @@ export function useOutbox() {
   return useSyncExternalStore(subscribeOutbox, outboxEntries);
 }
 
-/** Module, die auf diesem Gerät sichtbar sind */
+/** Module, die auf diesem Gerät sichtbar sind (ohne das, was die Person für sich ausgeblendet hat) */
 export function useModules(): ModuleKey[] {
   const { me, isWall, wall } = useSession();
+  const hidden = useHidden();
   return useMemo(() => {
     return fullOrder(me.household.nav.order).filter((k) => {
       // Chat ist privat zwischen den beiden – nie am Wandtablet
@@ -35,9 +39,17 @@ export function useModules(): ModuleKey[] {
       // Finanzen gehören zum Büro (ein Bereich mit zwei Teilen) – eigener Eintrag nur, wenn das Büro fehlt
       if (k === 'finance' && !(isWall && wall?.modules.office === false)) return false;
       if (isWall && wall?.modules[k] === false) return false;
+      if (k !== 'settings' && hidden(k)) return false;
+      if (k === 'office' && hidden('office.cases') && hidden('office.finance')) return false;
       return true;
     });
-  }, [me.household.nav.order, isWall, wall]);
+  }, [me.household.nav.order, isWall, wall, hidden]);
+}
+
+/** Ziel eines Bereichs in der Navigation – Büro ohne Anträge führt direkt zu den Finanzen */
+export function useModulePath(): (k: ModuleKey) => string {
+  const hidden = useHidden();
+  return (k) => (k === 'office' && hidden('office.cases') ? '/finanzen' : MODULES[k].path);
 }
 
 export function Shell() {
@@ -45,20 +57,19 @@ export function Shell() {
   const modules = useModules();
   const loc = useLocation();
   useEffect(() => unlockAudio(), []);
-  const unread = useApi<{ unread: number }>(['notifications', 'unread'], isWall ? null : '/api/notifications/unread', { refetchInterval: 120_000 });
   const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall || !me.user ? null : '/api/chat/unread', { refetchInterval: 120_000 });
   const badges: Partial<Record<ModuleKey, number>> = { chat: chatUnread.data?.unread || 0 };
 
   return (
     <div className="shell">
-      <Rail modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
+      <Rail modules={modules} badges={badges} />
       <main className="main" id="main">
         {isWall && <WallTopbar />}
         <ErrorBoundary resetKey={loc.pathname}>
           <Outlet />
         </ErrorBoundary>
       </main>
-      <BottomNav modules={modules} badges={badges} unread={unread.data?.unread ?? 0} />
+      <BottomNav modules={modules} badges={badges} />
       <StatusStrip />
       <CertBanner />
       {!isWall && me.user && <PushPrompt />}
@@ -66,12 +77,31 @@ export function Shell() {
       <GlyphsAttr />
       <Toasts />
       <ConfirmHost />
+      <CompleteHost />
       <ScanHost />
       <Celebrations />
       {isWall && <WallHost />}
       {!isWall && me.user && <PushNavigationBridge />}
     </div>
   );
+}
+
+/** Drei hüpfende Punkte am Chat-Symbol, solange die andere Person schreibt */
+function TypingDots({ className = '' }: { className?: string }) {
+  return (
+    <span className={`nav-typing ${className}`} aria-label="schreibt gerade">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+/** Schreibt die andere Person gerade? (nur persönliche App) */
+function usePartnerTyping(): boolean {
+  const { me, members } = useSession();
+  const partner = me.user ? members.find((m) => m.id !== me.user!.id) : null;
+  return useTyping(partner?.id);
 }
 
 /** Symbol des Bereichs in seiner Farbe (aktiv: gefüllt) */
@@ -96,9 +126,11 @@ function navOn(k: ModuleKey, isActive: boolean, pathname: string) {
   return isActive || (k === 'office' && pathname.startsWith('/finanzen'));
 }
 
-function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
+function Rail({ modules, badges }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>> }) {
   const { isWall, me } = useSession();
   const { pathname } = useLocation();
+  const typing = usePartnerTyping();
+  const path = useModulePath();
   return (
     <nav className="rail" aria-label="Hauptnavigation">
       <div className="brand">
@@ -106,10 +138,10 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
         <span>{me.household.name}</span>
       </div>
       {modules.map((k) => (
-        <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, pathname) ? 'active' : '')}>
+        <NavLink key={k} to={path(k)} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, pathname) ? 'active' : '')}>
           <ModIcon k={k} size={21} />
           <span>{isWall ? MODULES[k].short : MODULES[k].title}</span>
-          {!!badges[k] && <span className="count-dot">{badges[k]}</span>}
+          {k === 'chat' && typing ? <TypingDots /> : !!badges[k] && <span className="count-dot">{badges[k]}</span>}
         </NavLink>
       ))}
       <div className="rail-foot">
@@ -120,7 +152,6 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
             <NavLink to="/benachrichtigungen" className={({ isActive }) => (isActive ? 'active' : '')}>
               <Icon name="bell" size={21} />
               <span>Benachrichtigungen</span>
-              {unread > 0 && <span className="count-dot">{unread > 99 ? '99+' : unread}</span>}
             </NavLink>
             <NavLink to="/einstellungen/profil" className={({ isActive }) => (isActive ? 'active' : '')}>
               <Avatar person={me.user} size="small" />
@@ -133,23 +164,25 @@ function Rail({ modules, badges, unread }: { modules: ModuleKey[]; badges: Parti
   );
 }
 
-function BottomNav({ modules, badges, unread }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>>; unread: number }) {
+function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<Record<ModuleKey, number>> }) {
   const { me } = useSession();
   const [more, setMore] = useState(false);
   const loc = useLocation();
+  const typing = usePartnerTyping();
+  const path = useModulePath();
   const main = bottomBar(modules, me.user?.navBar, me.household.nav.highlight);
   const others = modules.filter((k) => !main.includes(k));
-  const moreBadge = unread + others.reduce((n, k) => n + (badges[k] ?? 0), 0);
+  const moreBadge = others.reduce((n, k) => n + (badges[k] ?? 0), 0);
   const moreActive = others.some((k) => navOn(k, loc.pathname.startsWith(MODULES[k].path), loc.pathname)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
   return (
     <>
       <nav className="bottom-nav" aria-label="Navigation" data-n={main.length + 1}>
         {main.map((k) => (
-          <NavLink key={k} to={MODULES[k].path} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, loc.pathname) ? 'active' : '')}>
+          <NavLink key={k} to={path(k)} end={k === 'dashboard'} className={({ isActive }) => (navOn(k, isActive, loc.pathname) ? 'active' : '')}>
             <ModIcon k={k} size={22} />
             {MODULES[k].short}
-            {!!badges[k] && <span className="count-dot nav-badge">{badges[k]! > 9 ? '9+' : badges[k]}</span>}
+            {k === 'chat' && typing ? <TypingDots className="nav-badge" /> : !!badges[k] && <span className="count-dot nav-badge">{badges[k]! > 9 ? '9+' : badges[k]}</span>}
           </NavLink>
         ))}
         <button type="button" className={moreActive ? 'active' : ''} onClick={() => setMore(true)} aria-haspopup="dialog">
@@ -161,7 +194,7 @@ function BottomNav({ modules, badges, unread }: { modules: ModuleKey[]; badges: 
       <Sheet open={more} onClose={() => setMore(false)} title="Mehr">
         <div className="more-grid">
           {others.map((k) => (
-            <NavLink key={k} to={MODULES[k].path} style={{ position: 'relative' }}>
+            <NavLink key={k} to={path(k)} style={{ position: 'relative' }}>
               <ModIcon k={k} size={22} className="ico" />
               {MODULES[k].short}
               {!!badges[k] && (
@@ -177,11 +210,6 @@ function BottomNav({ modules, badges, unread }: { modules: ModuleKey[]; badges: 
                 <Glyph emoji="🔔" icon="bell" size={22} level="nav" />
               </span>
               Hinweise
-              {unread > 0 && (
-                <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
-                  {unread}
-                </span>
-              )}
             </NavLink>
           )}
         </div>

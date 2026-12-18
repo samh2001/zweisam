@@ -121,6 +121,10 @@ Funktionieren ohne Einrichtung auf dem Server (Schlüssel erzeugt Zweisam selbst
 Push auf ihrem Handy unter *Einstellungen → Benachrichtigungen → Push auf diesem Gerät*. Ist auf keinem
 Gerät Push aktiv, steht bei der Mitteilung „Push: übersprungen – kein Gerät aktiviert“.
 
+Die Liste *Hinweise* zeigt keine Zahl mehr und gilt beim Öffnen als gelesen. Chat-Nachrichten kommen nur als
+Push (nicht in die Liste). Gelesene Hinweise werden nach 14 Tagen, alle nach 30 Tagen automatisch gelöscht.
+Wer etwas nicht braucht, blendet es unter *Einstellungen → Ausblenden* nur für sich aus – Mitteilungen kommen weiter.
+
 ## 6. Belegerkennung
 
 - **Lokal (Standard):** Texterkennung auf dem eigenen Server (Tesseract). Belegfotos verlassen den Server nicht.
@@ -186,9 +190,9 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 159 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 166 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
-- Browser-Abnahme mit 54 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
+- Browser-Abnahme mit 59 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,
   Wandtablet quer/hochkant, PC und Dunkelmodus – auch gegen den fertigen Container
   (`E2E_IMAGE=zweisam:test node e2e/acceptance.mjs`).

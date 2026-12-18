@@ -175,6 +175,8 @@ export function postChat(uid: string, b: ChatPost): ChatMessage {
       link: '/chat',
       dedupe: `chat:${b.id}`,
       reduced: { title: `💬 ${memberName(uid)}`, body: 'Neue Nachricht' },
+      // Chat hat eigene Ungelesen-Zahl – nicht zusätzlich in der Hinweis-Liste stapeln
+      channels: { app: false },
     });
   }
   return chatDto(get(b.id)!, uid);
@@ -207,6 +209,7 @@ export function votePoll(uid: string, id: string, option: number | null): ChatMe
       link: '/chat',
       dedupe: `vote:${id}:${uid}:${option}`,
       reduced: { title: '🗳️ Neue Stimme', body: 'In der App ansehen' },
+      channels: { app: false },
     });
   }
   return chatDto(get(id)!, uid);
@@ -288,8 +291,9 @@ export async function chatRoutes(app: FastifyInstance) {
   /** „schreibt …“ – nur an die andere Person, ohne Inhalt, nichts gespeichert */
   app.post('/api/chat/typing', async (req) => {
     const uid = requireUser(req);
+    const b = parse(z.object({ active: z.boolean().default(true) }), req.body ?? {});
     const to = partnerOf(uid);
-    if (to) emitTo(to, [], { typing: uid });
+    if (to) emitTo(to, [], { typing: uid, active: b.active });
     return { ok: true };
   });
 

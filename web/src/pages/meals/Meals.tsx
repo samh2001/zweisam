@@ -9,6 +9,7 @@ import { burst } from '../../lib/fx';
 import { fileUrl, uuid } from '../../lib/api';
 import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Fab } from '../../ui/Fab';
@@ -30,6 +31,7 @@ export default function Meals() {
   // Verweis (z. B. aus dem Chat): ?rezept=<id> öffnet das Rezept
   const [openId, setOpenId] = useState<string | null>(() => params.get('rezept'));
   const [tab, setTab] = useState<'plan' | 'dishes'>(() => (params.get('rezept') ? 'dishes' : 'plan'));
+  const hidden = useHidden();
   useEffect(() => {
     const id = params.get('rezept');
     if (!id) return;
@@ -44,6 +46,7 @@ export default function Meals() {
       <PageHead
         title="Essen"
         tabs={
+          (!hidden('meals.recipes') || tab === 'dishes') && (
           <Segmented
             value={tab}
             onChange={setTab}
@@ -52,6 +55,7 @@ export default function Meals() {
               { value: 'dishes', label: 'Rezepte' },
             ]}
           />
+          )
         }
       />
       {tab === 'plan' ? <WeekPlan /> : <RecipeLibrary openId={openId} onOpened={() => setOpenId(null)} />}

@@ -6,6 +6,7 @@ import type { ModuleKey } from '@shared/settings';
 import { act } from '../../lib/actions';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { useModules } from '../../shell/Shell';
 import { useNavigate } from 'react-router-dom';
 import { Fab } from '../../ui/Fab';
@@ -75,8 +76,27 @@ const MODULE_OF: Partial<Record<WidgetType, ModuleKey>> = {
   office: 'office',
   pins: 'board',
   countdowns: 'board',
-  finance: 'finance',
+  finance: 'office',
 };
+/** Widgets, die zu einem ausblendbaren Teil gehören (Einstellungen → Ausblenden) */
+const PART_OF: Partial<Record<WidgetType, string>> = { office: 'office.cases', finance: 'office.finance', countdowns: 'board.countdowns' };
+
+/** Widget passt zu den sichtbaren Bereichen und ist nicht für sich ausgeblendet */
+function useWidgetOn(): (t: WidgetType) => boolean {
+  const modules = useModules();
+  const hidden = useHidden();
+  const { isWall, wall } = useSession();
+  return (t) => {
+    const m = MODULE_OF[t];
+    // Finanzen gehören zum Büro – am Wandtablet ggf. als eigener Bereich
+    if (t === 'finance') {
+      if (!modules.includes('office') && !modules.includes('finance')) return false;
+      if (isWall && wall?.modules.finance === false) return false;
+    } else if (m && !modules.includes(m)) return false;
+    const part = PART_OF[t];
+    return !(part && hidden(part));
+  };
+}
 
 let idSeq = 0;
 const newId = (type: WidgetType) => `${type}-${Date.now().toString(36)}${(idSeq++).toString(36)}`.slice(0, 40);
@@ -104,7 +124,9 @@ export default function Dashboard() {
   const widgets = (editing ? draft : null) ?? saved;
   const phone = useIsPhone() && !isWall;
   // Am Handy steht die Begrüßung oben – Uhr/Datum-Widget entfällt dort
-  const visible = widgets.filter((w) => (!MODULE_OF[w.type] || modules.includes(MODULE_OF[w.type]!)) && !(phone && w.type === 'clock'));
+  const widgetOn = useWidgetOn();
+  const hidden = useHidden();
+  const visible = widgets.filter((w) => widgetOn(w.type) && !(phone && w.type === 'clock'));
 
   // Persönliches Layout vorhanden → beim Bearbeiten vorauswählen
   useEffect(() => {
@@ -336,7 +358,7 @@ export default function Dashboard() {
         <AddWidget
           onClose={() => setAdding(false)}
           present={(draft ?? []).map((w) => w.type)}
-          modules={modules}
+          on={widgetOn}
           wall={isWall}
           onAdd={(type) => {
             setDraft((d) => [...(d ?? []), { id: newId(type), type, size: WIDGETS[type].sizes[0] }]);
@@ -361,7 +383,7 @@ export default function Dashboard() {
           }}
         />
       )}
-      {!isWall && !editing && (
+      {!isWall && !editing && !hidden('dashboard.quick') && (
         <Fab
           label="Schnell hinzufügen"
           actions={[
@@ -376,8 +398,8 @@ export default function Dashboard() {
   );
 }
 
-function AddWidget({ onClose, onAdd, present, modules, wall }: { onClose: () => void; onAdd: (t: WidgetType) => void; present: WidgetType[]; modules: ModuleKey[]; wall: boolean }) {
-  const types = (Object.keys(WIDGETS) as WidgetType[]).filter((t) => !MODULE_OF[t] || modules.includes(MODULE_OF[t]!));
+function AddWidget({ onClose, onAdd, present, on, wall }: { onClose: () => void; onAdd: (t: WidgetType) => void; present: WidgetType[]; on: (t: WidgetType) => boolean; wall: boolean }) {
+  const types = (Object.keys(WIDGETS) as WidgetType[]).filter(on);
   return (
     <Sheet open onClose={onClose} title="Widget hinzufügen">
       <div className="widget-catalog">

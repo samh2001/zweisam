@@ -153,6 +153,9 @@ interface TaskLite {
   description?: string;
   doneAt?: string | null;
   declined?: { by: string; reason: string | null } | null;
+  needPhoto?: boolean;
+  needNote?: boolean;
+  doneNote?: string | null;
 }
 
 function nameOf(id: string | null | undefined) {
@@ -300,6 +303,7 @@ const TOOLS: Tool[] = [
     props: {
       id: S.str('Aufgaben-ID'),
       erledigt: S.bool('true = erledigt, false = wieder offen'),
+      erledigt_notiz: S.str('Kurze Notiz zur Erledigung (Pflicht, wenn die Aufgabe eine Notiz verlangt)'),
       titel: S.str('Neuer Titel'),
       fuer: S.who(),
       faellig: { type: ['string', 'null'], description: 'Neues Fälligkeitsdatum (JJJJ-MM-TT) oder null' },
@@ -324,7 +328,7 @@ const TOOLS: Tool[] = [
       if (a.notiz !== undefined) patch.description = a.notiz;
       let t: unknown = null;
       if (Object.keys(patch).length) t = await call(ctx, 'PATCH', `/api/tasks/${id}`, patch);
-      if (a.erledigt === true) t = await call(ctx, 'POST', `/api/tasks/${id}/complete`, {});
+      if (a.erledigt === true) t = await call(ctx, 'POST', `/api/tasks/${id}/complete`, typeof a.erledigt_notiz === 'string' && a.erledigt_notiz.trim() ? { note: a.erledigt_notiz } : {});
       if (a.erledigt === false) t = await call(ctx, 'POST', `/api/tasks/${id}/reopen`, {});
       if (!t) throw new ToolError('Nichts zu ändern angegeben');
       return taskLite(((t as { task?: TaskLite }).task ?? t) as TaskLite);
@@ -780,6 +784,8 @@ function taskLite(t: TaskLite) {
     wichtig: t.priority >= 2 || undefined,
     notiz: t.description || undefined,
     abgelehnt: t.declined ? `von ${nameOf(t.declined.by)}${t.declined.reason ? `: ${t.declined.reason}` : ''}` : undefined,
+    beim_abhaken: t.needPhoto || t.needNote ? [t.needPhoto && 'Foto (nur in der App)', t.needNote && 'Notiz'].filter(Boolean).join(' + ') : undefined,
+    erledigt_notiz: t.doneNote || undefined,
   };
 }
 

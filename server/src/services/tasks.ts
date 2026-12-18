@@ -33,6 +33,10 @@ export interface TaskRow {
   declined_by?: string | null;
   declined_at?: string | null;
   decline_reason?: string | null;
+  done_note?: string | null;
+  done_photo?: string | null;
+  need_photo?: number;
+  need_note?: number;
 }
 
 interface SeriesRow {
@@ -86,6 +90,10 @@ export function taskDto(r: TaskRow): Task {
     updatedAt: r.updated_at,
     version: r.version,
     declined: r.declined_by && r.declined_at ? { by: r.declined_by, at: r.declined_at, reason: r.decline_reason ?? null } : null,
+    needPhoto: !!r.need_photo,
+    needNote: !!r.need_note,
+    doneNote: r.done_note ?? null,
+    donePhoto: r.done_photo ?? null,
   };
 }
 
@@ -162,6 +170,7 @@ export function spawnNext(done: TaskRow, actor: string | null): TaskRow | null {
     sort: number;
   }>;
   for (const s of subs) db().prepare('INSERT INTO subtasks (id, task_id, title, done, sort) VALUES (?, ?, ?, 0, ?)').run(uuid(), id, s.title, s.sort);
+  db().prepare('UPDATE tasks SET need_photo = ?, need_note = ? WHERE id = ?').run(done.need_photo ?? 0, done.need_note ?? 0, id);
   db().prepare('UPDATE task_series SET rotation_index = ? WHERE id = ?').run(rotationIndex, done.series_id);
   db().prepare('UPDATE tasks SET spawned_task_id = ? WHERE id = ?').run(id, done.id);
   return getTaskRow(id)!;

@@ -7,11 +7,11 @@ import type { Rule } from '@shared/recurrence';
 import { addDays, diffDays, startOfWeek } from '@shared/dates';
 import { describeRule } from '@shared/recurrence';
 import { act } from '../../lib/actions';
-import { uuid } from '../../lib/api';
-import { addToList, patchInList, qc, removeFromList, useApi } from '../../lib/query';
+import { fileUrl, uuid } from '../../lib/api';
+import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { dayLabel, today } from '../../lib/format';
-import { sounds, buzz, burst, fireworks } from '../../lib/fx';
+import { useHidden } from '../../lib/hidden';
+import { dayLabel, today, when } from '../../lib/format';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
@@ -21,6 +21,7 @@ import { ShareButton } from '../chat/share';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
+import { completeTask, openComplete, reopenTask } from './Complete';
 
 const KEY = ['tasks'];
 type Filter = 'all' | 'mine' | 'partner' | 'both';
@@ -28,8 +29,12 @@ type Filter = 'all' | 'mine' | 'partner' | 'both';
 export default function Tasks() {
   const { acting, members, isWall } = useSession();
   const q = useApi<Task[]>(KEY, '/api/tasks');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [cat, setCat] = useState<string | null>(null);
+  const hidden = useHidden();
+  const noFilter = hidden('tasks.filter');
+  const [filterRaw, setFilter] = useState<Filter>('all');
+  const [catRaw, setCat] = useState<string | null>(null);
+  const filter: Filter = noFilter ? 'all' : filterRaw;
+  const cat = noFilter ? null : catRaw;
   const [edit, setEdit] = useState<Task | 'new' | null>(null);
   const [quick, setQuick] = useState('');
   const queue = useOutbox();
@@ -41,14 +46,15 @@ export default function Tasks() {
   const [params, setParams] = useSearchParams();
   const openId = params.get('t');
   useEffect(() => {
-    if (!openId || !q.data) return;
+    // erst mit frischen Daten öffnen – sonst zeigt der Bogen einen veralteten Stand
+    if (!openId || !q.data || q.isFetching) return;
     const t = q.data.find((x) => x.id === openId);
     if (t) setEdit(t);
     setParams((p) => {
       p.delete('t');
       return p;
     }, { replace: true });
-  }, [openId, q.data, setParams]);
+  }, [openId, q.data, q.isFetching, setParams]);
 
   const list = useMemo(() => {
     let l = q.data ?? [];
@@ -106,6 +112,10 @@ export default function Tasks() {
       updatedAt: now,
       version: 0,
       declined: null,
+      needPhoto: false,
+      needNote: false,
+      doneNote: null,
+      donePhoto: null,
     });
     await act('POST', '/api/tasks', { id, title, category: cat }, { topics: ['tasks'], label: `Aufgabe „${title}“`, queue: true });
   };
@@ -125,6 +135,7 @@ export default function Tasks() {
           <input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Neue Aufgabe …" aria-label="Neue Aufgabe" enterKeyHint="done" />
           {quick.trim() && <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />}
         </form>
+        {!noFilter && (
         <div className="filter-bar">
           <Segmented<Filter>
             value={filter}
@@ -149,6 +160,7 @@ export default function Tasks() {
             </label>
           )}
         </div>
+        )}
         {q.isLoading && <Skeleton rows={5} />}
         {q.data && !groups.length && !done.length && (
           <Empty icon="check-circle" title="Nichts zu tun">
@@ -196,26 +208,7 @@ export default function Tasks() {
   );
 }
 
-export async function completeTask(t: Task, who: string | null) {
-  sounds.done();
-  buzz();
-  burst('sparkle');
-  patchInList<Task>(KEY, t.id, { status: 'done', doneAt: new Date().toISOString(), doneBy: who });
-  const left = (qc.getQueryData<Task[]>(KEY) ?? []).filter((x) => x.status === 'open').length;
-  if (left === 0 && qc.getQueryData<Task[]>(KEY)?.length) setTimeout(() => fireworks(), 250);
-  const r = await act<{ task: Task; next: Task | null }>('POST', `/api/tasks/${t.id}/complete`, {}, {
-    topics: ['tasks', 'waste'],
-    label: `„${t.title}“ erledigen`,
-    queue: true,
-    ok: `„${t.title}“ erledigt`,
-    undo: () => void reopenTask(t),
-  });
-  if (!r.ok && !r.queued) patchInList<Task>(KEY, t.id, { status: 'open', doneAt: null });
-}
-export async function reopenTask(t: Task) {
-  patchInList<Task>(KEY, t.id, { status: 'open', doneAt: null, doneBy: null });
-  await act('POST', `/api/tasks/${t.id}/reopen`, {}, { topics: ['tasks', 'waste'], label: `„${t.title}“ wieder öffnen`, queue: true });
-}
+export { completeTask, reopenTask } from './Complete';
 
 export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boolean; onOpen: () => void; compact?: boolean }) {
   const { person, acting, members } = useSession();
@@ -270,7 +263,13 @@ export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boo
             {t.category && <span>{t.category}</span>}
             {t.visibility === 'private' && <Icon name="lock" size={13} />}
             {t.photo && <Icon name="image" size={13} />}
+            {t.status === 'open' && (t.needPhoto || t.needNote) && (
+              <span title={`Beim Abhaken: ${[t.needPhoto && 'Foto', t.needNote && 'Notiz'].filter(Boolean).join(' + ')}`}>
+                <Icon name={t.needPhoto ? 'camera' : 'pen'} size={13} style={{ verticalAlign: -2 }} />
+              </span>
+            )}
             {t.status === 'done' && t.doneBy && <span>erledigt von {person(t.doneBy)?.name}</span>}
+            {t.status === 'done' && (t.donePhoto || t.doneNote) && <Icon name={t.donePhoto ? 'camera' : 'pen'} size={13} />}
           </div>
         )}
         {pending && (
@@ -301,6 +300,8 @@ interface Draft {
   rule: Rule | null;
   basis: 'schedule' | 'completion';
   rotate: boolean;
+  needPhoto: boolean;
+  needNote: boolean;
 }
 
 export function TaskSheet({
@@ -336,6 +337,8 @@ export function TaskSheet({
           rule: task.series?.rule ?? null,
           basis: task.series?.basis ?? 'schedule',
           rotate: !!task.series?.rotation?.length,
+          needPhoto: task.needPhoto,
+          needNote: task.needNote,
         }
       : {
           title: '',
@@ -352,6 +355,8 @@ export function TaskSheet({
           rule: null,
           basis: 'schedule',
           rotate: false,
+          needPhoto: false,
+          needNote: false,
           ...preset,
         },
   );
@@ -378,6 +383,8 @@ export function TaskSheet({
       remind: d.remind,
       subtasks: d.subtasks.filter((s) => s.title.trim()),
       repeat: d.rule ? { rule: { ...d.rule, start }, basis: d.basis, rotation: d.rotate ? members.map((m) => m.id) : null } : null,
+      needPhoto: d.needPhoto,
+      needNote: d.needNote,
     };
     const r = task
       ? await act('PATCH', `/api/tasks/${task.id}`, { ...body, baseVersion: task.version }, { topics: ['tasks'], label: `„${body.title}“ ändern`, ok: 'Gespeichert' })
@@ -448,7 +455,8 @@ export function TaskSheet({
     </div>
   );
 
-  const canDecline = !!task && task.status === 'open' && !!acting && (task.assignee === acting || (task.assignee === 'both' && members.length > 1));
+  const hidden = useHidden();
+  const canDecline = !hidden('tasks.decline') && !!task && task.status === 'open' && !!acting && (task.assignee === acting || (task.assignee === 'both' && members.length > 1));
   const declined = task?.declined ?? null;
   const reassign = async (to: string | 'both' | null) => {
     if (!task) return;
@@ -483,6 +491,7 @@ export function TaskSheet({
           valid: !!d.title.trim(),
           content: (
             <>
+              {task && <ProofCard task={task} />}
               {declined && (
                 <div className="decline-banner" role="status">
                   <Icon name="thumbs-down" size={18} />
@@ -603,6 +612,16 @@ export function TaskSheet({
               <Field label="Foto">
                 <PhotoField value={d.photo} onChange={(photo) => set({ photo })} privateFile={d.visibility === 'private'} />
               </Field>
+              <Field label="Beim Abhaken" help="Verlangt: Abhaken geht erst mit Foto bzw. Notiz. Sonst kann man beides freiwillig dazugeben. Alles landet im Verlauf.">
+                <div className="chips">
+                  <button type="button" className="chip" aria-pressed={d.needPhoto} onClick={() => set({ needPhoto: !d.needPhoto })}>
+                    <Icon name="camera" size={14} /> Foto verlangen
+                  </button>
+                  <button type="button" className="chip" aria-pressed={d.needNote} onClick={() => set({ needNote: !d.needNote })}>
+                    <Icon name="message-square" size={14} /> Notiz verlangen
+                  </button>
+                </div>
+              </Field>
               {task && <History type="task" id={task.id} />}
             </>
           ),
@@ -611,6 +630,35 @@ export function TaskSheet({
     />
     {declining && task && <DeclineSheet task={task} onClose={() => setDeclining(false)} onDone={onClose} />}
     </>
+  );
+}
+
+/** Nachweis der Erledigung (Foto/Notiz) – nachreichen oder ändern */
+function ProofCard({ task: snap }: { task: Task }) {
+  const { person } = useSession();
+  // aktueller Stand aus der Liste – Nachweis nachgereicht oder von der anderen Person erledigt
+  const live = useApi<Task[]>(KEY, '/api/tasks').data?.find((x) => x.id === snap.id);
+  const task = live ?? snap;
+  if (task.status !== 'done') return null;
+  const has = !!(task.doneNote || task.donePhoto);
+  return (
+    <div className="proof-card">
+      {task.donePhoto && (
+        <a href={fileUrl(task.donePhoto)} target="_blank" rel="noreferrer" className="proof-img">
+          <img src={fileUrl(task.donePhoto)} alt="Foto zur Erledigung" loading="lazy" />
+        </a>
+      )}
+      <div className="grow">
+        <div className="small strong">
+          <Icon name="check-circle" size={14} style={{ verticalAlign: -2 }} /> Erledigt{task.doneBy ? ` von ${person(task.doneBy)?.name ?? ''}` : ''}
+          {task.doneAt ? ` · ${when(task.doneAt)}` : ''}
+        </div>
+        {task.doneNote && <div className="small">„{task.doneNote}“</div>}
+        <button type="button" className="link-btn small" onClick={() => openComplete(task, 'add')}>
+          <Icon name="camera" size={14} /> {has ? 'Foto oder Notiz ändern' : 'Foto oder Notiz dazu'}
+        </button>
+      </div>
+    </div>
   );
 }
 

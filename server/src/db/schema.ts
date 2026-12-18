@@ -619,4 +619,11 @@ export const MIGRATIONS: string[] = [
     revoked_at TEXT
   );
   `,
+  // 8: Aufgaben mit Nachweis beim Abhaken (Foto/Notiz – freiwillig oder verlangt)
+  `
+  ALTER TABLE tasks ADD COLUMN done_note TEXT;
+  ALTER TABLE tasks ADD COLUMN done_photo TEXT;
+  ALTER TABLE tasks ADD COLUMN need_photo INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tasks ADD COLUMN need_note INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

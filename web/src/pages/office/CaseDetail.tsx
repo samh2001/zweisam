@@ -6,6 +6,7 @@ import { act } from '../../lib/actions';
 import { fileUrl, uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { dayLabel, when } from '../../lib/format';
 import { PageHead, useModules } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
@@ -20,7 +21,8 @@ export default function CaseDetail() {
   const nav = useNavigate();
   const q = useApi<{ case: Case; history: ActivityEntry[] }>(['cases', id], `/api/cases/${id}`);
   const { person, isWall } = useSession();
-  const chat = useModules().includes('chat');
+  const hidden = useHidden();
+  const chat = useModules().includes('chat') && !hidden('chat.refs');
   const [statusTo, setStatusTo] = useState<string | null>(null);
   const [edit, setEdit] = useState(false);
   const [remind, setRemind] = useState(false);

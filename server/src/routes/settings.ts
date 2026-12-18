@@ -18,6 +18,7 @@ import { whatsappConfigured } from '../services/whatsapp';
 import { config } from '../config';
 import { MODULES, MODULE_ORDER, PALETTES, defaultHousehold, mergeDefaults, type HouseholdSettings, type ModuleKey } from '@shared/settings';
 import { WIDGETS, defaultLayout, normalizeLayout, type DashboardLayout } from '@shared/widgets';
+import { HIDE_KEYS, cleanHidden } from '@shared/hide';
 import { STATES } from '@shared/holidays';
 import { addDays, isValidTimeZone, nowIn, zonedToUtc } from '@shared/dates';
 
@@ -206,6 +207,17 @@ export async function settingsRoutes(app: FastifyInstance) {
     else db().prepare("DELETE FROM user_settings WHERE user_id = ? AND key = 'start'").run(uid);
     emitTo(uid, ['me']);
     return { ok: true };
+  });
+
+  /** Ausblenden – nur für die eigene Person, Funktionen bleiben erhalten */
+  app.put('/api/me/hidden', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ hidden: z.array(z.enum(HIDE_KEYS as [string, ...string[]])).max(100) }), req.body);
+    const list = cleanHidden(b.hidden);
+    if (list.length) setUserSetting(uid, 'hidden', list);
+    else db().prepare("DELETE FROM user_settings WHERE user_id = ? AND key = 'hidden'").run(uid);
+    emitTo(uid, ['me']);
+    return { hidden: list };
   });
 
   // ---------- Dashboard-Layouts

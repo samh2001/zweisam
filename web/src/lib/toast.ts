@@ -6,6 +6,8 @@ export interface Toast {
   text: string;
   kind: 'info' | 'error';
   action?: { label: string; run: () => void };
+  /** zweite, kleine Aktion als Symbol (z. B. Foto zur erledigten Aufgabe) */
+  extra?: { label: string; icon: string; run: () => void };
   ms: number;
 }
 
@@ -14,8 +16,8 @@ let n = 0;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
-export function toast(text: string, opts: { kind?: 'info' | 'error'; action?: Toast['action']; ms?: number } = {}) {
-  const t: Toast = { id: ++n, text, kind: opts.kind ?? 'info', action: opts.action, ms: opts.ms ?? (opts.action ? 6500 : 3200) };
+export function toast(text: string, opts: { kind?: 'info' | 'error'; action?: Toast['action']; extra?: Toast['extra']; ms?: number } = {}) {
+  const t: Toast = { id: ++n, text, kind: opts.kind ?? 'info', action: opts.action, extra: opts.extra, ms: opts.ms ?? (opts.action ? 6500 : 3200) };
   list = [...list.slice(-2), t];
   emit();
   setTimeout(() => dismiss(t.id), t.ms);

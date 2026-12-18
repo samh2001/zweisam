@@ -5,7 +5,7 @@ import { config } from '../config';
 import { db } from '../db/db';
 import { addClient } from '../lib/bus';
 import { activityFor } from '../lib/activity';
-import { auth, forbidden, notFound, parse, unauthorized } from '../lib/http';
+import { auth, canSeePrivate, forbidden, notFound, parse, unauthorized } from '../lib/http';
 import { fileInfo, filePath, storeFile } from '../lib/files';
 import { geocode, weatherFor } from '../services/weather';
 import { getHousehold } from '../lib/settings';
@@ -98,6 +98,11 @@ export async function systemRoutes(app: FastifyInstance) {
   app.get('/api/activity/:type/:id', async (req) => {
     auth(req);
     const p = parse(z.object({ type: z.string().max(30), id: z.string().max(80) }), req.params);
+    // Verlauf privater Aufgaben (mit Nachweis-Notiz/Foto) nur für die Besitzerin bzw. den Besitzer
+    if (p.type === 'task') {
+      const t = db().prepare('SELECT visibility, owner_id FROM tasks WHERE id = ?').get(p.id) as { visibility: string; owner_id: string | null } | undefined;
+      if (t && t.visibility === 'private' && !canSeePrivate(req, t.owner_id)) throw notFound();
+    }
     return activityFor(p.type, p.id);
   });
 

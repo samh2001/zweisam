@@ -1,6 +1,7 @@
 /** Verlauf (wer hat wann was geändert) – aus dem Aktivitätsprotokoll. */
 import type { ActivityEntry } from '@shared/types';
 import { useApi } from '../lib/query';
+import { fileUrl } from '../lib/api';
 import { useSession } from '../lib/session';
 import { when } from '../lib/format';
 
@@ -16,6 +17,11 @@ export function History({ type, id, entries }: { type: string; id: string; entri
         {list.map((e) => (
           <div key={e.id}>
             <div>{e.summary}</div>
+            {e.proof?.photo && (
+              <a className="proof-line" href={fileUrl(e.proof.photo)} target="_blank" rel="noreferrer">
+                <img src={fileUrl(e.proof.photo)} alt="Foto zur Erledigung" loading="lazy" />
+              </a>
+            )}
             <div className="tiny muted">
               {when(e.at)}
               {e.userId ? ` · ${person(e.userId)?.name ?? ''}` : ''}

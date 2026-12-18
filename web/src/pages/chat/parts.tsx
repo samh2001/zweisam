@@ -11,6 +11,7 @@ import { act } from '../../lib/actions';
 import { api, errorText, fileUrl } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { dateOf, dayLabel, timeOf, today } from '../../lib/format';
 import { toastError } from '../../lib/toast';
 import { burst } from '../../lib/fx';
@@ -28,33 +29,36 @@ import { LIST_ID, REF_META } from './share';
 
 export type PlusChoice = 'gallery' | 'camera' | 'draw' | 'voice' | 'poll' | 'location' | ChatRefType;
 
-const PLUS: Array<{ key: PlusChoice; icon: string; label: string; hide?: (o: { voice: boolean }) => boolean }> = [
+/** part = Schlüssel zum Ausblenden (Einstellungen → Ausblenden) */
+const PLUS: Array<{ key: PlusChoice; icon: string; label: string; part?: string; hide?: (o: { voice: boolean }) => boolean }> = [
   { key: 'gallery', icon: 'image', label: 'Fotos & Videos' },
   { key: 'camera', icon: 'camera', label: 'Kamera' },
-  { key: 'draw', icon: 'brush', label: 'Zeichnen' },
-  { key: 'voice', icon: 'mic', label: 'Sprach\u00adnachricht', hide: (o) => !o.voice },
-  { key: 'poll', icon: 'vote', label: 'Abstimmung' },
-  { key: 'location', icon: 'map-pin', label: 'Standort' },
+  { key: 'draw', icon: 'brush', label: 'Zeichnen', part: 'chat.draw' },
+  { key: 'voice', icon: 'mic', label: 'Sprach\u00adnachricht', part: 'chat.voice', hide: (o) => !o.voice },
+  { key: 'poll', icon: 'vote', label: 'Abstimmung', part: 'chat.poll' },
+  { key: 'location', icon: 'map-pin', label: 'Standort', part: 'chat.location' },
 ];
 
-/** Verweise auf Einträge der App – darauf kann man im Chat antworten */
-const APP_REFS: Array<{ key: ChatRefType; label: string; hide?: (o: { docs: boolean }) => boolean }> = [
-  { key: 'task', label: 'Aufgabe' },
-  { key: 'event', label: 'Termin' },
-  { key: 'shopping', label: 'Einkauf' },
-  { key: 'dish', label: 'Rezept' },
-  { key: 'pin', label: 'Notiz' },
-  { key: 'countdown', label: 'Countdown' },
-  { key: 'doc', label: 'Dokument', hide: (o) => !o.docs },
-  { key: 'waste', label: 'Müll' },
-  { key: 'case', label: 'Antrag' },
-  { key: 'tx', label: 'Buchung' },
-  { key: 'goal', label: 'Sparziel' },
+/** Verweise auf Einträge der App – darauf kann man im Chat antworten (part: ausgeblendeter Bereich → Kachel weg) */
+const APP_REFS: Array<{ key: ChatRefType; label: string; part: string; hide?: (o: { docs: boolean }) => boolean }> = [
+  { key: 'task', label: 'Aufgabe', part: 'tasks' },
+  { key: 'event', label: 'Termin', part: 'calendar' },
+  { key: 'shopping', label: 'Einkauf', part: 'shopping' },
+  { key: 'dish', label: 'Rezept', part: 'meals.recipes' },
+  { key: 'pin', label: 'Notiz', part: 'board' },
+  { key: 'countdown', label: 'Countdown', part: 'board.countdowns' },
+  { key: 'doc', label: 'Dokument', part: 'board.docs', hide: (o) => !o.docs },
+  { key: 'waste', label: 'Müll', part: 'waste' },
+  { key: 'case', label: 'Antrag', part: 'office.cases' },
+  { key: 'tx', label: 'Buchung', part: 'office.finance' },
+  { key: 'goal', label: 'Sparziel', part: 'finance.plan' },
 ];
 
 export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onClose: () => void; onPick: (c: PlusChoice) => void; voice: boolean }) {
   const { me } = useSession();
+  const hidden = useHidden();
   const docs = me.household.documents.enabled;
+  const refs = hidden('chat.refs') ? [] : APP_REFS.filter((p) => !p.hide?.({ docs }) && !hidden(p.part));
   const tile = (key: PlusChoice, icon: string, label: string) => (
     <button
       key={key}
@@ -76,14 +80,18 @@ export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onC
     <Sheet open={open} onClose={onClose} title="Senden">
       <div role="menu" aria-label="Anhängen" className="plus-menu">
         <div className="plus-grid" role="group" aria-label="Medien">
-          {PLUS.filter((p) => !p.hide?.({ voice })).map((p) => tile(p.key, p.icon, p.label))}
+          {PLUS.filter((p) => !p.hide?.({ voice }) && !(p.part && hidden(p.part))).map((p) => tile(p.key, p.icon, p.label))}
         </div>
-        <div className="plus-sec" aria-hidden="true">
-          Aus der App
-        </div>
-        <div className="plus-grid app" role="group" aria-label="Aus der App">
-          {APP_REFS.filter((p) => !p.hide?.({ docs })).map((p) => tile(p.key, REF_META[p.key].icon, p.label))}
-        </div>
+        {refs.length > 0 && (
+          <>
+            <div className="plus-sec" aria-hidden="true">
+              Aus der App
+            </div>
+            <div className="plus-grid app" role="group" aria-label="Aus der App">
+              {refs.map((p) => tile(p.key, REF_META[p.key].icon, p.label))}
+            </div>
+          </>
+        )}
       </div>
     </Sheet>
   );

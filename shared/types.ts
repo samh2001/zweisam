@@ -48,6 +48,8 @@ export interface Me {
   design: DesignSettings | null;
   /** Seite beim Öffnen der App (null = Übersicht) */
   startPage: ModuleKey | null;
+  /** was die Person für sich ausgeblendet hat (Schlüssel aus shared/hide.ts) */
+  hidden: string[];
   features: Features;
   /** Personen, die am Wandtablet gerade per PIN bestätigt sind */
   elevated: string[];
@@ -63,6 +65,8 @@ export interface ActivityEntry {
   entityId: string;
   action: string;
   summary: string;
+  /** Nachweis beim Erledigen (Aufgaben) */
+  proof?: { note: string | null; photo: string | null } | null;
 }
 
 // ---------------------------------------------------------------- Aufgaben
@@ -107,6 +111,12 @@ export interface Task {
   version: number;
   /** abgelehnt von der Person, der die Aufgabe gegeben wurde (wird beim Neuzuweisen gelöscht) */
   declined: { by: string; at: string; reason: string | null } | null;
+  /** beim Abhaken verlangt: Foto bzw. kurze Notiz */
+  needPhoto: boolean;
+  needNote: boolean;
+  /** Nachweis der letzten Erledigung (beim Wiederöffnen geleert, bleibt im Verlauf) */
+  doneNote: string | null;
+  donePhoto: string | null;
 }
 
 // ---------------------------------------------------------------- Einkauf

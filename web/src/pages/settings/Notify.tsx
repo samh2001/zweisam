@@ -64,7 +64,7 @@ export function NotifySettings() {
               <ToggleRow label={meta.label} sub={meta.hint} checked={tp.enabled} onChange={(enabled) => setType(t, { enabled })} />
               {tp.enabled && (
                 <div className="notif-type-opts">
-                  <ChannelPicker value={tp.channels} wa={wa} waAvail={!!ch?.whatsapp.available} push={!!ch?.push.devices} onChange={(channels) => setType(t, { channels })} />
+                  <ChannelPicker value={tp.channels} noApp={t === 'chat'} wa={wa} waAvail={!!ch?.whatsapp.available} push={!!ch?.push.devices} onChange={(channels) => setType(t, { channels })} />
                   {meta.lead && (
                     <label className="row small" style={{ gap: 6 }}>
                       Vorlauf
@@ -147,12 +147,14 @@ export function NotifySettings() {
   );
 }
 
-function ChannelPicker({ value, onChange, push, wa, waAvail }: { value: ChannelSet; onChange: (c: ChannelSet) => void; push: boolean; wa: boolean; waAvail: boolean }) {
+function ChannelPicker({ value, onChange, push, wa, waAvail, noApp }: { value: ChannelSet; onChange: (c: ChannelSet) => void; push: boolean; wa: boolean; waAvail: boolean; noApp?: boolean }) {
   return (
     <div className="chips">
-      <button type="button" className="chip" aria-pressed={value.app} onClick={() => onChange({ ...value, app: !value.app })}>
-        <Icon name="bell" size={14} /> App
-      </button>
+      {!noApp && (
+        <button type="button" className="chip" aria-pressed={value.app} onClick={() => onChange({ ...value, app: !value.app })}>
+          <Icon name="bell" size={14} /> App
+        </button>
+      )}
       <button type="button" className="chip" aria-pressed={value.push} onClick={() => onChange({ ...value, push: !value.push })} title={push ? undefined : 'Noch kein Gerät für Push angemeldet'}>
         <Icon name="smartphone" size={14} /> Push{!push && value.push ? ' (kein Gerät)' : ''}
       </button>

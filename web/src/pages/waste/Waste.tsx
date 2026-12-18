@@ -11,6 +11,7 @@ import { burst, sounds } from '../../lib/fx';
 import { api, errorText } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { dayLabel, today } from '../../lib/format';
 import { toastError, toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
@@ -47,19 +48,22 @@ export function Bin({ t, small, done }: { t?: { color: string; icon: string; nam
 export default function Waste() {
   const q = useWaste(84);
   const [tab, setTab] = useState<'next' | 'types'>('next');
+  const hidden = useHidden();
   return (
     <>
       <PageHead
         title="Müllkalender"
         tabs={
-          <Segmented
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: 'next', label: 'Termine' },
-              { value: 'types', label: 'Müllarten' },
-            ]}
-          />
+          (!hidden('waste.types') || tab === 'types') && (
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'next', label: 'Termine' },
+                { value: 'types', label: 'Müllarten' },
+              ]}
+            />
+          )
         }
       />
       {q.isLoading && <Skeleton rows={5} />}

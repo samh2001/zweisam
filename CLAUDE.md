@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 54 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 59 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 159 Servertests
+npx vitest run                      # 166 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 54/54.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 59/59.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -161,10 +161,26 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    → KI-Assistent (`Ai.tsx`). Werkzeuge rufen die eigene API intern über `app.inject` mit Prozess-Geheimnis `x-zw-internal`
    + `x-zw-user` auf (`internalAuth`) – gleiche Regeln/Privatsphäre wie in der App. `api_anfrage` nur für erlaubte Pfade
    (`API_ALLOW`/`API_DENY`: keine Einstellungen, Sicherungen, Konten, Zugänge). Neues Werkzeug = Eintrag in `TOOLS` + Test.
+9za. **Tastatur** (`web/src/lib/keyboard.ts`): offen = visualViewport > 140 px kleiner **und** Fokus in einem Eingabefeld →
+   `body.kb-open`, `--vvh`/`--vvt`. Nie nur nach Fokus entscheiden (Android-Zurück schließt die Tastatur, Fokus bleibt →
+   Plus und Leiste blieben weg). Chat nutzt `useKeyboardOpen()`.
+9zb. **„schreibt …“** app-weit: `POST /api/chat/typing {active}` → `emitTo` an die andere Person, `lib/typing.ts` (6 s Ablauf,
+   Senden höchstens alle 3,5 s), Punkte im Chat (`.typing-msg`) und am Chat-Symbol der Leiste (`.nav-typing`).
+9zc. **Hinweise stapeln sich nicht:** keine Zahl in Leiste/Menü; Seite „Hinweise“ markiert beim Öffnen die sichtbaren als gelesen
+   (`read-all {ids}`), Menü „Liste leeren“ (`DELETE /api/notifications`). Chat-Nachrichten nur Push (`channels.app=false` →
+   `in_app=0`, Liste nur mit `?all=1`). Aufräumen im Scheduler: gelesen > 14 Tage, alles > 30 Tage.
+9zd. **Ausblenden je Person** (`shared/hide.ts` `HIDE_AREAS`/`HIDE_KEYS`, `PUT /api/me/hidden`, `me.hidden`, `useHidden()`):
+   nur Anzeige – Funktion, Push und Links (`/essen`, `?t=`) bleiben. Ausgeblendeter Bereich blendet seine Teile mit aus.
+   Neue Funktion ausblendbar machen = Eintrag in `HIDE_AREAS` + `hidden('<key>')` an der Stelle. Wand blendet nie aus.
+9ze. **Abhaken mit Nachweis** (Migration 8: `tasks.need_photo/need_note/done_note/done_photo`): `POST /api/tasks/:id/complete
+   {note, photo}`; verlangt + fehlt → `proof_required`; schon erledigt + Nachweis → nachreichen (Aktivität `proof`).
+   Client nur über `completeTask()` (`pages/tasks/Complete.tsx`, Blatt `CompleteHost` in der Shell), Toast mit Kamera-Knopf.
+   Verlauf zeigt Notiz + Foto; Verlauf privater Aufgaben nur für Berechtigte.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
 - Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (ab Werk aus; wer sie einschaltet: 22–7 Uhr) → in Tests `quiet.enabled = false`.
+- Direktlinks (`?t=` usw.) erst mit frischen Daten öffnen (`!q.isFetching`), sonst zeigt das Blatt den gespeicherten alten Stand.
 - Handscanner-Simulation: `keyboard.type(code, { delay: 8 })` + Enter; Scan-Entprellung am Server 2 s.
 - SSE hält Verbindungen offen → `forceCloseConnections: true`, sonst dauert Server-Stopp ~80 s.
 - Nie einen Quellordner `data` nennen (Root-`.gitignore`). `deploy/data/` = Laufzeitdaten auf dem Server (ignoriert).

@@ -1,6 +1,6 @@
 /** Pinnwand: Notizen und Fotos, Countdowns (Geburtstage, Urlaub, Jahrestage) und wichtige Dokumente. */
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import type { Countdown, DocumentItem, Pin } from '@shared/types';
 import { addDays, diffDays, fmtDate, nextAnnual, parseDate } from '@shared/dates';
 import { act } from '../../lib/actions';
@@ -8,6 +8,7 @@ import { burst, heartRain } from '../../lib/fx';
 import { errorText, fileUrl, uploadFile, uuid } from '../../lib/api';
 import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { ago, bytes, today } from '../../lib/format';
 import { toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
@@ -43,24 +44,33 @@ function NewParam({ run }: { run: () => void }) {
 
 export default function Board() {
   const { me } = useSession();
+  const hidden = useHidden();
+  const { pathname } = useLocation();
+  // Ausgeblendete Teile nur zeigen, wenn man gerade über einen Link dort ist
+  const cd = !hidden('board.countdowns') || pathname.startsWith('/pinnwand/countdowns');
+  const docs = me.household.documents.enabled && (!hidden('board.docs') || pathname.startsWith('/pinnwand/dokumente'));
   return (
     <>
       <PageHead
         title="Pinnwand"
         tabs={
-          <nav className="segmented" aria-label="Bereich">
-            <NavLink to="/pinnwand" end className={({ isActive }) => (isActive ? 'seg-on' : '')}>
-              Notizen
-            </NavLink>
-            <NavLink to="/pinnwand/countdowns" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
-              Countdowns
-            </NavLink>
-            {me.household.documents.enabled && (
-              <NavLink to="/pinnwand/dokumente" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
-                Dokumente
+          (cd || docs) && (
+            <nav className="segmented" aria-label="Bereich">
+              <NavLink to="/pinnwand" end className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+                Notizen
               </NavLink>
-            )}
-          </nav>
+              {cd && (
+                <NavLink to="/pinnwand/countdowns" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+                  Countdowns
+                </NavLink>
+              )}
+              {docs && (
+                <NavLink to="/pinnwand/dokumente" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+                  Dokumente
+                </NavLink>
+              )}
+            </nav>
+          )
         }
       />
       <Routes>

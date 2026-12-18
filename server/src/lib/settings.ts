@@ -1,6 +1,7 @@
 import { config } from '../config';
 import { db, json, nowIso } from '../db/db';
 import { decryptSecret, encryptSecret } from './crypto';
+import { cleanHidden } from '@shared/hide';
 import {
   MODULES,
   defaultHousehold,
@@ -49,6 +50,12 @@ export function userStartPage(userId: string): ModuleKey | null {
   const row = db().prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'start'").get(userId) as { value: string } | undefined;
   const v = json<string | null>(row?.value, null);
   return v && v in MODULES && v !== 'dashboard' && v !== 'settings' ? (v as ModuleKey) : null;
+}
+
+/** Ausgeblendete Bereiche/Funktionen einer Person */
+export function userHidden(userId: string): string[] {
+  const row = db().prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'hidden'").get(userId) as { value: string } | undefined;
+  return cleanHidden(json<unknown>(row?.value, []));
 }
 
 export function setUserSetting(userId: string, key: string, value: unknown) {

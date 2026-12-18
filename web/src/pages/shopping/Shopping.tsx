@@ -7,6 +7,7 @@ import { act } from '../../lib/actions';
 import { fileUrl, get, uuid } from '../../lib/api';
 import { addToList, patchInList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { ago } from '../../lib/format';
 import { buzz, burst, confetti, sfx } from '../../lib/fx';
 import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScanner } from '../../lib/scanner';
@@ -40,7 +41,8 @@ export default function Shopping() {
   const [productsOpen, setProductsOpen] = useState(false);
   const [share, setShare] = useState<RefTarget | null>(null);
   const modules = useModules();
-  const canShare = !isWall && modules.includes('chat');
+  const hidden = useHidden();
+  const canShare = !isWall && modules.includes('chat') && !hidden('chat.refs');
   const queue = useOutbox();
   useNewParam(focusQuick);
   const cats = me.household.shopping.categories.length ? me.household.shopping.categories : SHOPPING_CATEGORIES;
@@ -97,14 +99,14 @@ export default function Shopping() {
               items={[
                 { label: 'Im Chat teilen', icon: 'share-chat', onClick: () => setShare({ type: 'list', id: LIST_ID }), hidden: !canShare },
                 { label: 'Erledigte entfernen', icon: 'trash-2', onClick: () => void clearDone(), hidden: !done.length },
-                { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true) },
+                { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true), hidden: hidden('shopping.products') },
               ]}
             />
           </>
         }
       />
       <div className="col" style={{ gap: 12 }}>
-        <QuickAdd categories={cats} onScan={() => setScanOpen(true)} />
+        <QuickAdd categories={cats} onScan={hidden('shopping.scan') ? undefined : () => setScanOpen(true)} />
         {(unknown.data?.length ?? 0) > 0 && (
           <div className="card tinted">
             <div className="row" style={{ marginBottom: 6 }}>
@@ -199,8 +201,8 @@ export default function Shopping() {
       <Fab
         label="Hinzufügen"
         actions={[
-          { label: 'Barcode scannen', icon: 'scan', onClick: () => setScanOpen(true) },
-          { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true) },
+          { label: 'Barcode scannen', icon: 'scan', onClick: () => setScanOpen(true), hidden: hidden('shopping.scan') },
+          { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true), hidden: hidden('shopping.products') },
           { label: 'Artikel eintippen', icon: 'pencil', onClick: focusQuick },
         ]}
       />
@@ -310,7 +312,7 @@ function ItemMenu({ item, anchor, onClose, onEdit, onCheck, onShare }: { item: S
   );
 }
 
-function QuickAdd({ categories, onScan }: { categories: string[]; onScan: () => void }) {
+function QuickAdd({ categories, onScan }: { categories: string[]; onScan?: () => void }) {
   const { acting } = useSession();
   const [text, setText] = useState('');
   const [sugg, setSugg] = useState<Product[]>([]);
@@ -357,7 +359,7 @@ function QuickAdd({ categories, onScan }: { categories: string[]; onScan: () => 
         {parsed.name ? (
           <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />
         ) : (
-          <IconButton icon="scan" label="Scannen" variant="accent" size="small" className="qa-scan" onClick={onScan} />
+          onScan && <IconButton icon="scan" label="Scannen" variant="accent" size="small" className="qa-scan" onClick={onScan} />
         )}
       </form>
       {sugg.length > 0 && text && (

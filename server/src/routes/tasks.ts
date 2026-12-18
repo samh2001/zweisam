@@ -51,6 +51,14 @@ const zTaskFields = z.object({
   remind: z.boolean().optional(),
   subtasks: z.array(z.object({ id: zId.optional(), title: z.string().trim().min(1).max(200), done: z.boolean().optional() })).max(50).optional(),
   repeat: zRepeat.optional(),
+  needPhoto: z.boolean().optional(),
+  needNote: z.boolean().optional(),
+});
+
+/** Nachweis beim Abhaken: kurze Notiz und/oder Foto (Datei-ID aus /api/files) */
+const zProof = z.object({
+  note: z.string().trim().max(500).nullable().optional(),
+  photo: z.string().max(64).nullable().optional(),
 });
 
 function visible(req: FastifyRequest, r: TaskRow) {
@@ -141,8 +149,8 @@ export async function taskRoutes(app: FastifyInstance) {
       db()
         .prepare(
           `INSERT INTO tasks (id, title, description, category, priority, due_date, due_time, assignee, visibility, owner_id, photo_file,
-            series_id, status, remind, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
+            series_id, status, remind, created_by, created_at, updated_at, need_photo, need_note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -161,6 +169,8 @@ export async function taskRoutes(app: FastifyInstance) {
           owner,
           now,
           now,
+          b.needPhoto ? 1 : 0,
+          b.needNote ? 1 : 0,
         );
       if (b.subtasks?.length) replaceSubtasks(id, b.subtasks);
       if (b.photo) setFilePrivacy(b.photo, owner, b.visibility === 'private');
@@ -195,6 +205,8 @@ export async function taskRoutes(app: FastifyInstance) {
         ['visibility', b.visibility, 'Sichtbarkeit'],
         ['photo_file', b.photo, 'Foto'],
         ['remind', b.remind === undefined ? undefined : b.remind ? 1 : 0, 'Erinnerung'],
+        ['need_photo', b.needPhoto === undefined ? undefined : b.needPhoto ? 1 : 0, 'Foto beim Abhaken'],
+        ['need_note', b.needNote === undefined ? undefined : b.needNote ? 1 : 0, 'Notiz beim Abhaken'],
       ];
       for (const [col, val, label] of fields) {
         if (val === undefined) continue;
@@ -269,26 +281,56 @@ export async function taskRoutes(app: FastifyInstance) {
     return taskDto(getTaskRow(id)!);
   });
 
+  /**
+   * Abhaken – optional mit Nachweis (Notiz/Foto). Verlangt die Aufgabe einen Nachweis, fehlt er aber → 400 proof_required.
+   * Schon erledigt + Nachweis → Nachweis nachreichen (z. B. Foto nach dem schnellen Abhaken).
+   */
   app.post('/api/tasks/:id/complete', async (req) => {
     const { id } = parse(idParam, req.params);
+    const b = parse(zProof, req.body ?? {});
     const cur = loadVisible(req, id);
-    if (cur.status === 'done') return { task: taskDto(cur), next: cur.spawned_task_id ? taskDto(getTaskRow(cur.spawned_task_id)!) : null };
+    const note = b.note?.trim() || null;
+    const photo = b.photo || null;
+    if (photo) assertFile(photo);
     const who = actor(req);
+    const proofLine = [note ? `„${note}“` : '', photo ? 'mit Foto' : ''].filter(Boolean).join(' · ');
+    if (cur.status === 'done') {
+      if (note || photo) {
+        tx(() => {
+          db()
+            .prepare('UPDATE tasks SET done_note = COALESCE(?, done_note), done_photo = COALESCE(?, done_photo), version = version + 1, updated_at = ? WHERE id = ?')
+            .run(note, photo, nowIso(), id);
+          if (photo) setFilePrivacy(photo, cur.owner_id, cur.visibility === 'private');
+          logActivity(req, 'task', id, 'proof', `Nachweis ergänzt${who ? ` von ${memberName(who)}` : ''}: ${proofLine}`, { proof: { note, photo } });
+        })();
+        emit(['tasks']);
+      }
+      const done = getTaskRow(id)!;
+      return { task: taskDto(done), next: done.spawned_task_id ? taskDto(getTaskRow(done.spawned_task_id)!) : null };
+    }
+    if ((cur.need_photo && !photo) || (cur.need_note && !note)) {
+      const what = cur.need_photo && cur.need_note ? 'ein Foto und eine kurze Notiz' : cur.need_photo ? 'ein Foto' : 'eine kurze Notiz';
+      throw badRequest(`Zum Abhaken bitte ${what} hinzufügen`, 'proof_required');
+    }
     let next: TaskRow | null = null;
     tx(() => {
       db()
-        .prepare("UPDATE tasks SET status = 'done', done_at = ?, done_by = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'open'")
-        .run(nowIso(), who, nowIso(), id);
+        .prepare(
+          "UPDATE tasks SET status = 'done', done_at = ?, done_by = ?, done_note = ?, done_photo = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'open'",
+        )
+        .run(nowIso(), who, note, photo, nowIso(), id);
+      if (photo) setFilePrivacy(photo, cur.owner_id, cur.visibility === 'private');
       const fresh = getTaskRow(id)!;
       next = spawnNext(fresh, who);
       if (fresh.source?.startsWith('waste:')) {
         const [, typeId, date] = fresh.source.split(':');
         db().prepare('INSERT OR IGNORE INTO waste_done (type_id, date, user_id, at) VALUES (?, ?, ?, ?)').run(typeId, date, who, nowIso());
       }
-      logActivity(req, 'task', id, 'complete', `Erledigt${who ? ` von ${memberName(who)}` : ''}`);
+      logActivity(req, 'task', id, 'complete', `Erledigt${who ? ` von ${memberName(who)}` : ''}${proofLine ? `: ${proofLine}` : ''}`, note || photo ? { proof: { note, photo } } : undefined);
     })();
     cancelPending(`task:${id}:`);
-    if (cur.visibility !== 'private') partnerDid(who, cur.source?.startsWith('waste:') ? 'waste' : 'done', cur.title);
+    if (cur.visibility !== 'private')
+      partnerDid(who, cur.source?.startsWith('waste:') ? 'waste' : 'done', `${cur.title}${note ? ` („${note.slice(0, 80)}“)` : ''}${photo ? ' 📷' : ''}`);
     emit(next || cur.source ? ['tasks', 'waste'] : ['tasks']);
     const n = next as TaskRow | null;
     return { task: taskDto(getTaskRow(id)!), next: n ? taskDto(n) : null };
@@ -302,7 +344,7 @@ export async function taskRoutes(app: FastifyInstance) {
     tx(() => {
       removed = unspawn(cur);
       db()
-        .prepare("UPDATE tasks SET status = 'open', done_at = NULL, done_by = NULL, version = version + 1, updated_at = ? WHERE id = ?")
+        .prepare("UPDATE tasks SET status = 'open', done_at = NULL, done_by = NULL, done_note = NULL, done_photo = NULL, version = version + 1, updated_at = ? WHERE id = ?")
         .run(nowIso(), id);
       if (cur.source?.startsWith('waste:')) {
         const [, typeId, date] = cur.source.split(':');

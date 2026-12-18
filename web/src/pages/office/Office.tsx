@@ -8,6 +8,7 @@ import { act } from '../../lib/actions';
 import { fileUrl, uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { ago, dayLabel, today } from '../../lib/format';
 import { Fab } from '../../ui/Fab';
 import { PageHead } from '../../shell/Shell';
@@ -20,6 +21,9 @@ const TxSheet = lazy(() => import('../finance/TxSheet').then((m) => ({ default: 
 
 /** Ein Bereich, zwei Teile: Anträge (Haushaltsbüro) und Finanzen */
 export function OfficeHub() {
+  const hidden = useHidden();
+  // Nur ein Teil übrig (der andere ausgeblendet) → kein Umschalter
+  if (hidden('office.cases') || hidden('office.finance')) return null;
   return (
     <nav className="segmented hub-switch" aria-label="Büro">
       <NavLink to="/buero" className={({ isActive }) => (isActive ? 'seg-on' : '')}>

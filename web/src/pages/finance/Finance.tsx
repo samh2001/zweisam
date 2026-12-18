@@ -11,6 +11,7 @@ import { useSession } from '../../lib/session';
 import { money } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { OfficeHub } from '../office/Office';
+import { useHidden } from '../../lib/hidden';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, ErrorBox, IconButton, Segmented, Skeleton } from '../../ui/kit';
 import { KIND_LABEL, useCategories, useTxList, useFinVisible } from './fin';
@@ -22,7 +23,10 @@ import { FinOverview } from './Overview';
 
 export default function Finance() {
   const visible = useFinVisible();
-  const plan = useLocation().pathname.startsWith('/finanzen/planen');
+  const { pathname } = useLocation();
+  const plan = pathname.startsWith('/finanzen/planen');
+  const receipts = pathname.startsWith('/finanzen/belege');
+  const hidden = useHidden();
   const { isWall } = useSession();
   useEffect(() => {
     // Beim Sperren am Wandtablet keine Beträge im Speicher lassen
@@ -40,12 +44,16 @@ export default function Finance() {
               <NavLink to="/finanzen/buchungen" className={({ isActive }) => `chip${isActive ? ' on' : ''}`}>
                 Buchungen
               </NavLink>
-              <NavLink to="/finanzen/planen" className={({ isActive }) => `chip${isActive ? ' on' : ''}`}>
-                Planen
-              </NavLink>
-              <NavLink to="/finanzen/belege" className={({ isActive }) => `chip${isActive ? ' on' : ''}`}>
-                Belege
-              </NavLink>
+              {(!hidden('finance.plan') || plan) && (
+                <NavLink to="/finanzen/planen" className={({ isActive }) => `chip${isActive ? ' on' : ''}`}>
+                  Planen
+                </NavLink>
+              )}
+              {(!hidden('finance.receipts') || receipts) && (
+                <NavLink to="/finanzen/belege" className={({ isActive }) => `chip${isActive ? ' on' : ''}`}>
+                  Belege
+                </NavLink>
+              )}
             </nav>
       )}
       {!visible ? (
@@ -73,12 +81,13 @@ function FinFab() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const cam = useRef<HTMLInputElement>(null);
   const { upload } = useReceiptUpload(setReceipt);
+  const hidden = useHidden();
   return (
     <>
       <Fab
         label="Buchen"
         actions={[
-          { label: 'Beleg fotografieren', icon: 'camera', onClick: () => cam.current?.click() },
+          { label: 'Beleg fotografieren', icon: 'camera', onClick: () => cam.current?.click(), hidden: hidden('finance.receipts') },
           { label: 'Einnahme', icon: 'plus', onClick: () => setPreset({ kind: 'income' }) },
           { label: 'Ausgabe', icon: 'minus', onClick: () => setPreset({ kind: 'expense' }) },
         ]}

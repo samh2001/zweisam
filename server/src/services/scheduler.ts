@@ -337,8 +337,11 @@ export function cleanup(now = Date.now()) {
   d.prepare('DELETE FROM elevations WHERE until < ?').run(new Date(now).toISOString());
   d.prepare('DELETE FROM idempotency WHERE created_at < ?').run(iso(3));
   d.prepare('DELETE FROM job_marks WHERE at < ?').run(iso(90));
-  d.prepare('DELETE FROM deliveries WHERE notification_id IN (SELECT id FROM notifications WHERE created_at < ?)').run(iso(180));
-  d.prepare('DELETE FROM notifications WHERE created_at < ?').run(iso(180));
+  // Hinweise stapeln sich nicht: Gelesenes nach 14 Tagen weg, alles nach 30 Tagen
+  // (länger als jedes Erinnerungsfenster, sonst würde die Entdopplung eine Erinnerung erneut auslösen)
+  const oldNotif = 'SELECT id FROM notifications WHERE (read_at IS NOT NULL AND created_at < ?) OR created_at < ?';
+  d.prepare(`DELETE FROM deliveries WHERE notification_id IN (${oldNotif})`).run(iso(14), iso(30));
+  d.prepare(`DELETE FROM notifications WHERE id IN (${oldNotif})`).run(iso(14), iso(30));
   d.prepare('DELETE FROM scans WHERE at < ?').run(iso(60));
   // Endgültig löschen, was seit 30 Tagen im „Papierkorb“ liegt (Rückgängig ist dann nicht mehr möglich)
   d.prepare('DELETE FROM subtasks WHERE task_id IN (SELECT id FROM tasks WHERE deleted_at < ?)').run(iso(30));

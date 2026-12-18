@@ -28,6 +28,7 @@ const PERSONAL = [
   ['/pinnwand/countdowns', 'pinnwand-countdowns'],
   ['/buero/formulare', 'buero-formulare'],
   ['/einstellungen/profil', 'einstellungen-profil'],
+  ['/einstellungen/ausblenden', 'einstellungen-ausblenden'],
   ['/einstellungen/personen', 'einstellungen-personen'],
   ['/einstellungen/haushalt', 'einstellungen-haushalt'],
   ['/einstellungen/module', 'einstellungen-module'],

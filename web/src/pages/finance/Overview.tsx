@@ -6,6 +6,7 @@ import type { Cents } from '@shared/money';
 import { MONTHS_LONG, MONTHS_SHORT } from '@shared/dates';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
@@ -45,6 +46,7 @@ export function FinOverview() {
   const q = useApi<FinAnalysis>(['finance', 'analysis', period, key], `/api/finance/analysis?period=${period}&at=${key}`, { placeholderData: (p) => p });
   const cats = useCategories();
   const nav = useNavigate();
+  const hidden = useHidden();
   const [open, setOpen] = useState<Tx | null>(null);
   const receipts = useReceipts();
   const openReceipts = (receipts.data ?? []).filter((r) => r.status !== 'booked');
@@ -78,7 +80,7 @@ export function FinOverview() {
       {!d && !q.error && <Skeleton rows={6} />}
       {d && (
         <div className="fin-grid2">
-          {openReceipts.length > 0 && (
+          {openReceipts.length > 0 && !hidden('finance.receipts') && (
             <button type="button" className="banner fin-wide" onClick={() => nav('/finanzen/belege')} style={{ cursor: 'pointer', textAlign: 'left' }}>
               <Icon name="receipt" size={18} />
               <span className="grow">
@@ -103,7 +105,7 @@ export function FinOverview() {
           <div className="col" style={{ gap: 'var(--gap)' }}>
             <FixedCard d={d} />
             {d.incomeByCategory.length > 0 && <IncomeCard d={d} cats={cats.data} />}
-            {period === 'month' && key === nowMonth && <BudgetCard />}
+            {period === 'month' && key === nowMonth && !hidden('finance.plan') && <BudgetCard />}
           </div>
 
           {d.largest.length > 0 && (

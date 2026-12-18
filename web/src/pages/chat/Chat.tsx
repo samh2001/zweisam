@@ -11,6 +11,7 @@ import { act } from '../../lib/actions';
 import { api, ApiError, errorText, fileUrl, shrinkImage, uuid } from '../../lib/api';
 import { qc, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
+import { useHidden } from '../../lib/hidden';
 import { dateOf, dayLabel, timeOf } from '../../lib/format';
 import { toast, toastError } from '../../lib/toast';
 import { burst, buzz } from '../../lib/fx';
@@ -21,6 +22,8 @@ import { currentPosition } from '../../lib/geo';
 import { AudioPlayer, LocationCard, PlusSheet, PollCard, PollSheet, RefCard, RefPicker, REF_META, SearchSheet, type PlusChoice } from './parts';
 import { RefAttachment, type RefTarget } from './share';
 import { canRecord, fmtSeconds, useRecorder, type Recording } from './recorder';
+import { useKeyboardOpen } from '../../lib/keyboard';
+import { clearTyping, useTyping } from '../../lib/typing';
 
 const DrawEditor = lazy(() => import('./Draw').then((m) => ({ default: m.DrawEditor })));
 
@@ -111,7 +114,6 @@ export default function Chat() {
   /** gewählter Verweis, der mit der nächsten Nachricht mitgeht */
   const [attach, setAttach] = useState<RefTarget | null>(null);
   const [search, setSearch] = useState(false);
-  const [partnerTyping, setPartnerTyping] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [pinIdx, setPinIdx] = useState(0);
   const rec = useRecorder();
@@ -147,27 +149,24 @@ export default function Chat() {
       window.removeEventListener('resize', nav);
     };
   }, []);
+  // Leiste unten weg beim Aufnehmen und bei offener Tastatur (am Handy: echte Tastatur, nicht nur Fokus – sonst bleibt sie
+  // nach „Tastatur zu per Zurück“ verschwunden)
+  const kb = useKeyboardOpen();
   useEffect(() => {
-    document.body.classList.toggle('chat-typing', typing || rec.state !== 'idle');
-  }, [typing, rec.state]);
+    document.body.classList.toggle('chat-typing', (typing && (kb || !coarse)) || rec.state !== 'idle');
+  }, [typing, kb, rec.state]);
 
-  // ------------------------------------------------------------ „schreibt …“ der anderen Person
-  useEffect(() => {
-    let t = 0;
-    const on = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== partner?.id) return;
-      setPartnerTyping(true);
-      window.clearTimeout(t);
-      t = window.setTimeout(() => setPartnerTyping(false), 5000);
-    };
-    window.addEventListener('zw-typing', on);
-    return () => {
-      window.removeEventListener('zw-typing', on);
-      window.clearTimeout(t);
-    };
-  }, [partner?.id]);
+  // ------------------------------------------------------------ „schreibt …“ der anderen Person (lib/typing, app-weit)
+  const partnerTyping = useTyping(partner?.id);
   const lastPartnerMsg = [...(q.data?.messages ?? [])].reverse().find((m) => m.from !== uid)?.id;
-  useEffect(() => setPartnerTyping(false), [lastPartnerMsg]);
+  // nur bei einer wirklich neuen Nachricht aufhören (nicht schon beim ersten Laden der Liste)
+  const seenPartnerMsg = useRef<string | null>(null);
+  const loaded = !!q.data;
+  useEffect(() => {
+    if (!loaded) return;
+    if (seenPartnerMsg.current !== null && (lastPartnerMsg ?? '') !== seenPartnerMsg.current) clearTyping(partner?.id);
+    seenPartnerMsg.current = lastPartnerMsg ?? '';
+  }, [loaded, lastPartnerMsg, partner?.id]);
 
   // ------------------------------------------------------------ Gelesen + „schaut gerade rein“ (kein Push)
   useEffect(() => {
@@ -267,6 +266,7 @@ export default function Chat() {
 
   const sendText = async () => {
     const t = text.trim();
+    lastTypingSent.current = 0;
     if (attach && !editing) {
       const ref = attach;
       setAttach(null);
@@ -420,11 +420,15 @@ export default function Chat() {
     ta.current?.focus();
   };
 
+  /** „schreibt …“ an die andere Person: beim Tippen alle 3,5 s, „aufgehört“ sofort, wenn das Feld leer wird */
   const onType = (v: string) => {
     setText(v);
     if (v.trim() && Date.now() - lastTypingSent.current > 3500) {
       lastTypingSent.current = Date.now();
-      void api('POST', '/api/chat/typing', {}).catch(() => undefined);
+      void api('POST', '/api/chat/typing', { active: true }).catch(() => undefined);
+    } else if (!v.trim() && lastTypingSent.current) {
+      lastTypingSent.current = 0;
+      void api('POST', '/api/chat/typing', { active: false }).catch(() => undefined);
     }
   };
 
@@ -468,7 +472,8 @@ export default function Chat() {
 
   const hasText = !!text.trim();
   const canSend = hasText || (!!attach && !editing);
-  const voiceOk = canRecord();
+  const hidden = useHidden();
+  const voiceOk = canRecord() && !hidden('chat.voice');
 
   return (
     <div className="chat">
