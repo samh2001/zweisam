@@ -28,7 +28,7 @@ import {
   verifyPin,
 } from '../lib/crypto';
 import { auth, badRequest, forbidden, notFound, parse, requireUser, tooMany, unauthorized, zColor, zIcon, zId, zName } from '../lib/http';
-import { getHousehold, setHousehold, getMeta, setMeta, integrations, userDesign } from '../lib/settings';
+import { getHousehold, setHousehold, getMeta, setMeta, integrations, userDesign, userStartPage } from '../lib/settings';
 import { dropSession, emit } from '../lib/bus';
 import { logActivity } from '../lib/activity';
 import { BAR_MAX, MODULES, type ModuleKey } from '@shared/settings';
@@ -89,6 +89,7 @@ export function buildMe(req: FastifyRequest): Me {
     members: ms,
     household: getHousehold(),
     design: a.kind === 'user' && a.userId ? userDesign(a.userId) : null,
+    startPage: a.kind === 'user' && a.userId ? userStartPage(a.userId) : null,
     features: {
       google: !!(ig.google.clientId && ig.google.clientSecret),
       whatsapp: !!(ig.whatsapp.phoneNumberId && ig.whatsapp.token),

@@ -2,11 +2,13 @@ import { config } from '../config';
 import { db, json, nowIso } from '../db/db';
 import { decryptSecret, encryptSecret } from './crypto';
 import {
+  MODULES,
   defaultHousehold,
   defaultNotifyPrefs,
   mergeDefaults,
   type DesignSettings,
   type HouseholdSettings,
+  type ModuleKey,
   type NotifyPrefs,
 } from '@shared/settings';
 
@@ -40,6 +42,13 @@ export function userDesign(userId: string): DesignSettings | null {
   const row = db().prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'design'").get(userId) as { value: string } | undefined;
   if (!row) return null;
   return mergeDefaults(getHousehold().design, json(row.value, null));
+}
+
+/** Startseite einer Person (null = Übersicht) */
+export function userStartPage(userId: string): ModuleKey | null {
+  const row = db().prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'start'").get(userId) as { value: string } | undefined;
+  const v = json<string | null>(row?.value, null);
+  return v && v in MODULES && v !== 'dashboard' && v !== 'settings' ? (v as ModuleKey) : null;
 }
 
 export function setUserSetting(userId: string, key: string, value: unknown) {

@@ -26,7 +26,7 @@ cd /opt/zweisam/deploy/server && ./update.sh
 ```
 
 ## Umzug vom Raspberry Pi
-1. Am Pi in der App: Einstellungen → Daten & Sicherung → „Vollständig herunterladen (mit Fotos)“.
+1. Am Pi in der App: Einstellungen → Daten & Sicherung → „Herunterladen (mit Fotos)“.
 2. Auf dem neuen Server den Assistenten kurz durchlaufen (vorläufiges Konto), dann Einstellungen → Daten & Sicherung →
    „Wiederherstellen“ und die Datei vom Pi hochladen. Danach gelten wieder die Konten und Daten vom Pi.
 3. Handys und Wandtablet einmal mit der neuen Adresse anmelden bzw. neu koppeln.

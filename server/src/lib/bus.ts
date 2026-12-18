@@ -47,9 +47,9 @@ export function emit(topics: string[], extra: Record<string, unknown> = {}) {
 }
 
 /** Ereignis nur an bestimmte Sitzungen einer Person (z. B. neue Benachrichtigung) – ohne Inhalt. */
-export function emitTo(userId: string, topics: string[]) {
+export function emitTo(userId: string, topics: string[], extra: Record<string, unknown> = {}) {
   seq++;
-  const data = `data: ${JSON.stringify({ t: topics, seq })}\n\n`;
+  const data = `data: ${JSON.stringify({ t: topics, seq, ...extra })}\n\n`;
   for (const c of clients.values()) {
     if (c.userId && c.userId !== userId) continue;
     try {

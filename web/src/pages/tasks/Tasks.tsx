@@ -1,5 +1,7 @@
 /** Aufgaben: gruppiert nach Fälligkeit, Schnelleingabe, Bearbeiten mit Wiederholung, Teilaufgaben, Zuständigkeit. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useNewParam } from '../../lib/deeplink';
 import type { Task } from '@shared/types';
 import type { Rule } from '@shared/recurrence';
 import { addDays, diffDays, startOfWeek } from '@shared/dates';
@@ -13,7 +15,9 @@ import { sounds, buzz, burst, fireworks } from '../../lib/fx';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
-import { Avatar, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Skeleton, ToggleRow } from '../../ui/kit';
+import { Fab } from '../../ui/Fab';
+import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
+import { shareToChat } from '../../lib/chatShare';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
@@ -31,6 +35,20 @@ export default function Tasks() {
   const queue = useOutbox();
   const t0 = today();
   const partner = members.find((m) => m.id !== acting);
+
+  useNewParam(() => setEdit('new'));
+  // Verknüpfung aus Push/Chat: /aufgaben?t=<id> öffnet die Aufgabe
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('t');
+  useEffect(() => {
+    if (!openId || !q.data) return;
+    const t = q.data.find((x) => x.id === openId);
+    if (t) setEdit(t);
+    setParams((p) => {
+      p.delete('t');
+      return p;
+    }, { replace: true });
+  }, [openId, q.data, setParams]);
 
   const list = useMemo(() => {
     let l = q.data ?? [];
@@ -87,6 +105,7 @@ export default function Tasks() {
       createdAt: now,
       updatedAt: now,
       version: 0,
+      declined: null,
     });
     await act('POST', '/api/tasks', { id, title, category: cat }, { topics: ['tasks'], label: `Aufgabe „${title}“`, queue: true });
   };
@@ -104,11 +123,7 @@ export default function Tasks() {
         >
           <Icon name="plus" className="muted" />
           <input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Neue Aufgabe …" aria-label="Neue Aufgabe" enterKeyHint="done" />
-          {quick.trim() ? (
-            <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />
-          ) : (
-            <IconButton icon="sliders" label="Aufgabe mit Details" size="small" className="qa-more" onClick={() => setEdit('new')} />
-          )}
+          {quick.trim() && <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />}
         </form>
         <div className="filter-bar">
           <Segmented<Filter>
@@ -176,6 +191,7 @@ export default function Tasks() {
         )}
       </div>
       {edit && <TaskSheet task={edit === 'new' ? null : edit} defaultCategory={cat} onClose={() => setEdit(null)} />}
+      <Fab label="Neue Aufgabe" onClick={() => setEdit('new')} />
     </>
   );
 }
@@ -246,6 +262,11 @@ export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boo
                 <Icon name="list-checks" size={13} style={{ verticalAlign: -2 }} /> {doneSub}/{t.subtasks.length}
               </span>
             )}
+            {t.declined && t.status === 'open' && (
+              <span className="badge danger" title={t.declined.reason ?? undefined}>
+                <Icon name="thumbs-down" size={11} /> abgelehnt von {person(t.declined.by)?.name}
+              </span>
+            )}
             {t.category && <span>{t.category}</span>}
             {t.visibility === 'private' && <Icon name="lock" size={13} />}
             {t.photo && <Icon name="image" size={13} />}
@@ -282,8 +303,22 @@ interface Draft {
   rotate: boolean;
 }
 
-export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Task | null; onClose: () => void; defaultCategory?: string | null; preset?: Partial<Draft> }) {
-  const { me, members, acting, isWall } = useSession();
+export function TaskSheet({
+  task,
+  onClose,
+  defaultCategory,
+  preset,
+  onCreated,
+}: {
+  task: Task | null;
+  onClose: () => void;
+  defaultCategory?: string | null;
+  preset?: Partial<Draft>;
+  /** nach dem Anlegen (z. B. im Chat teilen) */
+  onCreated?: (id: string) => void;
+}) {
+  const { me, members, acting, isWall, person } = useSession();
+  const [declining, setDeclining] = useState(false);
   const [d, setD] = useState<Draft>(() =>
     task
       ? {
@@ -329,6 +364,7 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
     if (!d.title.trim()) return;
     setBusy(true);
     const start = d.dueDate ?? today();
+    const newId = uuid();
     const body = {
       title: d.title.trim(),
       description: d.description,
@@ -345,8 +381,9 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
     };
     const r = task
       ? await act('PATCH', `/api/tasks/${task.id}`, { ...body, baseVersion: task.version }, { topics: ['tasks'], label: `„${body.title}“ ändern`, ok: 'Gespeichert' })
-      : await act('POST', '/api/tasks', { ...body, id: uuid() }, { topics: ['tasks'], label: `Aufgabe „${body.title}“`, queue: true, ok: 'Aufgabe angelegt' });
+      : await act('POST', '/api/tasks', { ...body, id: newId }, { topics: ['tasks'], label: `Aufgabe „${body.title}“`, queue: !onCreated, ok: onCreated ? undefined : 'Aufgabe angelegt' });
     setBusy(false);
+    if (r.ok && !task) onCreated?.(newId);
     if (r.ok || r.queued) onClose();
   };
 
@@ -411,7 +448,16 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
     </div>
   );
 
+  const canDecline = !!task && task.status === 'open' && !!acting && (task.assignee === acting || (task.assignee === 'both' && members.length > 1));
+  const declined = task?.declined ?? null;
+  const reassign = async (to: string | 'both' | null) => {
+    if (!task) return;
+    const r = await act('PATCH', `/api/tasks/${task.id}`, { assignee: to, baseVersion: task.version }, { topics: ['tasks'], label: 'Neu vergeben', ok: 'Gespeichert' });
+    if (r.ok) onClose();
+  };
+
   return (
+    <>
     <Wizard
       title={task ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'}
       editing={!!task}
@@ -420,6 +466,17 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
       onFinish={() => void save()}
       onDelete={task ? () => void remove() : undefined}
       finishLabel={task ? 'Speichern' : 'Aufgabe anlegen'}
+      menu={
+        task ? (
+          <Menu
+            size="small"
+            items={[
+              { label: 'Im Chat teilen', icon: 'share-chat', hidden: isWall || task.visibility === 'private', onClick: () => void shareToChat({ type: 'task', id: task.id }) },
+              { label: 'Ablehnen', icon: 'thumbs-down', hidden: !canDecline, onClick: () => setDeclining(true) },
+            ]}
+          />
+        ) : undefined
+      }
       steps={[
         {
           key: 'what',
@@ -428,6 +485,25 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
           valid: !!d.title.trim(),
           content: (
             <>
+              {declined && (
+                <div className="decline-banner" role="status">
+                  <Icon name="thumbs-down" size={18} />
+                  <div className="grow">
+                    <div className="strong">{person(declined.by)?.name ?? 'Jemand'} hat abgelehnt</div>
+                    {declined.reason && <div className="small">„{declined.reason}“</div>}
+                  </div>
+                  {acting && declined.by !== acting && (
+                    <div className="decline-actions">
+                      <Button size="small" onClick={() => void reassign(acting)}>
+                        Übernehme ich
+                      </Button>
+                      <Button size="small" variant="ghost" onClick={() => void reassign(declined.by)}>
+                        Nochmal fragen
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
               <input className="input wiz-big" value={d.title} placeholder="z. B. Bad putzen" aria-label="Titel" onChange={(e) => set({ title: e.target.value })} />
               {cats.length > 0 && (
                 <Field label="Kategorie">
@@ -535,5 +611,50 @@ export function TaskSheet({ task, onClose, defaultCategory, preset }: { task: Ta
         },
       ]}
     />
+    {declining && task && <DeclineSheet task={task} onClose={() => setDeclining(false)} onDone={onClose} />}
+    </>
+  );
+}
+
+const DECLINE_REASONS = ['Keine Zeit', 'Mach du bitte', 'Bin nicht da', 'Nicht nötig'];
+
+/** Aufgabe zurückgeben – mit Grund, die andere Person bekommt einen Hinweis */
+function DeclineSheet({ task, onClose, onDone }: { task: Task; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    const r = await act('POST', `/api/tasks/${task.id}/decline`, { reason: reason.trim() || null }, { topics: ['tasks'], label: 'Ablehnen', ok: 'Abgelehnt – die andere Person weiß Bescheid' });
+    setBusy(false);
+    if (r.ok) {
+      onClose();
+      onDone();
+    }
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Aufgabe ablehnen"
+      footer={
+        <Button variant="primary" block icon="thumbs-down" loading={busy} onClick={() => void send()}>
+          Ablehnen
+        </Button>
+      }
+    >
+      <div className="col" style={{ gap: 12 }}>
+        <div className="strong">{task.title}</div>
+        <div className="chips wrap" role="group" aria-label="Grund">
+          {DECLINE_REASONS.map((r) => (
+            <button key={r} type="button" className={`chip${reason === r ? ' on' : ''}`} onClick={() => setReason(reason === r ? '' : r)}>
+              {r}
+            </button>
+          ))}
+        </div>
+        <Field label="Grund (optional)">
+          <input className="input" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="z. B. Schaffe ich heute nicht" />
+        </Field>
+      </div>
+    </Sheet>
   );
 }

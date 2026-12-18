@@ -104,6 +104,8 @@ interface LocalRow {
   created_by: string | null;
   version: number;
   deleted_at: string | null;
+  color: string | null;
+  category: string | null;
 }
 interface GRow {
   key: string;
@@ -192,6 +194,8 @@ function localDto(r: LocalRow, date: string, seriesBase: LocalRow | null, v: Vie
     writable: !busy,
     htmlLink: null,
     responsible: (r.responsible as CalEvent['responsible']) ?? null,
+    color: busy ? null : r.color ?? seriesBase?.color ?? null,
+    category: busy ? null : r.category ?? seriesBase?.category ?? null,
   };
 }
 
@@ -240,6 +244,9 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
     .prepare('SELECT * FROM cal_events WHERE start <= ? AND end >= ? ORDER BY start')
     .all(`${addDays(to, 1)}T23:59:59Z`, addDays(from, -1)) as GRow[];
   const groups = new Map<string, Array<{ e: CalEvent; mode: Mode }>>();
+  const tags = new Map(
+    (db().prepare('SELECT google_id, color, category FROM event_tags').all() as Array<{ google_id: string; color: string | null; category: string | null }>).map((t) => [t.google_id, t]),
+  );
   for (const r of rows) {
     const cal = cals.get(r.calendar_id);
     if (!cal) continue;
@@ -268,6 +275,8 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
       writable: !busy && googleWritable(cal, v.userId),
       htmlLink: busy ? null : r.html_link,
       responsible: null,
+      color: busy ? null : (tags.get(r.google_id)?.color ?? tags.get(r.recurring_event_id ?? '')?.color ?? null),
+      category: busy ? null : (tags.get(r.google_id)?.category ?? tags.get(r.recurring_event_id ?? '')?.category ?? null),
     };
     if (!overlaps(e, fromUtc, toUtc, from, to)) continue;
     // Gleicher Termin in beiden Kalendern (Einladung, geteilter Kalender) → einmal anzeigen, beide Personen
@@ -322,10 +331,12 @@ const zEvent = z.object({
   reminders: zReminders,
   private: z.boolean().optional(),
   responsible: z.union([zId, z.literal('both')]).nullable().optional(),
+  color: zColor.nullable().optional(),
+  category: z.string().trim().max(40).nullable().optional(),
 });
 type EventBody = z.infer<typeof zEvent>;
 
-function normalize(b: EventBody): EventInput & { responsible: string | null; calendarId: string } {
+function normalize(b: EventBody): EventInput & { responsible: string | null; calendarId: string; color: string | null; category: string | null } {
   const tz = b.tz && isValidTimeZone(b.tz) ? b.tz : householdTz();
   const endDate = b.endDate ?? b.startDate;
   if (endDate < b.startDate) throw badRequest('Ende liegt vor dem Beginn');
@@ -354,6 +365,8 @@ function normalize(b: EventBody): EventInput & { responsible: string | null; cal
     reminders: b.reminders ?? null,
     private: !!b.private,
     responsible: b.responsible ?? null,
+    color: b.color ?? null,
+    category: b.category ?? null,
   };
 }
 
@@ -388,8 +401,8 @@ function insertLocal(id: string, n: ReturnType<typeof normalize>, by: string | n
   db()
     .prepare(
       `INSERT INTO local_events (id, title, location, description, all_day, start_date, start_time, end_date, end_time, tz, rule, exdates, series_id, original_date,
-        responsible, private, owner_id, reminders, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        responsible, private, owner_id, reminders, created_by, created_at, updated_at, color, category)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -412,7 +425,18 @@ function insertLocal(id: string, n: ReturnType<typeof normalize>, by: string | n
       by,
       now,
       now,
+      n.color,
+      n.category,
     );
+}
+
+/** Farbe/Kategorie für Google-Termine (bleibt nur in der App, Google kennt sie nicht) */
+function setTags(googleId: string, color: string | null, category: string | null) {
+  if (!color && !category) db().prepare('DELETE FROM event_tags WHERE google_id = ?').run(googleId);
+  else
+    db()
+      .prepare('INSERT INTO event_tags (google_id, color, category) VALUES (?, ?, ?) ON CONFLICT(google_id) DO UPDATE SET color = excluded.color, category = excluded.category')
+      .run(googleId, color, category);
 }
 
 // ---------------------------------------------------------------- Routen
@@ -555,6 +579,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (!googleWritable(cal, by)) throw forbidden('In diesen Kalender darf nicht geschrieben werden', 'calendar_readonly');
     try {
       const created = await createEvent(cal, n);
+      if (created?.id && (n.color || n.category)) setTags(created.id, n.color, n.category);
       logActivity(req, 'event', created?.id ?? 'google', 'create', `Termin (Google): ${n.title}`);
       const key = created ? `g:${cal.id}:${created.recurrence?.length ? '' : created.id}` : null;
       return { ok: true, key: key && !key.endsWith(':') ? key : null };
@@ -596,6 +621,8 @@ export async function calendarRoutes(app: FastifyInstance) {
           reminders: b.reminders !== undefined ? b.reminders : json(src.reminders, null),
           private: b.private ?? !!src.private,
           responsible: b.responsible !== undefined ? b.responsible : (src.responsible as EventBody['responsible']),
+          color: b.color !== undefined ? b.color : (src.color ?? base.color),
+          category: b.category !== undefined ? b.category : (src.category ?? base.category),
         });
         if (ov && b.baseVersion !== undefined && b.baseVersion !== ov.version) throw conflict('Termin wurde inzwischen geändert');
         tx(() => {
@@ -603,9 +630,9 @@ export async function calendarRoutes(app: FastifyInstance) {
             db()
               .prepare(
                 `UPDATE local_events SET title = ?, location = ?, description = ?, all_day = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, tz = ?,
-                  responsible = ?, private = ?, owner_id = ?, reminders = ?, deleted_at = NULL, version = version + 1, updated_at = ? WHERE id = ?`,
+                  responsible = ?, private = ?, owner_id = ?, reminders = ?, color = ?, category = ?, deleted_at = NULL, version = version + 1, updated_at = ? WHERE id = ?`,
               )
-              .run(n.title, n.location, n.description, n.allDay ? 1 : 0, n.startDate, n.startTime, n.endDate, n.endTime, n.tz, n.responsible, n.private ? 1 : 0, n.private ? (ov.owner_id ?? by) : null, n.reminders ? JSON.stringify(n.reminders) : null, nowIso(), ov.id);
+              .run(n.title, n.location, n.description, n.allDay ? 1 : 0, n.startDate, n.startTime, n.endDate, n.endTime, n.tz, n.responsible, n.private ? 1 : 0, n.private ? (ov.owner_id ?? by) : null, n.reminders ? JSON.stringify(n.reminders) : null, n.color, n.category, nowIso(), ov.id);
           } else insertLocal(uuid(), n, by, { seriesId: id, originalDate: date });
           logActivity(req, 'event', id, 'update', `Termin am ${date.split('-').reverse().join('.')} geändert: ${n.title}`);
         })();
@@ -630,12 +657,14 @@ export async function calendarRoutes(app: FastifyInstance) {
           reminders: b.reminders !== undefined ? b.reminders : json(base.reminders, null),
           private: b.private ?? !!base.private,
           responsible: b.responsible !== undefined ? b.responsible : (base.responsible as EventBody['responsible']),
+          color: b.color !== undefined ? b.color : base.color,
+          category: b.category !== undefined ? b.category : base.category,
         });
         if (n.private && !by && !base.private) throw forbidden('Private Termine nur mit ausgewählter Person', 'person_required');
         db()
           .prepare(
             `UPDATE local_events SET title = ?, location = ?, description = ?, all_day = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?, tz = ?, rule = ?,
-              responsible = ?, private = ?, owner_id = ?, reminders = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+              responsible = ?, private = ?, owner_id = ?, reminders = ?, color = ?, category = ?, version = version + 1, updated_at = ? WHERE id = ?`,
           )
           .run(
             n.title,
@@ -652,6 +681,8 @@ export async function calendarRoutes(app: FastifyInstance) {
             n.private ? 1 : 0,
             n.private ? (base.owner_id ?? by) : null,
             n.reminders ? JSON.stringify(n.reminders) : null,
+            n.color,
+            n.category,
             nowIso(),
             id,
           );
@@ -692,6 +723,12 @@ export async function calendarRoutes(app: FastifyInstance) {
         reminders: b.reminders !== undefined ? b.reminders : json(r.reminders, null),
         private: b.private ?? (r.visibility === 'private' || r.visibility === 'confidential'),
       });
+      if (b.color !== undefined || b.category !== undefined) {
+        const tagId = b.scope === 'all' && r.recurring_event_id ? r.recurring_event_id : googleId;
+        const old = db().prepare('SELECT color, category FROM event_tags WHERE google_id = ?').get(tagId) as { color: string | null; category: string | null } | undefined;
+        setTags(tagId, b.color !== undefined ? b.color : (old?.color ?? null), b.category !== undefined ? b.category : (old?.category ?? null));
+        emit(['calendar']);
+      }
       if (b.scope === 'all' && r.recurring_event_id) {
         const base = await getEvent(cal, r.recurring_event_id);
         const baseStart = base?.start?.date ?? base?.start?.dateTime?.slice(0, 10) ?? n.startDate;

@@ -30,6 +30,9 @@ export interface TaskRow {
   updated_at: string;
   version: number;
   deleted_at: string | null;
+  declined_by?: string | null;
+  declined_at?: string | null;
+  decline_reason?: string | null;
 }
 
 interface SeriesRow {
@@ -82,6 +85,7 @@ export function taskDto(r: TaskRow): Task {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     version: r.version,
+    declined: r.declined_by && r.declined_at ? { by: r.declined_by, at: r.declined_at, reason: r.decline_reason ?? null } : null,
   };
 }
 

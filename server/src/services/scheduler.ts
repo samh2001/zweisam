@@ -7,11 +7,11 @@ import { config } from '../config';
 import { db, nowIso } from '../db/db';
 import { heartbeat, emit } from '../lib/bus';
 import { memberIds, memberName } from '../lib/auth';
-import { getHousehold, householdTz, notifyPrefs, setMeta } from '../lib/settings';
+import { getHousehold, getMeta, getSecret, householdTz, notifyPrefs, setMeta } from '../lib/settings';
 import { hasJob, markJob, notify, processDeliveries } from './notify';
 import { anchorOf, isDone, loadWaste, pickupsBetween, responsibleFor } from './waste';
 import { syncAll } from './google';
-import { createBackup, pruneBackups } from './backup';
+import { backupPath, backupSlots, createBackup, createFullBackup, pruneBackups, uploadOffsite } from './backup';
 import { runCaseReminders, caseDto, type CaseRow } from '../routes/office';
 import { bookDueRecurring } from '../routes/finance';
 import { eventsBetween, userViewer } from '../routes/calendar';
@@ -275,18 +275,59 @@ export function digests(now = Date.now()) {
   }
 }
 
-// ---------------------------------------------------------------- Nachts: Sicherung + Aufräumen
+// ---------------------------------------------------------------- Sicherung nach Plan + nachts aufräumen
 
 async function nightly(now: number) {
   const tz = householdTz();
   const n = nowIn(tz, now);
+  await autoBackup(now);
   if (n.minutes < 3 * 60 || n.minutes > 5 * 60) return;
-  const key = `nightly:${n.date}`;
-  if (!markJob(key)) return;
-  await createBackup('auto');
-  pruneBackups();
-  setMeta('backup.last', nowIso());
+  if (!markJob(`nightly:${n.date}`)) return;
   cleanup(now);
+}
+
+/** Fällige Sicherung ausführen (holt einen verpassten Zeitpunkt desselben Tages nach) */
+export async function autoBackup(now = Date.now(), force = false) {
+  const b = getHousehold().backup;
+  const n = nowIn(householdTz(), now);
+  const due = force ? [0] : backupSlots(b, n.date).filter((m) => n.minutes >= m);
+  if (!due.length) return null;
+  const slot = due.length - 1;
+  if (!force && !markJob(`backup:${n.date}:${slot}`)) return null;
+  try {
+    const made = [await createBackup('auto')];
+    const lastFull = getMeta('backup.lastFull');
+    const fullEvery = b.withFiles === 'weekly' ? 6.5 : b.withFiles === 'monthly' ? 29.5 : 0;
+    if (fullEvery && (!lastFull || now - Date.parse(lastFull) > fullEvery * 86400_000)) {
+      made.push(await createFullBackup('voll'));
+      setMeta('backup.lastFull', nowIso());
+    }
+    pruneBackups(b.keepDays);
+    setMeta('backup.last', nowIso());
+    setMeta('backup.error', '');
+    if (b.offsite.enabled && b.offsite.url) {
+      try {
+        const o = { url: b.offsite.url, user: b.offsite.user, pass: getSecret('backup.offsite.pass') ?? '' };
+        for (const m of made) await uploadOffsite(o, backupPath(m.name)!);
+        setMeta('backup.offsite.last', nowIso());
+        setMeta('backup.offsite.error', '');
+      } catch (e) {
+        setMeta('backup.offsite.error', (e as Error).message);
+        backupProblem(`Kopie auf den zweiten Speicher fehlgeschlagen: ${(e as Error).message}`, n.date);
+      }
+    }
+    return made;
+  } catch (e) {
+    setMeta('backup.error', (e as Error).message);
+    backupProblem(`Sicherung fehlgeschlagen: ${(e as Error).message}`, n.date);
+    throw e;
+  }
+}
+
+function backupProblem(body: string, date: string) {
+  const owners = db().prepare("SELECT id FROM users WHERE role = 'owner' AND disabled = 0").all() as Array<{ id: string }>;
+  for (const u of owners.length ? owners : memberIds().map((id) => ({ id })))
+    notify({ userId: u.id, type: 'system', title: '⚠️ Sicherung', body, link: '/einstellungen/daten', dedupe: `backup-fail:${date}`, channels: { push: true }, force: true });
 }
 
 export function cleanup(now = Date.now()) {

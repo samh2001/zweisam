@@ -178,7 +178,44 @@ export interface HouseholdSettings {
   };
   receipts: { engine: 'local' | 'claude' | 'off' };
   documents: { enabled: boolean };
+  /** Kategorien für Termine (Farbe + Symbol), z. B. Arbeit, Arzt, Familie */
+  calendar: { categories: EventCategory[] };
+  /** Automatische Sicherungen */
+  backup: BackupSettings;
 }
+
+export interface EventCategory {
+  id: string;
+  name: string;
+  color: string;
+  icon: string;
+}
+
+export interface BackupSettings {
+  /** automatisch sichern */
+  auto: boolean;
+  /** Häufigkeit der Datenbank-Sicherung */
+  every: 'daily' | 'twice' | 'weekly';
+  /** Uhrzeit (Haushaltszeitzone); bei „zweimal täglich“ zusätzlich 12 Stunden später */
+  time: string;
+  /** Aufbewahrung in Tagen (die letzten 3 bleiben immer) */
+  keepDays: number;
+  /** Vollständige Sicherung mit Fotos/Belegen/Dokumenten (ZIP) */
+  withFiles: 'off' | 'weekly' | 'monthly';
+  /** Kopie auf einen anderen Speicher (WebDAV, z. B. Nextcloud oder Hetzner Storage Box); Passwort liegt verschlüsselt separat */
+  offsite: { enabled: boolean; url: string; user: string };
+}
+
+export const EVENT_CATEGORIES: EventCategory[] = [
+  { id: 'arbeit', name: 'Arbeit', color: '#3d74c5', icon: 'briefcase' },
+  { id: 'familie', name: 'Familie', color: '#d9468a', icon: 'heart' },
+  { id: 'freunde', name: 'Freunde', color: '#d08a1c', icon: 'users' },
+  { id: 'arzt', name: 'Arzt & Gesundheit', color: '#e8684a', icon: 'stethoscope' },
+  { id: 'sport', name: 'Sport', color: '#2f9e6b', icon: 'dumbbell' },
+  { id: 'urlaub', name: 'Urlaub & Ausflug', color: '#2f9fb8', icon: 'plane' },
+  { id: 'feiern', name: 'Geburtstag & Feiern', color: '#9b59d0', icon: 'cake' },
+  { id: 'haushalt', name: 'Haushalt & Termine', color: '#7c8581', icon: 'home' },
+];
 
 export function defaultDesign(): DesignSettings {
   return {
@@ -244,6 +281,8 @@ export function defaultHousehold(): HouseholdSettings {
     finance: { categoriesSeeded: false, jointWeights: null, defaultSplit: 'equal', defaultPercent: null },
     receipts: { engine: 'local' },
     documents: { enabled: true },
+    calendar: { categories: EVENT_CATEGORIES.map((c) => ({ ...c })) },
+    backup: { auto: true, every: 'daily', time: '03:30', keepDays: 14, withFiles: 'weekly', offsite: { enabled: false, url: '', user: '' } },
   };
 }
 

@@ -24,7 +24,7 @@ import {
 } from '../lib/http';
 import { partnerDid, taskAssigned } from '../services/activity';
 import { getTaskRow, spawnNext, taskDto, unspawn, type TaskRow } from '../services/tasks';
-import { cancelPending } from '../services/notify';
+import { cancelPending, notify } from '../services/notify';
 import { householdTz } from '../lib/settings';
 import { addDays, todayIn } from '@shared/dates';
 import { validateRule } from '@shared/recurrence';
@@ -203,6 +203,9 @@ export async function taskRoutes(app: FastifyInstance) {
         changes.push(label);
       }
       if (b.visibility === 'private' && !cur.owner_id) db().prepare('UPDATE tasks SET owner_id = ? WHERE id = ?').run(actor(req), id);
+      // neu vergeben → Ablehnung ist erledigt
+      if (b.assignee !== undefined && b.assignee !== cur.assignee)
+        db().prepare('UPDATE tasks SET declined_by = NULL, declined_at = NULL, decline_reason = NULL WHERE id = ?').run(id);
       if (b.subtasks) {
         replaceSubtasks(id, b.subtasks);
         changes.push('Teilaufgaben');
@@ -228,6 +231,42 @@ export async function taskRoutes(app: FastifyInstance) {
     emit(['tasks']);
     if (b.assignee !== undefined && b.assignee !== cur.assignee) taskAssigned(actor(req), { id, title: row.title, private: row.visibility === 'private' }, row.assignee, row.version);
     return taskDto(row);
+  });
+
+  /**
+   * Ablehnen: Wer die Aufgabe bekommen hat, gibt sie zurück – an die Person, die sie angelegt hat, bzw. bei
+   * „beide“ an die andere Person. Die bekommt einen Hinweis mit Grund.
+   */
+  app.post('/api/tasks/:id/decline', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ reason: z.string().trim().max(300).nullable().optional() }), req.body ?? {});
+    const cur = loadVisible(req, id);
+    const who = actor(req);
+    if (!who) throw forbidden('Bitte auswählen, wer ablehnt', 'person_required');
+    if (cur.status === 'done') throw badRequest('Aufgabe ist schon erledigt');
+    if (cur.assignee !== who && cur.assignee !== 'both') throw forbidden('Ablehnen kann nur, wer die Aufgabe bekommen hat', 'not_assignee');
+    const other = memberIds().find((m) => m !== who) ?? null;
+    const back = cur.assignee === 'both' ? other : cur.created_by && cur.created_by !== who ? cur.created_by : other;
+    const now = nowIso();
+    tx(() => {
+      db()
+        .prepare('UPDATE tasks SET assignee = ?, declined_by = ?, declined_at = ?, decline_reason = ?, version = version + 1, updated_at = ? WHERE id = ?')
+        .run(back, who, now, b.reason || null, now, id);
+      logActivity(req, 'task', id, 'update', `Abgelehnt von ${memberName(who)}${b.reason ? `: ${b.reason}` : ''}`);
+    })();
+    emit(['tasks']);
+    if (back && back !== who && cur.visibility !== 'private')
+      notify({
+        userId: back,
+        type: 'assigned',
+        title: `🙅 ${memberName(who)} hat eine Aufgabe abgelehnt`,
+        body: `${cur.title}${b.reason ? ` – „${b.reason}“` : ''}`,
+        reduced: { title: '🙅 Aufgabe abgelehnt', body: 'In der App ansehen' },
+        link: `/aufgaben?t=${id}`,
+        dedupe: `declined:${id}:${now}`,
+        force: true,
+      });
+    return taskDto(getTaskRow(id)!);
   });
 
   app.post('/api/tasks/:id/complete', async (req) => {

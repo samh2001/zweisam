@@ -34,21 +34,15 @@ export function useReceiptUpload(onUploaded: (r: Receipt) => void) {
   return { busy, upload };
 }
 
-export function ReceiptButtons({ onUploaded, compact }: { onUploaded: (r: Receipt) => void; compact?: boolean }) {
-  const cam = useRef<HTMLInputElement>(null);
+/** Beleg als Datei/PDF hochladen (Fotografieren läuft über das Plus unten rechts) */
+export function ReceiptFileButton({ onUploaded }: { onUploaded: (r: Receipt) => void }) {
   const file = useRef<HTMLInputElement>(null);
   const { busy, upload } = useReceiptUpload(onUploaded);
   return (
     <>
-      <Button icon="camera" variant={compact ? 'default' : 'primary'} className={compact ? 'qa-tile' : undefined} aria-label="Beleg fotografieren" loading={busy} onClick={() => cam.current?.click()}>
-        {compact ? 'Beleg' : 'Beleg fotografieren'}
+      <Button icon="upload" loading={busy} onClick={() => file.current?.click()}>
+        Datei / PDF
       </Button>
-      {!compact && (
-        <Button icon="upload" onClick={() => file.current?.click()} disabled={busy}>
-          Datei / PDF
-        </Button>
-      )}
-      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
       <input ref={file} type="file" accept="image/*,application/pdf" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
     </>
   );
@@ -64,7 +58,7 @@ export function Receipts() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="row wrap">
-        <ReceiptButtons onUploaded={setOpen} />
+        <ReceiptFileButton onUploaded={setOpen} />
         <span className="spacer" />
         {booked.length > 0 && (
           <a className="btn ghost small" href={`/api/finance/receipts.zip?from=${year}-01-01&to=${year}-12-31`} download>

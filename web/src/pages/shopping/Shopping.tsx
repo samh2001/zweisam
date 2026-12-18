@@ -15,9 +15,17 @@ import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
+import { Fab } from '../../ui/Fab';
+import { useNewParam } from '../../lib/deeplink';
 import { toast } from '../../lib/toast';
 
 const KEY = ['shopping'];
+
+function focusQuick() {
+  const el = document.getElementById('shop-quick') as HTMLInputElement | null;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  el?.focus({ preventScroll: true });
+}
 
 export default function Shopping() {
   const { me, isWall, acting } = useSession();
@@ -30,6 +38,7 @@ export default function Shopping() {
   const [assign, setAssign] = useState<{ scanId: string; barcode: string } | null>(null);
   const [productsOpen, setProductsOpen] = useState(false);
   const queue = useOutbox();
+  useNewParam(focusQuick);
   const cats = me.household.shopping.categories.length ? me.household.shopping.categories : SHOPPING_CATEGORIES;
 
   // Handy: Hand-/Funkscanner auf dieser Seite (am Wandtablet läuft er global)
@@ -180,6 +189,14 @@ export default function Shopping() {
       {scanOpen && <CameraSheet onClose={() => setScanOpen(false)} />}
       {assign && <AssignSheet scan={assign} onClose={() => setAssign(null)} />}
       {productsOpen && <ProductsSheet onClose={() => setProductsOpen(false)} categories={cats} />}
+      <Fab
+        label="Hinzufügen"
+        actions={[
+          { label: 'Barcode scannen', icon: 'scan', onClick: () => setScanOpen(true) },
+          { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true) },
+          { label: 'Artikel eintippen', icon: 'pencil', onClick: focusQuick },
+        ]}
+      />
     </>
   );
 }
@@ -324,7 +341,7 @@ function QuickAdd({ categories, onScan }: { categories: string[]; onScan: () => 
         }}
       >
         <Icon name="plus" className="muted" />
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="z. B. 2 l Milch" aria-label="Produkt hinzufügen" enterKeyHint="done" autoComplete="off" />
+        <input id="shop-quick" value={text} onChange={(e) => setText(e.target.value)} placeholder="z. B. 2 l Milch" aria-label="Produkt hinzufügen" enterKeyHint="done" autoComplete="off" />
         {parsed.name ? (
           <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />
         ) : (

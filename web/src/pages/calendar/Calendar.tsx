@@ -1,7 +1,8 @@
 /** Kalender: zusammengeführte Ansicht (lokal + Google beider Personen), Tag/Woche/Monat/Agenda, Termine anlegen/ändern/löschen. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { CalEvent, CalendarAccount, CalendarInfo, Person } from '@shared/types';
+import { EVENT_CATEGORIES as DEFAULT_CATS, type EventCategory } from '@shared/settings';
 import type { Rule } from '@shared/recurrence';
 import { describeRule } from '@shared/recurrence';
 import {
@@ -28,8 +29,11 @@ import { toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
-import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, IconPick, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
+import { Fab } from '../../ui/Fab';
+import { shareToChat } from '../../lib/chatShare';
+import { useNewParam } from '../../lib/deeplink';
 
 // ---------------------------------------------------------------- Daten
 
@@ -46,8 +50,19 @@ export function useEvents(from: DateStr, to: DateStr) {
   return useApi<CalEvent[]>(['calendar', 'events', from, to], `/api/calendar/events?from=${from}&to=${to}`, { placeholderData: (p) => p });
 }
 
-/** Farbe eines Termins: Google nach Kalenderfarbe, lokale nach Person */
-export function eventColor(e: CalEvent, cals: CalendarInfo[] | undefined, person: (id: string) => Person | undefined): string {
+/** Termin-Kategorien des Haushalts */
+export function useCategories(): EventCategory[] {
+  const { me } = useSession();
+  return me.household.calendar?.categories ?? [];
+}
+
+/** Farbe eines Termins: eigene Farbe › Kategorie › Google-Kalender › Person */
+export function eventColor(e: CalEvent, cals: CalendarInfo[] | undefined, person: (id: string) => Person | undefined, cats?: EventCategory[]): string {
+  if (e.color) return e.color;
+  if (e.category) {
+    const c = cats?.find((x) => x.id === e.category);
+    if (c) return c.color;
+  }
   if (e.source === 'google') {
     const c = cals?.find((x) => x.id === e.calendarId);
     if (c) return c.color;
@@ -115,7 +130,36 @@ export default function Calendar() {
   };
   const [anchor, setAnchor] = useState(today());
   const [who, setWho] = useState<string>('all');
+  const [cat, setCat] = useState<string | null>(null);
   const [open, setOpen] = useState<CalEvent | null>(null);
+  const cats = useCategories();
+  const [params, setParams] = useSearchParams();
+  useNewParam(() => setCreate({ date: today() }));
+  // Verweis (z. B. aus dem Chat): ?e=<Schlüssel> öffnet den Termin
+  const deep = params.get('e');
+  useEffect(() => {
+    if (!deep) return;
+    let off = false;
+    api<EventResp>('GET', `/api/calendar/events/${encodeURIComponent(deep)}`)
+      .then((r) => {
+        if (off) return;
+        setOpen(r.event);
+        const d = r.event.allDay ? r.event.start : zonedParts(r.event.start, householdTz()).date;
+        setAnchor(d);
+        setSelDay(d);
+      })
+      .catch(() => !off && toast('Termin nicht gefunden', { kind: 'error' }))
+      .finally(() => {
+        if (off) return;
+        const next = new URLSearchParams(params);
+        next.delete('e');
+        setParams(next, { replace: true });
+      });
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deep]);
   const [create, setCreate] = useState<{ date: DateStr; time?: string } | null>(null);
   const [selDay, setSelDay] = useState<DateStr>(today());
   const info = useCalendarInfo();
@@ -124,10 +168,18 @@ export default function Calendar() {
   const tz = householdTz();
 
   const events = useMemo(() => {
-    const list = (q.data ?? []).filter((e) => who === 'all' || e.persons.includes(who) || (e.persons.length === 0 && who === 'shared'));
+    const list = (q.data ?? []).filter(
+      (e) => (who === 'all' || e.persons.includes(who) || (e.persons.length === 0 && who === 'shared')) && (!cat || e.category === cat),
+    );
     return [...list].sort(sortEvents);
-  }, [q.data, who]);
-  const colorOf = (e: CalEvent) => eventColor(e, info.data?.calendars, (id) => person(id));
+  }, [q.data, who, cat]);
+  const colorOf = (e: CalEvent) => eventColor(e, info.data?.calendars, (id) => person(id), cats);
+  // Kategorien, die im Zeitraum vorkommen (plus die gewählte)
+  const usedCats = useMemo(() => {
+    const ids = new Set((q.data ?? []).map((e) => e.category).filter(Boolean) as string[]);
+    if (cat) ids.add(cat);
+    return cats.filter((c) => ids.has(c.id));
+  }, [q.data, cats, cat]);
 
   const step = (n: number) => {
     if (view === 'day') setAnchor(addDays(anchor, n));
@@ -159,9 +211,6 @@ export default function Calendar() {
         title="Kalender"
         actions={
           <>
-            <Button variant="primary" icon="plus" aria-label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : anchor })}>
-              Termin
-            </Button>
             <Menu
               items={[
                 { label: 'Jetzt synchronisieren', icon: 'refresh', onClick: () => void sync(), hidden: !info.data?.accounts.length },
@@ -212,18 +261,31 @@ export default function Calendar() {
         )}
         <IconButton icon="chevron-right" label="Weiter" onClick={() => step(1)} />
       </div>
-      {members.length > 1 && (
-        <div style={{ marginBottom: 12 }}>
-          <Chips
-            scroll
-            value={who}
-            onChange={(v) => setWho(who === v ? 'all' : v)}
-            options={[
-              { value: 'all', label: 'Alle' },
-              ...members.map((m) => ({ value: m.id, label: m.name.split(' ')[0], color: m.color })),
-              { value: 'shared', label: 'Gemeinsam' },
-            ]}
-          />
+      {(members.length > 1 || usedCats.length > 0) && (
+        <div className="cal-filter" role="group" aria-label="Filter">
+          {members.length > 1 && (
+            <>
+              <button type="button" className="chip" aria-pressed={who === 'all' && !cat} onClick={() => (setWho('all'), setCat(null))}>
+                Alle
+              </button>
+              {members.map((m) => (
+                <button key={m.id} type="button" className="chip" aria-pressed={who === m.id} onClick={() => setWho(who === m.id ? 'all' : m.id)}>
+                  <span className="pdot" style={{ '--pc': m.color } as CSSProperties} />
+                  {m.name.split(' ')[0]}
+                </button>
+              ))}
+              <button type="button" className="chip" aria-pressed={who === 'shared'} onClick={() => setWho(who === 'shared' ? 'all' : 'shared')}>
+                Gemeinsam
+              </button>
+            </>
+          )}
+          {usedCats.length > 0 && members.length > 1 && <span className="cal-filter-sep" aria-hidden />}
+          {usedCats.map((c) => (
+            <button key={c.id} type="button" className="chip" aria-pressed={cat === c.id} onClick={() => setCat(cat === c.id ? null : c.id)}>
+              <Icon name={c.icon} size={15} style={{ color: c.color }} />
+              {c.name}
+            </button>
+          ))}
         </div>
       )}
 
@@ -262,6 +324,7 @@ export default function Calendar() {
 
       {open && <EventDetail ev={open} info={info.data} onClose={() => setOpen(null)} />}
       {create && <EventSheet info={info.data} preset={create} onClose={() => setCreate(null)} />}
+      <Fab label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : view === 'day' ? anchor : from <= today() && today() <= to ? today() : from })} />
     </>
   );
 }
@@ -525,6 +588,8 @@ function Timeline({
 
 export function EventCard({ e, colorOf, onOpen, day }: { e: CalEvent; colorOf: (e: CalEvent) => string; onOpen: (e: CalEvent) => void; day?: DateStr }) {
   const { person, members } = useSession();
+  const cats = useCategories();
+  const cat = e.category ? cats.find((c) => c.id === e.category) : undefined;
   const both = e.persons.length === 2 && members.length === 2;
   return (
     <div className={`ev-card${e.busyOnly ? ' busy' : ''}`} role="button" tabIndex={0} onClick={() => onOpen(e)} onKeyDown={(k) => k.key === 'Enter' && onOpen(e)}>
@@ -536,8 +601,14 @@ export function EventCard({ e, colorOf, onOpen, day }: { e: CalEvent; colorOf: (
         <div className="strong ellipsis">
           {e.private && <Icon name="lock" size={13} className="muted" />} {e.title}
         </div>
-        {(e.location || e.recurring) && (
-          <div className="small muted row" style={{ gap: 6 }}>
+        {(e.location || e.recurring || cat) && (
+          <div className="small muted row" style={{ gap: 6, minWidth: 0 }}>
+            {cat && (
+              <span className="ev-cat" style={{ '--pc': cat.color } as CSSProperties}>
+                <Icon name={cat.icon} size={12} />
+                {cat.name}
+              </span>
+            )}
             {e.recurring && <Icon name="repeat" size={13} />}
             {e.location && <span className="ellipsis">{e.location}</span>}
           </div>
@@ -602,13 +673,15 @@ interface LocalEdit {
 type EventResp = { event: CalEvent; edit: LocalEdit | { seriesEditable: boolean } };
 
 function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverview; onClose: () => void }) {
-  const { person, members } = useSession();
+  const { person, members, isWall } = useSession();
+  const cats = useCategories();
   const full = useApi<EventResp>(['calendar', 'event', ev.key], ev.busyOnly ? null : `/api/calendar/events/${encodeURIComponent(ev.key)}`);
   const [edit, setEdit] = useState(false);
   const [delAsk, setDelAsk] = useState(false);
   const e = full.data?.event ?? ev;
   const cal = info?.calendars.find((c) => c.id === e.calendarId);
-  const color = eventColor(e, info?.calendars, (id) => person(id));
+  const color = eventColor(e, info?.calendars, (id) => person(id), cats);
+  const cat = e.category ? cats.find((c) => c.id === e.category) : undefined;
   const { first, last } = eventDays(e, householdTz());
 
   const remove = async (scope: 'one' | 'all') => {
@@ -634,6 +707,11 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
           <span className="pdot" style={{ '--pc': color } as CSSProperties} />
           {e.title}
         </span>
+      }
+      actions={
+        !isWall && !e.busyOnly && !e.private ? (
+          <Menu items={[{ label: 'Im Chat teilen', icon: 'share-chat', onClick: () => void shareToChat({ type: 'event', id: e.key }).then(onClose) }]} />
+        ) : undefined
       }
       footer={
         e.writable && !e.busyOnly ? (
@@ -667,6 +745,12 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
       }
     >
       <div className="col" style={{ gap: 10 }}>
+        {cat && (
+          <span className="ev-cat big" style={{ '--pc': cat.color } as CSSProperties}>
+            <Icon name={cat.icon} size={14} />
+            {cat.name}
+          </span>
+        )}
         <div className="row">
           <Icon name="clock" size={18} className="muted" />
           <div>
@@ -758,7 +842,20 @@ function addMinutes(date: DateStr, time: string, add: number): { date: DateStr; 
   return { date: d, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` };
 }
 
-function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOverview; preset?: { date: DateStr; time?: string }; existing?: EventResp; onClose: () => void }) {
+export function EventSheet({
+  info,
+  preset,
+  existing,
+  onClose,
+  onCreated,
+}: {
+  info?: CalendarOverview;
+  preset?: { date: DateStr; time?: string };
+  existing?: EventResp;
+  onClose: () => void;
+  /** nach dem Anlegen (z. B. im Chat teilen) – Termin-Schlüssel */
+  onCreated?: (key: string) => void;
+}) {
   const { members, acting, me } = useSession();
   const tz = householdTz();
   const ev = existing?.event;
@@ -793,7 +890,10 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
     private: ev?.private ?? false,
     responsible: (ev ? ev.responsible : acting) as string | 'both' | null,
     tz: localEdit?.tz ?? tz,
+    color: (ev?.color ?? null) as string | null,
+    category: (ev?.category ?? null) as string | null,
   }));
+  const cats = useCategories();
   const [scope, setScope] = useState<'one' | 'all'>('one');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -837,14 +937,21 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
       tz: f.tz,
       reminders: f.reminders.length ? f.reminders : null,
       private: f.private,
+      color: f.color,
+      category: f.category,
       responsible: isGoogle ? undefined : f.responsible,
       ...(editingSeriesAll && (!ev || seriesEditable || !ev.recurring) ? { rule: f.rule } : {}),
     };
     setBusy(true);
+    const newId = f.calendarId === 'local' ? uuid() : undefined;
     const r = ev
       ? await act('PATCH', `/api/calendar/events/${encodeURIComponent(ev.key)}`, { ...body, calendarId: undefined, scope, baseVersion: scope === 'one' && ev.recurring ? undefined : localEdit?.version }, { topics: ['calendar'], label: 'Termin ändern', ok: 'Gespeichert', queue: ev.source === 'local' })
-      : await act('POST', '/api/calendar/events', { ...body, id: f.calendarId === 'local' ? uuid() : undefined }, { topics: ['calendar'], label: 'Termin anlegen', ok: 'Termin gespeichert', queue: f.calendarId === 'local' });
+      : await act<{ key?: string | null }>('POST', '/api/calendar/events', { ...body, id: newId }, { topics: ['calendar'], label: 'Termin anlegen', ok: onCreated ? undefined : 'Termin gespeichert', queue: f.calendarId === 'local' && !onCreated });
     setBusy(false);
+    if (r.ok && !ev && onCreated) {
+      const key = newId ? `l:${newId}` : (r.data as { key?: string | null } | undefined)?.key;
+      if (key) onCreated(key);
+    }
     if (r.ok || ('queued' in r && r.queued)) onClose();
     else if ('error' in r) setErr((r.error as Error).message);
   };
@@ -889,6 +996,18 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
           content: (
             <>
               <input className="input wiz-big" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Zahnarzt" aria-label="Titel" maxLength={200} />
+              {cats.length > 0 && (
+                <Field label="Kategorie">
+                  <div className="chips scroll">
+                    {cats.map((c) => (
+                      <button key={c.id} type="button" className="chip" aria-pressed={f.category === c.id} onClick={() => set('category', f.category === c.id ? null : c.id)}>
+                        <Icon name={c.icon} size={15} style={{ color: c.color }} />
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+              )}
               <Field label="Ort">
                 <input className="input" value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="optional" maxLength={300} />
               </Field>
@@ -978,6 +1097,9 @@ function EventSheet({ info, preset, existing, onClose }: { info?: CalendarOvervi
           title: 'Noch etwas dazu?',
           content: (
             <>
+              <Field label="Farbe" help="Ohne eigene Farbe gilt die Farbe der Kategorie, sonst die des Kalenders oder der Person.">
+                <Swatches value={f.color ?? ''} onChange={(c) => set('color', c || null)} colors={COLORS.slice(0, 10)} noneLabel="Automatisch" />
+              </Field>
               <Field label="Notiz">
                 <textarea className="textarea" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
               </Field>
@@ -1161,7 +1283,113 @@ export function CalendarSettings() {
           <ColorRow value={local.color} onChange={(color) => void patch(local, { color })} />
         </div>
       )}
+
+      <CategoryEditor />
     </div>
+  );
+}
+
+const CAT_ICONS = ['briefcase', 'heart', 'users', 'stethoscope', 'dumbbell', 'plane', 'cake', 'home', 'graduation', 'music', 'car', 'baby', 'dog', 'utensils', 'party-popper', 'gift', 'star', 'book', 'gamepad', 'tent', 'shopping-cart', 'wrench', 'flag', 'sparkles'];
+
+function saveCategories(categories: EventCategory[], ok = 'Kategorien gespeichert') {
+  return act('PATCH', '/api/settings/household', { calendar: { categories } }, { topics: ['settings', 'me'], label: 'Kategorien', ok });
+}
+
+function CategoryEditor() {
+  const cats = useCategories();
+  const [edit, setEdit] = useState<EventCategory | 'new' | null>(null);
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <div className="row">
+        <h3 className="grow">Kategorien</h3>
+        <Help>Kategorien färben Termine ein und lassen sich im Kalender filtern. Eine eigene Farbe am Termin hat Vorrang.</Help>
+      </div>
+      <div className="card cat-list">
+        {cats.map((c) => (
+          <button key={c.id} type="button" className="cat-row" onClick={() => setEdit(c)}>
+            <span className="cat-ic" style={{ '--pc': c.color } as CSSProperties}>
+              <Icon name={c.icon} size={17} />
+            </span>
+            <span className="grow ellipsis">{c.name}</span>
+            <Icon name="chevron-right" size={16} className="muted" />
+          </button>
+        ))}
+        {cats.length === 0 && <div className="small muted" style={{ padding: 8 }}>Keine Kategorien</div>}
+      </div>
+      <div className="row wrap">
+        <Button icon="plus" onClick={() => setEdit('new')} disabled={cats.length >= 24}>
+          Kategorie
+        </Button>
+        <span className="spacer" />
+        <Button
+          variant="ghost"
+          size="small"
+          onClick={async () => {
+            if (await confirmDialog({ title: 'Kategorien zurücksetzen?', text: 'Die Vorschläge werden wiederhergestellt, eigene Kategorien entfernt.', ok: 'Zurücksetzen' }))
+              void saveCategories(DEFAULT_CATS.map((c) => ({ ...c })), 'Zurückgesetzt');
+          }}
+        >
+          Zurücksetzen
+        </Button>
+      </div>
+      {edit && <CategorySheet cat={edit === 'new' ? null : edit} all={cats} onClose={() => setEdit(null)} />}
+    </div>
+  );
+}
+
+function CategorySheet({ cat, all, onClose }: { cat: EventCategory | null; all: EventCategory[]; onClose: () => void }) {
+  const [d, setD] = useState<EventCategory>(() => cat ?? { id: '', name: '', color: COLORS[3], icon: 'star' });
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const name = d.name.trim();
+    if (!name) return;
+    let id = d.id;
+    if (!cat) {
+      const base = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'kategorie';
+      id = base;
+      for (let i = 2; all.some((c) => c.id === id); i++) id = `${base}-${i}`;
+    }
+    const next = cat ? all.map((c) => (c.id === cat.id ? { ...d, name } : c)) : [...all, { ...d, id, name }];
+    setBusy(true);
+    const r = await saveCategories(next);
+    setBusy(false);
+    if (r.ok) onClose();
+  };
+  const remove = async () => {
+    if (!cat) return;
+    if (!(await confirmDialog({ title: `„${cat.name}“ löschen?`, text: 'Termine behalten ihre Farbe nicht mehr über diese Kategorie.', ok: 'Löschen', danger: true }))) return;
+    const r = await saveCategories(all.filter((c) => c.id !== cat.id), 'Kategorie gelöscht');
+    if (r.ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={cat ? 'Kategorie bearbeiten' : 'Neue Kategorie'}
+      footer={
+        <div className="row" style={{ width: '100%' }}>
+          {cat && (
+            <Button variant="ghost" icon="trash-2" onClick={() => void remove()}>
+              Löschen
+            </Button>
+          )}
+          <span className="spacer" />
+          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!d.name.trim()}>
+            Speichern
+          </Button>
+        </div>
+      }
+    >
+      <Field label="Name">
+        <input className="input" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={40} placeholder="z. B. Verein" />
+      </Field>
+      <Field label="Farbe">
+        <Swatches value={d.color} onChange={(color) => setD({ ...d, color })} colors={COLORS.slice(0, 10)} />
+      </Field>
+      <Field label="Symbol">
+        <IconPick value={d.icon} onChange={(icon) => setD({ ...d, icon })} icons={CAT_ICONS} />
+      </Field>
+    </Sheet>
   );
 }
 

@@ -1,5 +1,6 @@
 /** Wiederverwendbare Bausteine der Oberfläche. */
 import {
+  cloneElement,
   isValidElement,
   useEffect,
   useId,
@@ -12,6 +13,7 @@ import {
   type InputHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactElement,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -73,6 +75,7 @@ export function Sheet({
   footer,
   wide,
   head,
+  actions,
   dismissable = true,
 }: {
   open: boolean;
@@ -82,6 +85,8 @@ export function Sheet({
   footer?: ReactNode;
   wide?: boolean;
   head?: ReactNode;
+  /** zusätzliche Knöpfe in der Kopfzeile (vor „Schließen“) */
+  actions?: ReactNode;
   dismissable?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -131,6 +136,7 @@ export function Sheet({
         {(title || head) && (
           <div className="sheet-head">
             {head ?? <h2 id={titleId}>{title}</h2>}
+            {actions}
             {dismissable && <IconButton icon="x" label="Schließen" onClick={onClose} />}
           </div>
         )}
@@ -510,10 +516,13 @@ export function Field({ label, help, error, children, className }: { label?: Rea
         {error && <span className="hint-err">{error}</span>}
       </div>
     );
+  // Mit Hilfe-Knopf im Label: Label fest auf das Feld beziehen (sonst gilt der Hilfe-Knopf als „das Feld“ des Labels)
+  const el = children as ReactElement<{ id?: string }>;
+  const ctrlId = help ? (el.props.id ?? `${id}-c`) : undefined;
   return (
-    <label className={cls} onClick={(e) => (e.target as HTMLElement).closest('.help-btn') && e.preventDefault()}>
+    <label className={cls} htmlFor={ctrlId} onClick={(e) => (e.target as HTMLElement).closest('.help-btn') && e.preventDefault()}>
       {head}
-      {children}
+      {ctrlId && !el.props.id ? cloneElement(el, { id: ctrlId }) : children}
       {error && <span className="hint-err">{error}</span>}
     </label>
   );
@@ -925,14 +934,19 @@ export function Toasts() {
   );
 }
 
-export function Swatches({ value, onChange, colors }: { value: string; onChange: (c: string) => void; colors: string[] }) {
+export function Swatches({ value, onChange, colors, noneLabel }: { value: string; onChange: (c: string) => void; colors: string[]; /** zusätzliche Wahl „keine Farbe“ (Wert '') */ noneLabel?: string }) {
   return (
     <div className="swatches">
+      {noneLabel && (
+        <button type="button" className="swatch none" aria-pressed={!value} aria-label={noneLabel} title={noneLabel} onClick={() => onChange('')}>
+          <Icon name="ban" size={16} />
+        </button>
+      )}
       {colors.map((c) => (
         <button key={c} type="button" className="swatch" style={{ background: c }} aria-pressed={value.toLowerCase() === c.toLowerCase()} aria-label={c} onClick={() => onChange(c)} />
       ))}
       <label className="swatch" style={{ background: `conic-gradient(red, yellow, lime, cyan, blue, magenta, red)`, position: 'relative' }} aria-label="Eigene Farbe">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }} />
+        <input type="color" value={value || '#7c8581'} onChange={(e) => onChange(e.target.value)} style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }} />
       </label>
     </div>
   );

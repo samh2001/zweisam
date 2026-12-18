@@ -87,7 +87,7 @@ function typeDto(r: TypeRow): FormType {
   return { id: r.id, key: r.key, version: r.version, active: !!r.active, def: json<FormDef>(r.def, {} as FormDef), sort: r.sort, caseCount: n };
 }
 
-function defOf(typeId: string, version: number): FormDef {
+export function defOf(typeId: string, version: number): FormDef {
   const v = db().prepare('SELECT def FROM form_type_versions WHERE type_id = ? AND version = ?').get(typeId, version) as { def: string } | undefined;
   if (v) return JSON.parse(v.def);
   const t = db().prepare('SELECT def FROM form_types WHERE id = ?').get(typeId) as { def: string };

@@ -590,4 +590,33 @@ export const MIGRATIONS: string[] = [
     at TEXT NOT NULL
   );
   `,
+  // 7: Chat-Verweise/Abstimmungen/Anheften, Aufgaben ablehnen, Termin-Farben/Kategorien, KI-Zugänge
+  `
+  ALTER TABLE chat_messages ADD COLUMN ref_type TEXT;
+  ALTER TABLE chat_messages ADD COLUMN ref_id TEXT;
+  ALTER TABLE chat_messages ADD COLUMN poll TEXT;
+  ALTER TABLE chat_messages ADD COLUMN meta TEXT;
+  ALTER TABLE chat_messages ADD COLUMN pinned_at TEXT;
+  ALTER TABLE chat_messages ADD COLUMN pinned_by TEXT;
+  ALTER TABLE tasks ADD COLUMN declined_by TEXT;
+  ALTER TABLE tasks ADD COLUMN declined_at TEXT;
+  ALTER TABLE tasks ADD COLUMN decline_reason TEXT;
+  ALTER TABLE local_events ADD COLUMN color TEXT;
+  ALTER TABLE local_events ADD COLUMN category TEXT;
+  CREATE TABLE event_tags (
+    google_id TEXT PRIMARY KEY,
+    color TEXT,
+    category TEXT
+  );
+  CREATE TABLE api_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    access TEXT NOT NULL DEFAULT 'write',
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+  );
+  `,
 ];

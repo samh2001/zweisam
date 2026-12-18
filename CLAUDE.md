@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 48 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 52 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 127 Servertests
+npx vitest run                      # 152 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 47/47.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 52/52.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -59,6 +59,10 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    werden am Handy runde Symbolknöpfe (Text bleibt `aria-label`). Reiter/Segmente über `tabs` (eigene Zeile, volle Breite).
    **Keine Doppel-Aktionen:** jede Aktion genau einmal je Seite (Schnelleingabe-Feld mit rundem Knopf rechts statt
    zusätzlichem Kopf-Knopf). Filter in **einer** wischbaren Zeile (`.filter-bar`, `chip-select` für Kategorien).
+   **Anlegen = Plus unten rechts** (`ui/Fab.tsx`, Portal, über der Leiste; PC/Wand mit Beschriftung): eine Aktion direkt,
+   mehrere als Schnellwahl (`actions`). Nie zusätzlich „+“ im Kopf oder als Kachel/Leer-Zustand-Knopf. Höchstens ein Fab je
+   Seite (Finanzen: `FinFab`, auf „Planen“ stattdessen je Reiter). `?neu=1` öffnet das Anlegen direkt (`useNewParam`,
+   `lib/deeplink.ts`) – genutzt vom Plus der Übersicht („Schnell hinzufügen“).
 9c. **Effekte** (`lib/fx.ts`): `burst(kind)` an der zuletzt getippten Stelle (sparkle/hearts/stars/crumbs/food/party),
    `heartRain()`, `fireworks()`, `confetti()`, Töne `sounds`/`sfx`. Blätter (`Sheet`) lassen sich am Griff/Kopf bzw. im
    Inhalt (ganz oben) nach unten wegwischen. Gute Nudel Board: Sterne als Sticker je Person, Antippen → Grund,
@@ -99,6 +103,13 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    (`storeMediaStream`, gestreamt, Typ per Magic Bytes, Videos bis `CHAT_MAX_MB` = 100); `GET /api/files/:id` kann Range (iPhone-Videos).
    Seite füllt die Höhe (`body.chat-open`, `--navh`), beim Tippen verschwindet die untere Leiste (`chat-typing`).
    Zeichnen = Befehlsliste (Rückgängig ohne Bildkopien), Ebenen Hintergrund/Zeichnung/Vorschau, Export PNG.
+   **Plus rechts neben dem Eingabefeld** (`PlusSheet` in `pages/chat/parts.tsx`): Fotos/Videos, Kamera, Zeichnen,
+   Sprachnachricht (`recorder.ts`, `kind=audio`, Upload `?kind=audio`), Abstimmung, Standort und **Verweise**
+   (`kind=ref`, `ref_type/ref_id`: task/event/dish/shopping/pin/case). Verweise werden beim Lesen je Person aufgelöst
+   (`services/chatRefs.ts`: gelöscht → „gelöscht“, privat → „Privat“); Privates lässt sich nicht teilen (`ref_private`).
+   „Im Chat teilen“ aus Aufgabe/Termin über `shareToChat()` (`lib/chatShare.ts`). Abstimmung `poll` JSON
+   (`POST /api/chat/:id/vote`, Beenden nur Ersteller), Anheften (`pinned_at`), Suche, „schreibt …“ (`emitTo`, `zw-typing`).
+   Server-Kopfzeile `Permissions-Policy` muss `microphone=(self)` erlauben (sonst keine Sprachnachricht).
 9l. **Zahlenfelder** nur mit `NumInput` (kit.tsx): darf beim Tippen leer sein, übernimmt nur gültige Werte, `nullable` für „kein Wert“.
    Nie `type="number"` mit `Number(x) || 1`.
 9m. **Aussehen je Person:** `PUT /api/me/design` (user_settings `design`, `null` = wie Wandtablet), `me.design`; Wand nutzt immer
@@ -126,6 +137,22 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    ebenso bauen (e2e-Helfer `wizNext`).
 9u. **Fehlerfang:** `ErrorBoundary` um jede Seite (Shell + Lazy) und die ganze App; HTML-Antworten auf `/api/` werden nie als
    Daten übernommen (`api.ts`); Abstürze → `POST /api/client-error` ins Serverprotokoll.
+9v. **Aufgaben ablehnen:** `POST /api/tasks/:id/decline {reason}` nur zuständige Person (nicht Ersteller selbst) → geht
+   an die erstellende Person zurück, `declined_by/at/reason`, Hinweis mit Link `/aufgaben?t=<id>`; neue Zuweisung löscht es.
+9w. **Termin-Farbe/-Kategorie:** `local_events.color/category`, Google-Termine über `event_tags` (Schlüssel = Termin-Key).
+   Kategorien im Haushalt (`calendar.categories`, Standard `EVENT_CATEGORIES`), Farbe: eigene > Kategorie > Kalender > Person
+   (`eventColor`). Private Termine zeigen der anderen Person keine Kategorie. `?e=<key>` öffnet einen Termin.
+9x. **Startseite je Person:** user_setting `start` (`PUT /api/me/start`, `me.startPage`); `Home` in App.tsx springt einmal
+   je Sitzung (sessionStorage `zw.started`), nie am Wandtablet; „Übersicht“ in der Leiste führt danach zur Übersicht.
+9y. **Sicherung nach Plan** (`household.backup`, `services/backup.ts` + `autoBackup` im Scheduler): Zeitpunkte `backupSlots`
+   (täglich/2×/sonntags, Nachholen am selben Tag, Job `backup:<datum>:<min>`), mit Fotos als ZIP wöchentlich/monatlich,
+   Aufräumen nach `keepDays` (mind. 3 DB + 2 ZIP bleiben). Zweiter Speicher per WebDAV (nur https, Passwort als Geheimnis
+   `backup.offsite.pass`); Fehler → Meta `backup.error`/`backup.offsite.error` + Push an Inhaber (Typ `system`, je Tag einmal).
+9z. **KI-Anbindung (MCP)** `routes/mcp.ts`: `POST /mcp/<token>` bzw. Bearer, zustandsloses JSON-RPC (initialize, tools/list,
+   tools/call …). Zugänge `api_tokens` (Präfix `zwk_`, nur Hash, „Nur lesen“ sieht keine Schreib-Werkzeuge), Einstellungen
+   → KI-Assistent (`Ai.tsx`). Werkzeuge rufen die eigene API intern über `app.inject` mit Prozess-Geheimnis `x-zw-internal`
+   + `x-zw-user` auf (`internalAuth`) – gleiche Regeln/Privatsphäre wie in der App. `api_anfrage` nur für erlaubte Pfade
+   (`API_ALLOW`/`API_DENY`: keine Einstellungen, Sicherungen, Konten, Zugänge). Neues Werkzeug = Eintrag in `TOOLS` + Test.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

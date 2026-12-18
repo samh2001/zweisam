@@ -20,6 +20,7 @@ import { logoutAndClear } from '../../App';
 import { NotifySettings } from './Notify';
 import { DevicesSettings, PeopleSettings, SessionsSettings, WallSettingsPage } from './Devices';
 import { DataSettings, IntegrationsSettings } from './Data';
+import { AiSettings } from './Ai';
 
 interface SectionDef {
   path: string;
@@ -31,7 +32,7 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Passwort, PIN', user: true },
+  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, PIN', user: true },
   { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
   { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' },
   { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
@@ -41,7 +42,8 @@ const SECTIONS: SectionDef[] = [
   { path: 'wandtablet', title: 'Wandtablet', icon: 'tablet', sub: 'Scanner, Privatsphäre, Nachtmodus' },
   { path: 'sitzungen', title: 'Geräte & Anmeldungen', icon: 'smartphone', sub: 'Wo du angemeldet bist', user: true },
   { path: 'verbindungen', title: 'Verbindungen', icon: 'plug', sub: 'Google, WhatsApp, Belegerkennung', user: true },
-  { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Sicherung, Export, Löschen', user: true },
+  { path: 'ki', title: 'KI-Assistent', icon: 'bot', sub: 'Claude oder ChatGPT verbinden', user: true },
+  { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Automatische Sicherung, Export, Löschen', user: true },
 ];
 
 export default function Settings() {
@@ -58,6 +60,7 @@ export default function Settings() {
       <Route path="wandtablet" element={<Page title="Wandtablet"><WallOrDevices /></Page>} />
       <Route path="sitzungen" element={<Page title="Geräte & Anmeldungen"><SessionsSettings /></Page>} />
       <Route path="verbindungen" element={<Page title="Verbindungen"><IntegrationsSettings /></Page>} />
+      <Route path="ki" element={<Page title="KI-Assistent"><AiSettings /></Page>} />
       <Route path="daten" element={<Page title="Daten & Sicherung"><DataSettings /></Page>} />
       <Route path="*" element={<Navigate to="/einstellungen" replace />} />
     </Routes>
@@ -150,6 +153,7 @@ function Profile() {
           Speichern
         </Button>
       </div>
+      <StartPageSetting />
       <div className="card col" style={{ gap: 4 }}>
         <button type="button" className="settings-item" onClick={() => setPw(true)}>
           <span className="settings-ico">
@@ -173,6 +177,31 @@ function Profile() {
       </div>
       {pw && <PasswordSheet onClose={() => setPw(false)} />}
       {pin && <PinSheet has={u.hasPin} onClose={() => setPin(false)} />}
+    </div>
+  );
+}
+
+/** Seite, mit der die App beim Öffnen startet (je Person) */
+function StartPageSetting() {
+  const { me } = useSession();
+  const modules: ModuleKey[] = useModules().filter((k) => k !== 'dashboard' && k !== 'settings');
+  const value = me.startPage && modules.includes(me.startPage) ? me.startPage : '';
+  return (
+    <div className="card">
+      <Field label="Startseite" help="Mit dieser Seite öffnet sich die App. „Übersicht“ in der Leiste führt weiterhin zur Übersicht.">
+        <select
+          className="input"
+          value={value}
+          onChange={(e) => void act('PUT', '/api/me/start', { page: e.target.value || null }, { topics: ['me'], label: 'Startseite', ok: 'Startseite gespeichert' })}
+        >
+          <option value="">Übersicht</option>
+          {modules.map((k) => (
+            <option key={k} value={k}>
+              {MODULES[k].title}
+            </option>
+          ))}
+        </select>
+      </Field>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { fileUrl, uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ago, dayLabel, today } from '../../lib/format';
+import { Fab } from '../../ui/Fab';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
@@ -64,12 +65,7 @@ export default function Office() {
       <PageHead
         title="Büro"
         actions={
-          <>
-            <Button variant="primary" icon="plus" onClick={() => setNewOpen(true)}>
-              Neu
-            </Button>
-            {!isWall && <Menu items={[{ label: 'Formulare verwalten', icon: 'file-pen-line', onClick: () => nav('/buero/formulare') }]} />}
-          </>
+          !isWall ? <Menu items={[{ label: 'Formulare verwalten', icon: 'file-pen-line', onClick: () => nav('/buero/formulare') }]} /> : undefined
         }
         tabs={<OfficeHub />}
       />
@@ -99,7 +95,7 @@ export default function Office() {
         {cases.isLoading && <Skeleton rows={4} />}
         {cases.data && !list.length && (
           <Empty icon="stamp" title={tab === 'closed' ? 'Noch nichts abgeschlossen' : 'Keine offenen Vorgänge'}>
-            Antrag, Lob oder Reparatur über „Neu“ einreichen.
+            Antrag, Lob oder Reparatur über das Plus einreichen.
           </Empty>
         )}
         <div className="col" style={{ gap: 10 }}>
@@ -170,6 +166,7 @@ export default function Office() {
             ))}
         </div>
       </Sheet>
+      <Fab label="Neuer Vorgang" onClick={() => setNewOpen(true)} />
       {form && <CaseFormSheet type={form} onClose={() => setForm(null)} />}
       {money && (
         <Suspense fallback={null}>

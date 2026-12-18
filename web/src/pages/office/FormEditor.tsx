@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import type { FormType } from '@shared/types';
 import { FIELD_TYPES, STATUS_COLORS, BUILTIN_FORMS, validateFormDef, type FieldDef, type FieldType, type FormDef, type StatusDef, type StatusKind } from '@shared/forms';
 import { act } from '../../lib/actions';
+import { Fab } from '../../ui/Fab';
 import { PageHead } from '../../shell/Shell';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Button, COLORS, Empty, Field, IconButton, IconPick, Segmented, Skeleton, Swatches, Toggle, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
@@ -28,15 +29,8 @@ export default function FormEditor() {
   if (!id) {
     return (
       <>
-        <PageHead
-          back="/buero"
-          title="Formulare"
-          actions={
-            <Button variant="primary" icon="plus" onClick={() => nav('/buero/formulare/neu')}>
-              Neues Formular
-            </Button>
-          }
-        />
+        <PageHead back="/buero" title="Formulare" />
+        <Fab label="Neues Formular" onClick={() => nav('/buero/formulare/neu')} />
         <div className="col" style={{ gap: 10 }}>
           {(forms.data ?? []).map((f) => (
             <div key={f.id} className="case-card" style={{ '--fc': f.def.color } as CSSProperties} onClick={() => nav(`/buero/formulare/${f.id}`)}>

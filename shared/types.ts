@@ -46,6 +46,8 @@ export interface Me {
   household: HouseholdSettings;
   /** eigenes Aussehen der angemeldeten Person (null = wie der Haushalt) */
   design: DesignSettings | null;
+  /** Seite beim Öffnen der App (null = Übersicht) */
+  startPage: ModuleKey | null;
   features: Features;
   /** Personen, die am Wandtablet gerade per PIN bestätigt sind */
   elevated: string[];
@@ -103,6 +105,8 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   version: number;
+  /** abgelehnt von der Person, der die Aufgabe gegeben wurde (wird beim Neuzuweisen gelöscht) */
+  declined: { by: string; at: string; reason: string | null } | null;
 }
 
 // ---------------------------------------------------------------- Einkauf
@@ -229,15 +233,44 @@ export interface PersonLocation {
   position: { lat: number; lon: number; accuracy: number | null; battery: number | null; charging: boolean | null; at: string } | null;
 }
 
+export type ChatRefType = 'task' | 'event' | 'dish' | 'shopping' | 'pin' | 'case';
+
+/** Verweis im Chat auf einen Eintrag der App – live aufgelöst für den Betrachter */
+export interface ChatRef {
+  type: ChatRefType;
+  id: string;
+  title: string;
+  sub: string | null;
+  /** open/done: Zustand; gone: gelöscht; hidden: privat (nur Titel zur Zeit des Teilens) */
+  state: 'open' | 'done' | 'gone' | 'hidden';
+  link: string | null;
+  color: string | null;
+  image: string | null;
+}
+
+export interface ChatPoll {
+  question: string;
+  options: string[];
+  /** Person → gewählte Option (Index) */
+  votes: Record<string, number>;
+  closedAt: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   from: string;
-  kind: 'text' | 'image' | 'video' | 'drawing';
+  kind: 'text' | 'image' | 'video' | 'drawing' | 'audio' | 'ref' | 'poll' | 'location';
   text: string | null;
   file: { id: string; mime: string; size: number } | null;
   replyTo: string | null;
   /** Person → Emoji */
   reactions: Record<string, string>;
+  ref: ChatRef | null;
+  poll: ChatPoll | null;
+  location: { lat: number; lon: number; accuracy: number | null } | null;
+  /** Sprachnachricht: Länge in Sekunden */
+  duration: number | null;
+  pinnedAt: string | null;
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
@@ -514,6 +547,10 @@ export interface CalEvent {
   writable: boolean;
   htmlLink: string | null;
   responsible: string | 'both' | null;
+  /** eigene Farbe des Termins (sonst Kategorie-, Kalender- bzw. Personenfarbe) */
+  color: string | null;
+  /** Kategorie (ID aus den Haushaltseinstellungen) */
+  category: string | null;
 }
 
 // ---------------------------------------------------------------- Benachrichtigungen

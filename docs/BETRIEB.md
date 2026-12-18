@@ -132,10 +132,16 @@ Erkannte Werte werden immer erst zur Prüfung angezeigt und nie automatisch gebu
 
 ## 7. Datensicherung
 
-- **Automatisch jede Nacht** (3–5 Uhr) eine Datenbank-Sicherung in `data/backups`, aufbewahrt
-  `BACKUP_KEEP_DAYS` Tage (Standard 14).
-- **Vollständige Sicherung** (Datenbank + Fotos/Belege als ZIP) und **Export** (JSON/CSV) unter
-  *Einstellungen → Daten & Sicherung*. Dort auch Wiederherstellen (mit Passwortbestätigung).
+- **Automatisch nach Plan** (*Einstellungen → Daten & Sicherung*): täglich, 2× täglich oder sonntags zur gewählten
+  Uhrzeit (Standard täglich 03:30) eine Datenbank-Sicherung in `data/backups`; zusätzlich wöchentlich oder monatlich
+  eine **vollständige Sicherung mit Fotos, Belegen und Dokumenten** (ZIP). Aufbewahrung 7–180 Tage (Standard 14), die
+  neuesten bleiben immer. War der Server zur Uhrzeit aus, wird am selben Tag nachgeholt. Schlägt etwas fehl, bekommt
+  der Inhaber eine Push-Mitteilung.
+- **Kopie auf zweitem Speicher** (empfohlen): jede Sicherung zusätzlich per WebDAV, z. B. auf eine Hetzner Storage Box
+  oder eine Nextcloud – Adresse (nur https), Benutzer und Passwort dort eintragen, „Speichern & prüfen“ testet sofort.
+  Das Passwort wird verschlüsselt gespeichert. Ältere Kopien dort bei Bedarf selbst löschen.
+- **Herunterladen (mit Fotos)**, **Export** (JSON/CSV) und **Wiederherstellen** (mit Passwortbestätigung) ebenfalls unter
+  *Einstellungen → Daten & Sicherung*.
 - **Außer Haus** (empfohlen): Wenn für FluentStoring die restic-Sicherung eingerichtet ist, nutzt Zweisam sie mit:
   ```bash
   cd /opt/zweisam/deploy && ./backup-offsite.sh
@@ -147,6 +153,21 @@ Erkannte Werte werden immer erst zur Prüfung angezeigt und nie automatisch gebu
 `.env` enthält den Hauptschlüssel – ohne ihn sind gespeicherte Zugänge (Google, WhatsApp) nach einer
 Wiederherstellung auf einem neuen Server unlesbar und müssen neu verbunden werden.
 
+## 7a. KI-Assistent (Claude oder ChatGPT)
+
+Unter *Einstellungen → KI-Assistent → Assistent verbinden* bekommt jede Person eine eigene Adresse
+(`https://<deine-adresse>/mcp/zwk_…`, nur einmal sichtbar – sie ist der Schlüssel). Diese Adresse trägt man ein:
+
+- **Claude** (claude.ai oder App): Einstellungen → Konnektoren → „Benutzerdefinierten Konnektor hinzufügen“,
+  Name „Zweisam“, Adresse einfügen. Im Chat über „+“ / Werkzeuge einschalten.
+- **ChatGPT**: Einstellungen → Apps & Konnektoren → Erweitert → Entwicklermodus an → „Erstellen“, Adresse als
+  MCP-Server-URL, Authentifizierung „Keine“.
+
+Die KI handelt im Namen der Person und sieht dasselbe wie sie in der App (private Einträge der anderen Person nicht):
+Termine, Aufgaben, Einkauf, Essen/Rezepte, Finanzen, Büro, Pinnwand, Gute Nudel Board, Müll und Chat. Einstellungen,
+Sicherungen, Konten und Zugänge bleiben gesperrt. „Nur lesen“-Zugänge können nichts ändern. Ein Zugang lässt sich dort
+jederzeit trennen. Was die KI liest, geht an den jeweiligen Anbieter (Anthropic bzw. OpenAI).
+
 ## 8. Externe Dienste – was wohin geht
 
 | Dienst | Wann | Was wird übertragen |
@@ -157,15 +178,17 @@ Wiederherstellung auf einem neuen Server unlesbar und müssen neu verbunden werd
 | Meta WhatsApp | nur wenn eingerichtet und eingewilligt | Telefonnummer + Hinweistext |
 | Anthropic (Claude) | nur wenn als Belegerkennung gewählt | Belegbild |
 | Push-Dienst des Browsers | wenn Push aktiv | verschlüsselte Mitteilung |
+| Claude / ChatGPT (KI-Assistent) | nur wenn eine Person einen Zugang anlegt und dort nutzt | was die KI für die Person abfragt |
+| WebDAV-Speicher (zweiter Speicher) | nur wenn eingerichtet | jede Sicherungsdatei (Daten beider Personen) |
 
 Feiertage und Müllkalender berechnet Zweisam selbst; Kalender-Importe (ICS) werden nur von der angegebenen
 Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 97 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
-  Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate).
-- Browser-Abnahme mit 34 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
+- 152 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+  Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
+- Browser-Abnahme mit 52 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,
   Wandtablet quer/hochkant, PC und Dunkelmodus – auch gegen den fertigen Container
   (`E2E_IMAGE=zweisam:test node e2e/acceptance.mjs`).

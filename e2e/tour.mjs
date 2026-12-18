@@ -21,6 +21,22 @@ const PAGES = [
   ['/einstellungen/design', 'einstellungen-design'],
   ['/einstellungen/daten', 'einstellungen-daten'],
 ];
+/** Nur mit eigenem Konto (Handy/PC), nicht am Wandtablet */
+const PERSONAL = [
+  ['/chat', 'chat'],
+  ['/finanzen/belege', 'finanzen-belege'],
+  ['/pinnwand/countdowns', 'pinnwand-countdowns'],
+  ['/buero/formulare', 'buero-formulare'],
+  ['/einstellungen/profil', 'einstellungen-profil'],
+  ['/einstellungen/personen', 'einstellungen-personen'],
+  ['/einstellungen/haushalt', 'einstellungen-haushalt'],
+  ['/einstellungen/module', 'einstellungen-module'],
+  ['/einstellungen/kalender', 'einstellungen-kalender'],
+  ['/einstellungen/wandtablet', 'einstellungen-wandtablet'],
+  ['/einstellungen/sitzungen', 'einstellungen-sitzungen'],
+  ['/einstellungen/verbindungen', 'einstellungen-verbindungen'],
+  ['/einstellungen/ki', 'einstellungen-ki'],
+];
 
 async function tour(page, prefix, pages) {
   const problems = [];
@@ -39,7 +55,7 @@ export async function runTour(c) {
   const { A, W, browser, BASE } = c;
   console.log('\nRundgang (Layout)');
   await check('Handy 390 px: alle Bereiche ohne Überlappung/Überlauf', async () => {
-    const pr = await tour(A, 'handy', PAGES);
+    const pr = await tour(A, 'handy', [...PAGES, ...PERSONAL]);
     assert(pr.length === 0, pr.join('\n'));
   });
   await check('Kalender-Woche am Handy: Tage bleiben beim Scrollen oben stehen', async () => {
@@ -82,7 +98,7 @@ export async function runTour(c) {
     await p.locator('.field').nth(1).locator('input').fill(c.PW_B);
     await p.getByRole('button', { name: 'Anmelden' }).click();
     await p.locator('.dash, .page-head').first().waitFor({ timeout: 10000 });
-    const pr = await tour(p, 'pc', PAGES.slice(0, 12));
+    const pr = await tour(p, 'pc', [...PAGES.slice(0, 12), ...PERSONAL.filter(([x]) => /chat|kalender|ki|daten|profil/.test(x)), PAGES[PAGES.length - 1]]);
     await ctx.close();
     assert(pr.length === 0, pr.join('\n'));
   });

@@ -17,6 +17,7 @@ import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, COLORS, Empty, Field, IconButton, IconPick, Menu, PersonPicker, Section, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
+import { Fab } from '../../ui/Fab';
 
 type Pick = WasteData['pickups'][number];
 const KEY = ['waste'];
@@ -98,14 +99,9 @@ function Upcoming({ data, onSetup }: { data: WasteData; onSetup: () => void }) {
           </div>
         </div>
       )}
-      <div className="row">
-        <h2 className="section-title grow" style={{ margin: '8px 4px 0' }}>
-          Demnächst
-        </h2>
-        <Button size="small" variant="ghost" icon="plus" onClick={() => setExtra(true)}>
-          Sondertermin
-        </Button>
-      </div>
+      <h2 className="section-title" style={{ margin: '8px 4px 0' }}>
+        Demnächst
+      </h2>
       <div className="card" style={{ padding: '4px 12px' }}>
         <div className="list">
           {byDate
@@ -126,6 +122,7 @@ function Upcoming({ data, onSetup }: { data: WasteData; onSetup: () => void }) {
         </div>
       </div>
       {exc && <ExceptionSheet p={exc} type={typeOf(exc.typeId)} onClose={() => setExc(null)} />}
+      <Fab label="Sondertermin" onClick={() => setExtra(true)} />
       {extra && <ExtraSheet types={data.types} onClose={() => setExtra(false)} />}
     </div>
   );
@@ -258,14 +255,13 @@ function Types({ data }: { data: WasteData }) {
         </div>
         {!data.types.length && <Empty icon="trash-2" title="Noch keine Müllarten" />}
       </div>
-      <div className="row wrap">
-        <Button icon="plus" onClick={() => setEdit('new')}>
-          Müllart
-        </Button>
-        <Button icon="download" onClick={() => setImp(true)}>
-          Abfuhrkalender importieren
-        </Button>
-      </div>
+      <Fab
+        label="Hinzufügen"
+        actions={[
+          { label: 'Abfuhrkalender importieren', icon: 'download', onClick: () => setImp(true) },
+          { label: 'Neue Müllart', icon: 'trash-2', onClick: () => setEdit('new') },
+        ]}
+      />
       <Section title="Feiertage" help="Viele Entsorger verschieben Abholungen nach einem Feiertag um einen Tag – entweder nur am Feiertag selbst oder für den Rest der Woche.">
         <div className="card">
           <ToggleRow label="Abholung nach Feiertagen verschieben" checked={shift.enabled} onChange={(enabled) => saveShift({ enabled })} />

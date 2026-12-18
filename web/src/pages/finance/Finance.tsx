@@ -1,7 +1,7 @@
 /** Finanzen: Übersicht (Einnahmen, Ausgaben, Bilanz, Verlauf, Kategorien), Buchungen, Planung, Belege. */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
-import type { Tx } from '@shared/types';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
+import type { Receipt, Tx } from '@shared/types';
 import { MONTHS_LONG, fmtDate } from '@shared/dates';
 import { askForPin } from '../../lib/actions';
 import { qc } from '../../lib/query';
@@ -12,13 +12,15 @@ import { OfficeHub } from '../office/Office';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, ErrorBox, IconButton, Segmented, Skeleton } from '../../ui/kit';
 import { KIND_LABEL, useCategories, useTxList, useFinVisible } from './fin';
-import { TxRow, TxSheet } from './TxSheet';
-import { Receipts } from './Receipts';
+import { TxRow, TxSheet, type TxPreset } from './TxSheet';
+import { ReceiptSheet, Receipts, useReceiptUpload } from './Receipts';
+import { Fab } from '../../ui/Fab';
 import { Budgets, Goals, RecurringList } from './Plan';
 import { FinOverview } from './Overview';
 
 export default function Finance() {
   const visible = useFinVisible();
+  const plan = useLocation().pathname.startsWith('/finanzen/planen');
   const { isWall } = useSession();
   useEffect(() => {
     // Beim Sperren am Wandtablet keine Beträge im Speicher lassen
@@ -47,14 +49,41 @@ export default function Finance() {
       {!visible ? (
         <Locked wall={isWall} />
       ) : (
-        <Routes>
-          <Route index element={<FinOverview />} />
-          <Route path="buchungen" element={<TxPage />} />
-          <Route path="belege" element={<Receipts />} />
-          <Route path="planen" element={<PlanPage />} />
-          <Route path="auswertung" element={<Navigate to="/finanzen" replace />} />
-        </Routes>
+        <>
+          <Routes>
+            <Route index element={<FinOverview />} />
+            <Route path="buchungen" element={<TxPage />} />
+            <Route path="belege" element={<Receipts />} />
+            <Route path="planen" element={<PlanPage />} />
+            <Route path="auswertung" element={<Navigate to="/finanzen" replace />} />
+          </Routes>
+          {/* Planen hat ein eigenes Plus (Fixkosten, Kategorie, Sparziel) */}
+          {!plan && <FinFab />}
+        </>
       )}
+    </>
+  );
+}
+
+/** Plus unten rechts: Ausgabe, Einnahme oder Beleg fotografieren */
+function FinFab() {
+  const [preset, setPreset] = useState<TxPreset | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const cam = useRef<HTMLInputElement>(null);
+  const { upload } = useReceiptUpload(setReceipt);
+  return (
+    <>
+      <Fab
+        label="Buchen"
+        actions={[
+          { label: 'Beleg fotografieren', icon: 'camera', onClick: () => cam.current?.click() },
+          { label: 'Einnahme', icon: 'plus', onClick: () => setPreset({ kind: 'income' }) },
+          { label: 'Ausgabe', icon: 'minus', onClick: () => setPreset({ kind: 'expense' }) },
+        ]}
+      />
+      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
+      {preset && <TxSheet preset={preset} onClose={() => setPreset(null)} />}
+      {receipt && <ReceiptSheet receipt={receipt} onClose={() => setReceipt(null)} />}
     </>
   );
 }
@@ -89,7 +118,6 @@ function TxPage() {
   const [kind, setKind] = useState<KindFilter>('all');
   const [cat, setCat] = useState<string | null>(() => params.get('kat'));
   const [open, setOpen] = useState<Tx | null>(null);
-  const [newTx, setNewTx] = useState(false);
   const catObj = (cats.data ?? []).find((c) => c.id === cat);
 
   const groups = useMemo(() => {
@@ -113,7 +141,6 @@ function TxPage() {
       <div className="quick-add">
         <Icon name="search" className="muted" />
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suchen (Text oder Betrag)" aria-label="Buchungen durchsuchen" />
-        <IconButton icon="plus" label="Buchung" variant="accent" size="small" onClick={() => setNewTx(true)} />
       </div>
       {range && (
         <button type="button" className="chip on" style={{ justifySelf: 'start' }} onClick={() => setParams({}, { replace: true })}>
@@ -174,7 +201,6 @@ function TxPage() {
         );
       })}
       {open && <TxSheet tx={open} onClose={() => setOpen(null)} />}
-      {newTx && <TxSheet onClose={() => setNewTx(false)} />}
     </div>
   );
 }

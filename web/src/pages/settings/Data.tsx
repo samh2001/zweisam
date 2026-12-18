@@ -7,7 +7,8 @@ import { useSession } from '../../lib/session';
 import { toast, toastError } from '../../lib/toast';
 import { bytes, when } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { Button, ErrorBox, Field, Help, Sheet, Skeleton } from '../../ui/kit';
+import { Button, ErrorBox, Field, Help, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
+import type { BackupSettings } from '@shared/settings';
 import { PasswordInput } from '../auth/PasswordInput';
 
 interface Integrations {
@@ -222,9 +223,172 @@ function ClaudeCard({ d }: { d: Integrations }) {
 // ---------------------------------------------------------------- Daten
 
 interface Backups {
-  backups: Array<{ name: string; size: number; createdAt: string }>;
+  backups: Array<{ name: string; size: number; createdAt: string; full: boolean }>;
   keepDays: number;
   lastAuto: string | null;
+  lastFull: string | null;
+  error: string | null;
+  next: string | null;
+  offsite: { last: string | null; error: string | null; hasPassword: boolean };
+}
+
+function saveBackup(patch: Partial<BackupSettings>, ok = 'Gespeichert') {
+  return act('PATCH', '/api/settings/household', { backup: patch }, { topics: ['settings', 'me', 'backups'], label: 'Sicherung', ok });
+}
+
+/** Sicherung: Zustand, Plan, Kopie auf zweiten Speicher, manuell sichern/herunterladen/wiederherstellen */
+function BackupCard({ b, refetch, onRestore }: { b?: Backups; refetch: () => void; onRestore: (r: { name?: string }) => void }) {
+  const { me } = useSession();
+  const plan = me.household.backup;
+  const [busy, setBusy] = useState<'db' | 'full' | 'test' | null>(null);
+  const [site, setSite] = useState({ url: plan?.offsite.url ?? '', user: plan?.offsite.user ?? '' });
+  const [pass, setPass] = useState('');
+  if (!plan) return null;
+  const run = async (full: boolean) => {
+    setBusy(full ? 'full' : 'db');
+    const r = await act('POST', '/api/backups', { full }, { topics: ['backups'], label: 'Sicherung', ok: full ? 'Vollständige Sicherung erstellt' : 'Sicherung erstellt' });
+    setBusy(null);
+    if (r.ok) refetch();
+  };
+  const saveSite = async (test: boolean) => {
+    setBusy('test');
+    const url = site.url.trim();
+    if (url !== plan.offsite.url || site.user.trim() !== plan.offsite.user) await saveBackup({ offsite: { enabled: true, url, user: site.user.trim() } }, 'Speicher gespeichert');
+    if (pass) {
+      await act('PUT', '/api/backups/offsite-password', { password: pass }, { topics: ['backups'], label: 'Passwort', silent: true });
+      setPass('');
+    }
+    if (test) await act('POST', '/api/backups/offsite-test', { copy: true }, { topics: ['backups'], label: 'Speicher prüfen', ok: 'Verbunden – Kopie abgelegt' });
+    setBusy(null);
+    refetch();
+  };
+  const ok = b && !b.error;
+  const fullN = b?.backups.filter((x) => x.full).length ?? 0;
+  return (
+    <div className="card col backup-card" style={{ gap: 14 }}>
+      <div className="row">
+        <span className={`backup-state${b?.error ? ' bad' : ok && b?.lastAuto ? ' good' : ''}`}>
+          <Icon name={b?.error ? 'alert' : 'hard-drive'} size={20} />
+        </span>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="strong">Sicherung</div>
+          <div className="small muted">
+            {b?.error ? `Fehler: ${b.error}` : b?.lastAuto ? `Zuletzt ${when(b.lastAuto)}` : 'Noch keine automatische Sicherung'}
+            {b?.next ? ` · nächste ${when(b.next)}` : !plan.auto ? ' · automatisch aus' : ''}
+          </div>
+        </div>
+        <Help>Sicherungen enthalten alle Daten beider Personen – auch private Einträge. Heruntergeladene Dateien bitte sicher aufbewahren. Bei einem Fehler kommt eine Benachrichtigung.</Help>
+      </div>
+
+      <ToggleRow label="Automatisch sichern" checked={plan.auto} onChange={(auto) => void saveBackup({ auto })} />
+      {plan.auto && (
+        <>
+          <Field label="Wie oft">
+            <Segmented<BackupSettings['every']>
+              full
+              value={plan.every}
+              onChange={(every) => void saveBackup({ every })}
+              options={[
+                { value: 'daily', label: 'Täglich' },
+                { value: 'twice', label: '2× täglich' },
+                { value: 'weekly', label: 'Sonntags' },
+              ]}
+            />
+          </Field>
+          <div className="form-grid">
+            <Field label="Uhrzeit">
+              <input className="input" type="time" value={plan.time} onChange={(e) => e.target.value && void saveBackup({ time: e.target.value })} />
+            </Field>
+            <Field label="Aufbewahren">
+              <select className="input" value={plan.keepDays} onChange={(e) => void saveBackup({ keepDays: Number(e.target.value) })}>
+                {[7, 14, 30, 60, 90, 180].map((d) => (
+                  <option key={d} value={d}>
+                    {d} Tage
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Mit Fotos, Belegen und Dokumenten" help="Die vollständige Sicherung ist größer und enthält zusätzlich alle hochgeladenen Dateien.">
+            <Segmented<BackupSettings['withFiles']>
+              full
+              value={plan.withFiles}
+              onChange={(withFiles) => void saveBackup({ withFiles })}
+              options={[
+                { value: 'off', label: 'Nie' },
+                { value: 'weekly', label: 'Wöchentlich' },
+                { value: 'monthly', label: 'Monatlich' },
+              ]}
+            />
+          </Field>
+        </>
+      )}
+
+      <div className="backup-sub">
+        <ToggleRow
+          label="Kopie auf zweitem Speicher"
+          sub={plan.offsite.enabled ? (b?.offsite.error ? `Fehler: ${b.offsite.error}` : b?.offsite.last ? `Zuletzt ${when(b.offsite.last)}` : 'Noch keine Kopie') : 'Schutz, falls der Server ausfällt'}
+          checked={plan.offsite.enabled}
+          onChange={(enabled) => void saveBackup({ offsite: { ...plan.offsite, enabled } })}
+          help="Jede Sicherung wird zusätzlich per WebDAV kopiert, z. B. auf eine Hetzner Storage Box (https://u12345.your-storagebox.de/zweisam) oder in eine Nextcloud. Den Ordner vorher dort anlegen. Ältere Kopien dort bei Bedarf selbst löschen."
+        />
+        {plan.offsite.enabled && (
+          <div className="col" style={{ gap: 10, marginTop: 10 }}>
+            <Field label="Adresse (WebDAV-Ordner)">
+              <input className="input" type="url" inputMode="url" value={site.url} onChange={(e) => setSite({ ...site, url: e.target.value })} placeholder="https://…" autoComplete="off" />
+            </Field>
+            <div className="form-grid">
+              <Field label="Benutzer">
+                <input className="input" value={site.user} onChange={(e) => setSite({ ...site, user: e.target.value })} autoComplete="off" autoCapitalize="off" />
+              </Field>
+              <Field label="Passwort">
+                <PasswordInput value={pass} onChange={setPass} autoComplete="new-password" placeholder={b?.offsite.hasPassword ? '•••••••• (gespeichert)' : undefined} />
+              </Field>
+            </div>
+            <Button icon="cloud-upload" loading={busy === 'test'} disabled={!site.url.trim().startsWith('https://')} onClick={() => void saveSite(true)}>
+              Speichern & prüfen
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className="row wrap">
+        <Button icon="save" loading={busy === 'db'} onClick={() => void run(false)}>
+          Jetzt sichern
+        </Button>
+        <a className="btn" href="/api/backup/full" download>
+          <Icon name="download" size={18} /> Herunterladen (mit Fotos)
+        </a>
+        <Button variant="ghost" icon="upload" onClick={() => onRestore({})}>
+          Wiederherstellen
+        </Button>
+      </div>
+      {(b?.backups.length ?? 0) > 0 && (
+        <details className="more">
+          <summary>
+            <Icon name="chevron-right" size={16} /> {b!.backups.length} Sicherungen auf dem Server{fullN ? ` · ${fullN} mit Fotos` : ''} · {plan.keepDays} Tage
+          </summary>
+          {b!.backups.map((x) => (
+            <div key={x.name} className="row small" style={{ padding: '4px 0' }}>
+              <Icon name={x.full ? 'image' : 'database'} size={15} className="muted" />
+              <span className="grow">
+                {when(x.createdAt)} · {bytes(x.size)}
+              </span>
+              <a href={`/api/backups/${encodeURIComponent(x.name)}`} download className="btn ghost small" aria-label="Herunterladen">
+                <Icon name="download" size={14} />
+              </a>
+              <Button size="small" variant="ghost" onClick={() => onRestore({ name: x.name })}>
+                Zurückspielen
+              </Button>
+            </div>
+          ))}
+          <Button size="small" variant="ghost" icon="image" loading={busy === 'full'} onClick={() => void run(true)}>
+            Mit Fotos sichern
+          </Button>
+        </details>
+      )}
+    </div>
+  );
 }
 
 export function DataSettings() {
@@ -236,58 +400,7 @@ export function DataSettings() {
   const [busy, setBusy] = useState(false);
   return (
     <div className="col" style={{ gap: 16 }}>
-      <div className="card col" style={{ gap: 10 }}>
-        <div className="row">
-          <Icon name="hard-drive" size={22} />
-          <span className="grow strong">Sicherung</span>
-          <Help>Der Server sichert jede Nacht automatisch. Sicherungen enthalten alle Daten beider Personen – auch private Einträge. Bitte heruntergeladene Dateien entsprechend sicher aufbewahren.</Help>
-        </div>
-        {b.data && (
-          <div className="small muted">
-            Letzte automatische Sicherung: {b.data.lastAuto ? when(b.data.lastAuto) : 'noch keine'} · aufbewahrt {b.data.keepDays} Tage
-          </div>
-        )}
-        <div className="row wrap">
-          <Button
-            icon="save"
-            loading={busy}
-            onClick={async () => {
-              setBusy(true);
-              const r = await act('POST', '/api/backups', {}, { topics: ['backups'], label: 'Sicherung', ok: 'Sicherung erstellt' });
-              setBusy(false);
-              if (r.ok) void b.refetch();
-            }}
-          >
-            Jetzt sichern
-          </Button>
-          <a className="btn" href="/api/backup/full" download>
-            <Icon name="download" size={18} /> Vollständig herunterladen (mit Fotos)
-          </a>
-          <Button variant="ghost" icon="upload" onClick={() => setRestore({})}>
-            Wiederherstellen
-          </Button>
-        </div>
-        {(b.data?.backups.length ?? 0) > 0 && (
-          <details className="more">
-            <summary>
-              <Icon name="chevron-right" size={16} /> {b.data!.backups.length} Sicherungen auf dem Server
-            </summary>
-            {b.data!.backups.map((x) => (
-              <div key={x.name} className="row small" style={{ padding: '4px 0' }}>
-                <span className="grow">
-                  {when(x.createdAt)} · {bytes(x.size)}
-                </span>
-                <a href={`/api/backups/${encodeURIComponent(x.name)}`} download className="btn ghost small">
-                  <Icon name="download" size={14} />
-                </a>
-                <Button size="small" variant="ghost" onClick={() => setRestore({ name: x.name })}>
-                  Zurückspielen
-                </Button>
-              </div>
-            ))}
-          </details>
-        )}
-      </div>
+      <BackupCard b={b.data} refetch={() => void b.refetch()} onRestore={setRestore} />
 
       <div className="card col" style={{ gap: 10 }}>
         <div className="row">

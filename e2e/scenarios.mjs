@@ -59,8 +59,8 @@ export async function runScenarios(c) {
     await go(B, '/aufgaben');
     await actAs(W, 'Alex');
     await go(W, '/aufgaben');
-    await W.getByLabel('Neue Aufgabe').fill('Fenster putzen');
-    await W.getByLabel('Neue Aufgabe').press('Enter');
+    await W.getByRole('textbox', { name: 'Neue Aufgabe' }).fill('Fenster putzen');
+    await W.getByRole('textbox', { name: 'Neue Aufgabe' }).press('Enter');
     await B.locator('.list-item', { hasText: 'Fenster putzen' }).waitFor({ timeout: 6000 });
   });
 
@@ -82,7 +82,7 @@ export async function runScenarios(c) {
 
   await check('Scanner stört Texteingabe nicht', async () => {
     await go(W, '/aufgaben');
-    const inp = W.getByLabel('Neue Aufgabe');
+    const inp = W.getByRole('textbox', { name: 'Neue Aufgabe' });
     await inp.click();
     await inp.pressSequentially('Müll', { delay: 90 });
     await W.waitForTimeout(400); // realistische Pause zwischen Tippen und Scannen
@@ -174,7 +174,7 @@ export async function runScenarios(c) {
   console.log('\nAufgaben');
   await check('Wiederkehrende Aufgabe zuweisen, abhaken, neu bereitstellen', async () => {
     await go(A, '/aufgaben');
-    await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
+    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
     const sh = A.locator('.sheet').last();
     await sh.getByRole('textbox', { name: 'Titel' }).fill('Blumen gießen');
     await shot(A, 'handy-assistent-aufgabe');
@@ -206,7 +206,7 @@ export async function runScenarios(c) {
 
   await check('Private Aufgabe ist für die andere Person unsichtbar', async () => {
     await go(A, '/aufgaben');
-    await A.getByRole('button', { name: 'Aufgabe mit Details' }).click();
+    await A.getByRole('button', { name: 'Neue Aufgabe' }).click();
     const sh = A.locator('.sheet').last();
     await sh.getByRole('textbox', { name: 'Titel' }).fill('Geschenk für Sam besorgen');
     await wizNext(sh);
@@ -222,6 +222,24 @@ export async function runScenarios(c) {
     assert((await B.getByText('Geschenk für Sam').count()) === 0, 'B sieht private Aufgabe in der Oberfläche');
     await go(W, '/aufgaben');
     assert((await W.getByText('Geschenk für Sam').count()) === 0, 'Wand zeigt private Aufgabe');
+  });
+
+  await check('Aufgabe ablehnen → geht mit Grund an Alex zurück', async () => {
+    const t = (await api(A, 'POST', '/api/tasks', { title: 'Reifen wechseln', assignee: ids.b })).json;
+    await go(B, '/aufgaben');
+    await B.locator('.list-item', { hasText: 'Reifen wechseln' }).click();
+    const sh = B.locator('.sheet').last();
+    await sh.getByRole('button', { name: 'Mehr' }).click();
+    await B.getByRole('menuitem', { name: 'Ablehnen' }).click();
+    const dec = B.locator('.sheet', { hasText: 'Aufgabe ablehnen' });
+    await dec.getByRole('button', { name: 'Keine Zeit' }).click();
+    await dec.getByRole('button', { name: 'Ablehnen' }).click();
+    await dec.waitFor({ state: 'detached' });
+    await go(A, '/aufgaben');
+    await A.locator('.list-item', { hasText: 'Reifen wechseln' }).getByText(/abgelehnt von Sam/).waitFor({ timeout: 6000 });
+    const r = (await api(A, 'GET', `/api/tasks/${t.id}`)).json?.task;
+    assert(r.assignee === ids.a && r.declined?.reason === 'Keine Zeit', `nach Ablehnen ${JSON.stringify({ a: r.assignee, d: r.declined })}`);
+    await shot(A, 'handy-aufgabe-abgelehnt');
   });
 
   console.log('\nGute Nudel Board');
@@ -288,7 +306,8 @@ export async function runScenarios(c) {
 
   await check('Chat: Zeichnung malen (Farbe, Rückgängig) und senden', async () => {
     await go(A, '/chat');
-    await A.getByRole('button', { name: 'Zeichnen' }).click();
+    await A.getByRole('button', { name: 'Anhängen' }).click();
+    await A.getByRole('menuitem', { name: 'Zeichnen' }).click();
     const cv = A.locator('.draw-live');
     await cv.waitFor();
     const b = await cv.boundingBox();
@@ -317,9 +336,38 @@ export async function runScenarios(c) {
       'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHklEQVR4nGP8z8DAQApgIkn1qIZRDaMaRjUMKw0ANGQBH2V6OlYAAAAASUVORK5CYII=',
       'base64',
     );
-    await A.locator('.chat-compose input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: png });
+    const chooser = A.waitForEvent('filechooser');
+    await A.getByRole('button', { name: 'Anhängen' }).click();
+    await A.getByRole('menuitem', { name: 'Fotos & Videos' }).click();
+    await (await chooser).setFiles({ name: 'foto.png', mimeType: 'image/png', buffer: png });
     await B.locator('.msg.theirs .bubble.media:not(.drawing) img').last().waitFor({ timeout: 10000 });
     await shot(B, 'handy-chat');
+  });
+
+  await check('Chat: Ja/Nein-Abstimmung, Verweis auf Aufgabe im Chat erledigen', async () => {
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Anhängen' }).click();
+    await A.getByRole('menuitem', { name: 'Abstimmung' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('textbox', { name: 'Frage' }).fill('Pizza heute?');
+    await sh.getByRole('button', { name: 'Abstimmung senden' }).click();
+    await sh.waitFor({ state: 'detached' });
+    const poll = B.getByRole('group', { name: 'Abstimmung: Pizza heute?' });
+    await poll.waitFor({ timeout: 6000 });
+    await poll.getByRole('button', { name: 'Ja' }).click();
+    await A.getByRole('group', { name: 'Abstimmung: Pizza heute?' }).getByText('1 Stimme').waitFor({ timeout: 6000 });
+    const t = (await api(A, 'POST', '/api/tasks', { title: 'Keller aufräumen', assignee: ids.b })).json;
+    await A.getByRole('button', { name: 'Anhängen' }).click();
+    await A.getByRole('menuitem', { name: 'Aufgabe' }).click();
+    const pk = A.locator('.sheet').last();
+    await pk.getByRole('button', { name: /Keller aufräumen/ }).click();
+    const card = B.locator('.ref-card', { hasText: 'Keller aufräumen' });
+    await card.waitFor({ timeout: 6000 });
+    await shot(B, 'handy-chat-abstimmung');
+    await card.getByRole('button', { name: 'Erledigt' }).click();
+    await A.locator('.ref-card.state-done', { hasText: 'Keller aufräumen' }).waitFor({ timeout: 6000 });
+    const done = (await api(B, 'GET', `/api/tasks/${t.id}`)).json?.task;
+    assert(done?.status === 'done', `Aufgabe ${done?.status}`);
   });
 
   console.log('\nBedienung');
@@ -419,7 +467,8 @@ export async function runScenarios(c) {
     fs.writeFileSync(receipt, Buffer.from(png.split(',')[1], 'base64'));
     await go(A, '/finanzen');
     const chooser = A.waitForEvent('filechooser');
-    await A.getByRole('button', { name: 'Beleg fotografieren' }).click();
+    await A.getByRole('button', { name: 'Buchen' }).click();
+    await A.getByRole('menuitem', { name: 'Beleg fotografieren' }).click();
     await (await chooser).setFiles(receipt);
     const sh = A.locator('.sheet', { hasText: 'Beleg prüfen' });
     await sh.waitFor({ timeout: 10000 });
@@ -694,6 +743,49 @@ export async function runScenarios(c) {
     await go(A, '/einstellungen/design');
     await A.getByRole('button', { name: 'Standard wiederherstellen' }).click();
     await waitFor(async () => (await barLabels(A)).includes('Kalender'), { timeout: 5000, msg: 'Standard nicht wiederhergestellt' });
+  });
+
+  await check('Startseite wählen, Plus unten rechts: Schnell hinzufügen → Einkauf', async () => {
+    await go(A, '/einstellungen/profil');
+    await A.getByRole('combobox', { name: /Startseite/ }).selectOption({ label: 'Kalender' });
+    await waitFor(async () => (await api(A, 'GET', '/api/me')).json?.startPage === 'calendar', { timeout: 5000, msg: 'Startseite nicht gespeichert' });
+    await A.evaluate(() => sessionStorage.clear());
+    await go(A, '/');
+    await A.waitForURL(/\/kalender$/, { timeout: 6000 });
+    await A.locator('.bottom-nav').getByRole('link', { name: /Übersicht/ }).click();
+    await A.locator('.dash').waitFor();
+    assert(new URL(A.url()).pathname === '/', `Übersicht nicht erreichbar: ${A.url()}`);
+    await A.getByRole('button', { name: 'Schnell hinzufügen' }).click();
+    await A.getByRole('menuitem', { name: 'Einkauf' }).click();
+    await A.waitForURL(/\/einkauf/, { timeout: 6000 });
+    await waitFor(async () => A.evaluate(() => document.activeElement?.id === 'shop-quick'), { timeout: 4000, msg: 'Eingabe nicht bereit' });
+    await go(A, '/einstellungen/profil');
+    await A.getByRole('combobox', { name: /Startseite/ }).selectOption({ label: 'Übersicht' });
+    await waitFor(async () => (await api(A, 'GET', '/api/me')).json?.startPage === null, { timeout: 5000, msg: 'Startseite nicht zurückgesetzt' });
+  });
+
+  await check('KI-Assistent verbinden: Zugang anlegen, KI legt Aufgabe an, trennen sperrt', async () => {
+    await go(A, '/einstellungen/ki');
+    await A.getByRole('button', { name: 'Assistent verbinden' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('button', { name: 'Zugang erstellen' }).click();
+    const made = A.locator('.sheet', { hasText: 'Zugang erstellt' });
+    const url = (await made.locator('.ai-url code').innerText()).trim();
+    assert(/\/mcp\/zwk_[A-Za-z0-9_-]{20,}$/.test(url), `Adresse ${url}`);
+    await shot(A, 'handy-ki-zugang');
+    await made.getByRole('button', { name: 'Fertig' }).click();
+    const rpc = (method, params) =>
+      A.request.fetch(url, { method: 'POST', data: { jsonrpc: '2.0', id: 1, method, params }, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, failOnStatusCode: false });
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+    assert(init.status() === 200, `initialize ${init.status()}`);
+    const call = await (await rpc('tools/call', { name: 'aufgabe_anlegen', arguments: { titel: 'Von der KI angelegt', fuer: 'Sam' } })).json();
+    assert(!call.result?.isError, `Werkzeug: ${JSON.stringify(call).slice(0, 300)}`);
+    await go(B, '/aufgaben');
+    await B.locator('.list-item', { hasText: 'Von der KI angelegt' }).waitFor({ timeout: 6000 });
+    await go(A, '/einstellungen/ki');
+    await A.getByRole('button', { name: 'Trennen' }).first().click();
+    await A.locator('.sheet', { hasText: 'trennen?' }).getByRole('button', { name: 'Trennen' }).click();
+    await waitFor(async () => (await rpc('ping', {})).status() === 401, { timeout: 5000, msg: 'Zugang nach Trennen noch aktiv' });
   });
 
   await check('Rezept anlegen: Titel tippen ohne Fokusverlust, Zutaten eintippen und einfügen, Schritte', async () => {

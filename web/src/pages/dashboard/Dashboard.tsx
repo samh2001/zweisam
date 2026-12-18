@@ -7,6 +7,8 @@ import { act } from '../../lib/actions';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useModules } from '../../shell/Shell';
+import { useNavigate } from 'react-router-dom';
+import { Fab } from '../../ui/Fab';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
 import { WIDGET_COMPONENTS, useNow, useWeather, weatherIcon } from './widgets';
@@ -83,6 +85,7 @@ export default function Dashboard() {
   const { isWall, me } = useSession();
   const q = useApi<Layouts>(['layouts'], '/api/layouts');
   const modules = useModules();
+  const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const [scope, setScope] = useState<'shared' | 'personal'>('personal');
   const [draft, setDraft] = useState<WidgetConfig[] | null>(null);
@@ -356,6 +359,17 @@ export default function Dashboard() {
             update(settings.id, p);
             setSettings(null);
           }}
+        />
+      )}
+      {!isWall && !editing && (
+        <Fab
+          label="Schnell hinzufügen"
+          actions={[
+            { label: 'Notiz', icon: 'sticky-note', onClick: () => nav('/pinnwand?neu=1'), hidden: !modules.includes('board') },
+            { label: 'Einkauf', icon: 'shopping-cart', onClick: () => nav('/einkauf?neu=1'), hidden: !modules.includes('shopping') },
+            { label: 'Termin', icon: 'calendar', onClick: () => nav('/kalender?neu=1'), hidden: !modules.includes('calendar') },
+            { label: 'Aufgabe', icon: 'check-circle', onClick: () => nav('/aufgaben?neu=1'), hidden: !modules.includes('tasks') },
+          ]}
         />
       )}
     </>

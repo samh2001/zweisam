@@ -12,6 +12,7 @@ import { toast, toastError } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
 import { Glyph } from '../../ui/Glyph';
+import { Fab } from '../../ui/Fab';
 import { Button, Empty, Field, Help, IconButton, NumInput, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
 
 export function useDishes() {
@@ -22,7 +23,7 @@ const portions = (n: number) => (n === 1 ? 'Portion' : 'Portionen');
 
 // ---------------------------------------------------------------- Sammlung
 
-export function RecipeLibrary() {
+export function RecipeLibrary({ openId, onOpened }: { openId?: string | null; onOpened?: () => void } = {}) {
   const dishes = useDishes();
   const [q, setQ] = useState('');
   const [tag, setTag] = useState<string | null>(null);
@@ -36,6 +37,14 @@ export function RecipeLibrary() {
       (tag === null || (tag === '♥' ? d.favorite : d.tags.includes(tag))) &&
       (!s || d.name.toLowerCase().includes(s) || d.tags.some((t) => t.toLowerCase().includes(s)) || d.ingredients.some((i) => i.name.toLowerCase().includes(s))),
   );
+  // Verweis öffnen, sobald die Rezepte geladen sind
+  useEffect(() => {
+    if (!openId || !dishes.data) return;
+    const d = dishes.data.find((x) => x.id === openId);
+    if (d) setView(d);
+    else toast('Rezept nicht gefunden', { kind: 'error' });
+    onOpened?.();
+  }, [openId, dishes.data, onOpened]);
   // nach dem Speichern die frische Fassung zeigen
   const current = view ? (all.find((d) => d.id === view.id) ?? view) : null;
   return (
@@ -64,10 +73,6 @@ export function RecipeLibrary() {
       )}
       {dishes.isLoading && <Skeleton rows={4} />}
       <div className="recipe-grid">
-        <button type="button" className="add-tile recipe-add" onClick={() => setEdit('new')}>
-          <Icon name="plus" size={26} />
-          Neues Rezept
-        </button>
         {list.map((d) => (
           <RecipeCard key={d.id} d={d} onOpen={() => setView(d)} />
         ))}
@@ -76,6 +81,7 @@ export function RecipeLibrary() {
         <Empty icon="chef-hat" title="Euer Kochbuch ist noch leer" />
       )}
       {dishes.data && all.length > 0 && !list.length && <Empty icon="search" title="Nichts gefunden" />}
+      <Fab label="Neues Rezept" onClick={() => setEdit('new')} />
       {current && !edit && <RecipeView dish={current} onClose={() => setView(null)} onEdit={() => setEdit(current)} />}
       {edit && (
         <RecipeEditor

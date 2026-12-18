@@ -1,6 +1,8 @@
 /**
  * Sicherungen.
- *  - Täglich automatisch: Datenbank-Schnappschuss (gzip) in DATA_DIR/backups, ältere werden nach N Tagen gelöscht.
+ *  - Automatisch nach Plan (Einstellungen → Daten & Sicherung): Datenbank-Schnappschuss (gzip) in DATA_DIR/backups,
+ *    wöchentlich/monatlich zusätzlich eine vollständige Sicherung mit allen Dateien (ZIP); ältere werden nach N Tagen gelöscht.
+ *  - Optional eine Kopie auf einen zweiten Speicher (WebDAV, z. B. Hetzner Storage Box oder Nextcloud).
  *  - Auf Wunsch: vollständige Sicherung als ZIP (Datenbank + alle hochgeladenen Dateien) zum Herunterladen.
  *  - Wiederherstellen aus .db, .db.gz oder .zip (Prüfung: eigene App, Schema nicht neuer als dieses Programm).
  */
@@ -12,14 +14,28 @@ import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { config } from '../config';
 import { closeDb, db, dbPath, nowIso } from '../db/db';
 import { MIGRATIONS } from '../db/schema';
+import { isoWeekday, parseTime } from '@shared/dates';
+import type { BackupSettings } from '@shared/settings';
+
+/** Zeitpunkte (Minuten des Tages) der automatischen Sicherung heute */
+export function backupSlots(b: BackupSettings, date: string): number[] {
+  if (!b.auto) return [];
+  const t = /^\d{2}:\d{2}$/.test(b.time) ? parseTime(b.time) : 210;
+  if (b.every === 'weekly') return isoWeekday(date) === 7 ? [t] : [];
+  if (b.every === 'twice') return [t, (t + 720) % 1440].sort((x, y) => x - y);
+  return [t];
+}
 
 export interface BackupInfo {
   name: string;
   size: number;
   createdAt: string;
+  /** mit allen Dateien (ZIP) */
+  full: boolean;
 }
 
-const NAME_RE = /^zweisam-\d{8}-\d{6}(-[a-z]+)?\.db\.gz$/;
+const NAME_RE = /^zweisam-\d{8}-\d{6}(-[a-z]+)?\.(db\.gz|zip)$/;
+const isFull = (n: string) => n.endsWith('.zip');
 
 function stamp(d = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -40,7 +56,15 @@ export async function createBackup(label = ''): Promise<BackupInfo> {
   fs.unlinkSync(tmp);
   const file = path.join(config.backupDir, `${base}.db.gz`);
   fs.writeFileSync(file, gz, { mode: 0o600 });
-  return { name: path.basename(file), size: gz.length, createdAt: nowIso() };
+  return { name: path.basename(file), size: gz.length, createdAt: nowIso(), full: false };
+}
+
+/** Vollständige Sicherung (Datenbank + Dateien) als ZIP auf dem Server ablegen */
+export async function createFullBackup(label = ''): Promise<BackupInfo> {
+  const buf = await fullBackupZip();
+  const file = path.join(config.backupDir, `zweisam-${stamp()}${label ? `-${label}` : ''}.zip`);
+  fs.writeFileSync(file, buf, { mode: 0o600 });
+  return { name: path.basename(file), size: buf.length, createdAt: nowIso(), full: true };
 }
 
 export function listBackups(): BackupInfo[] {
@@ -50,7 +74,7 @@ export function listBackups(): BackupInfo[] {
     .filter((n) => NAME_RE.test(n))
     .map((n) => {
       const st = fs.statSync(path.join(config.backupDir, n));
-      return { name: n, size: st.size, createdAt: st.mtime.toISOString() };
+      return { name: n, size: st.size, createdAt: st.mtime.toISOString(), full: isFull(n) };
     })
     .sort((a, b) => b.name.localeCompare(a.name));
 }
@@ -64,8 +88,62 @@ export function backupPath(name: string): string | null {
 export function pruneBackups(keepDays = config.backupKeepDays) {
   const limit = Date.now() - keepDays * 86400_000;
   const all = listBackups();
-  // Immer mindestens die letzten 3 behalten
-  for (const b of all.slice(3)) if (Date.parse(b.createdAt) < limit) fs.rmSync(path.join(config.backupDir, b.name), { force: true });
+  // Immer mindestens die letzten 3 Datenbank- und die letzten 2 vollständigen Sicherungen behalten
+  const dbs = all.filter((b) => !b.full);
+  const zips = all.filter((b) => b.full);
+  for (const b of [...dbs.slice(3), ...zips.slice(2)]) if (Date.parse(b.createdAt) < limit) fs.rmSync(path.join(config.backupDir, b.name), { force: true });
+}
+
+// ---------------------------------------------------------------- Kopie auf zweiten Speicher (WebDAV)
+
+export interface Offsite {
+  url: string;
+  user: string;
+  pass: string;
+}
+
+function davUrl(base: string, name: string) {
+  return `${base.replace(/\/+$/, '')}/${encodeURIComponent(name)}`;
+}
+function davHeaders(o: Offsite): Record<string, string> {
+  return o.user || o.pass ? { Authorization: `Basic ${Buffer.from(`${o.user}:${o.pass}`).toString('base64')}` } : {};
+}
+function davError(status: number) {
+  if (status === 401 || status === 403) return 'Zugangsdaten abgelehnt';
+  if (status === 404 || status === 409) return 'Ordner nicht gefunden – bitte zuerst auf dem Speicher anlegen';
+  if (status === 507) return 'Speicher voll';
+  return `Speicher antwortet mit Fehler ${status}`;
+}
+
+/** Datei hochladen (PUT). Wirft mit verständlicher Meldung. */
+export async function uploadOffsite(o: Offsite, file: string) {
+  const name = path.basename(file);
+  const body = fs.readFileSync(file);
+  let r: Response;
+  try {
+    r = await fetch(davUrl(o.url, name), {
+      method: 'PUT',
+      headers: { ...davHeaders(o), 'Content-Type': 'application/octet-stream', 'Content-Length': String(body.length) },
+      body,
+      signal: AbortSignal.timeout(10 * 60_000),
+    });
+  } catch (e) {
+    throw new Error(`Speicher nicht erreichbar (${(e as Error).message})`);
+  }
+  if (!r.ok) throw new Error(davError(r.status));
+}
+
+/** Verbindung prüfen: kleine Testdatei schreiben und wieder löschen */
+export async function testOffsite(o: Offsite) {
+  const url = davUrl(o.url, '.zweisam-test');
+  let r: Response;
+  try {
+    r = await fetch(url, { method: 'PUT', headers: { ...davHeaders(o), 'Content-Type': 'text/plain' }, body: 'ok', signal: AbortSignal.timeout(20_000) });
+  } catch (e) {
+    throw new Error(`Speicher nicht erreichbar (${(e as Error).message})`);
+  }
+  if (!r.ok) throw new Error(davError(r.status));
+  await fetch(url, { method: 'DELETE', headers: davHeaders(o), signal: AbortSignal.timeout(20_000) }).catch(() => undefined);
 }
 
 /** Vollständige Sicherung (Datenbank + Dateien) als ZIP-Puffer. */

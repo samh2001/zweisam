@@ -89,16 +89,26 @@ export function sniffMedia(buf: Buffer): string | null {
   if (m && m !== 'application/pdf') return m;
   if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
     const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand === 'M4A ' || brand === 'M4B ') return 'audio/mp4';
     return brand === 'qt  ' ? 'video/quicktime' : 'video/mp4';
   }
   if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
+  return null;
+}
+
+/** Sprachnachricht: Container (WebM/MP4) als Ton speichern, damit Browser ihn als Audio abspielen */
+function asAudio(mime: string): string | null {
+  if (mime.startsWith('audio/')) return mime;
+  if (mime === 'video/webm') return 'audio/webm';
+  if (mime === 'video/mp4' || mime === 'video/quicktime') return 'audio/mp4';
   return null;
 }
 
 /** Upload direkt auf die Platte schreiben (kein ganzer Puffer im Speicher), Typ an den ersten Bytes prüfen. */
 export async function storeMediaStream(
   stream: NodeJS.ReadableStream & { truncated?: boolean },
-  opts: { name?: string | null; ownerId?: string | null },
+  opts: { name?: string | null; ownerId?: string | null; audio?: boolean },
 ): Promise<StoredFile> {
   const id = uuid().replace(/-/g, '');
   const p = filePath(id);
@@ -117,9 +127,10 @@ export async function storeMediaStream(
     }
     await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
     if (stream.truncated) throw badRequest(`Datei ist größer als ${Math.round(CHAT_MAX / 1024 / 1024)} MB`, 'file_too_large');
-    const mime = sniffMedia(head);
-    if (!mime) throw badRequest('Nur Bilder (JPG, PNG, WebP, GIF) und Videos (MP4, MOV, WebM)', 'file_type');
-    if (!mime.startsWith('video/') && size > MAX_FILE) throw badRequest('Bild ist größer als 15 MB', 'file_too_large');
+    const sniffed = sniffMedia(head);
+    const mime = opts.audio ? (sniffed ? asAudio(sniffed) : null) : sniffed?.startsWith('audio/') ? null : sniffed;
+    if (!mime) throw badRequest(opts.audio ? 'Sprachnachricht hat ein unbekanntes Format' : 'Nur Bilder (JPG, PNG, WebP, GIF) und Videos (MP4, MOV, WebM)', 'file_type');
+    if (mime.startsWith('image/') && size > MAX_FILE) throw badRequest('Bild ist größer als 15 MB', 'file_too_large');
     fs.renameSync(tmp, p);
     const name = opts.name ? path.basename(opts.name).slice(0, 160) : null;
     const sha = hash.digest('hex');

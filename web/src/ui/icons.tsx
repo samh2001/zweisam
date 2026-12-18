@@ -6,6 +6,13 @@ import {
   Aperture,
   Flashlight,
   ZoomIn,
+  Mic,
+  Vote,
+  Bot,
+  Tag,
+  ThumbsDown,
+  CloudUpload,
+  MessageSquareShare,
   Activity,
   Puzzle,
   Plug,
@@ -507,6 +514,13 @@ export const ICONS: Record<string, LucideIcon> = {
   'aperture': Aperture,
   'flashlight': Flashlight,
   'zoom-in': ZoomIn,
+  mic: Mic,
+  vote: Vote,
+  bot: Bot,
+  tag: Tag,
+  'thumbs-down': ThumbsDown,
+  'cloud-upload': CloudUpload,
+  'share-chat': MessageSquareShare,
 };
 
 /** Auswahl für Symbol-Picker (Kategorien, Formulare, Countdowns …) */

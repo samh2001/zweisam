@@ -16,6 +16,8 @@ import { Icon, PICKABLE } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
 import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
+import { Fab } from '../../ui/Fab';
+import { useNewParam } from '../../lib/deeplink';
 
 const PIN_COLORS = ['yellow', 'pink', 'blue', 'green', 'orange', 'purple', 'white'];
 const PIN_HEX: Record<string, string> = { yellow: '#fff3a8', pink: '#ffd6e3', blue: '#d4e7ff', green: '#d6f2dc', orange: '#ffe0c2', purple: '#e6dcff', white: '#ffffff' };
@@ -37,6 +39,11 @@ export function nextDate(c: Countdown, t0 = today()): { date: string; days: numb
     if (d >= t0) return { date: d, days: diffDays(t0, d), years: y - o.y };
   }
   return { date: c.date, days: 0, years: null };
+}
+
+function NewParam({ run }: { run: () => void }) {
+  useNewParam(run);
+  return null;
 }
 
 export default function Board() {
@@ -81,29 +88,17 @@ function Pins() {
     <div className="col" style={{ gap: 14 }}>
       {q.isLoading && <Skeleton rows={4} />}
       {q.data && !list.length && (
-        <Empty
-          icon="sticky-note"
-          title="Die Pinnwand ist leer"
-          action={
-            <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-              Notiz
-            </Button>
-          }
-        >
+        <Empty icon="sticky-note" title="Die Pinnwand ist leer">
           Notizen, Fotos und Zettel für euch beide.
         </Empty>
       )}
       <div className="pins">
-        {list.length > 0 && (
-          <button type="button" className="add-tile" onClick={() => setEdit('new')} aria-label="Notiz">
-            <Icon name="plus" size={26} />
-            <span>Neue Notiz</span>
-          </button>
-        )}
         {list.map((p, i) => (
           <PinCard key={p.id} p={p} rot={((i * 37) % 5) - 2} onOpen={() => setEdit(p)} author={person(p.authorId)?.name} forName={person(p.forUser)?.name} />
         ))}
       </div>
+      <Fab label="Neue Notiz" onClick={() => setEdit('new')} />
+      <NewParam run={() => setEdit('new')} />
       {edit && <PinSheet pin={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
     </div>
   );
@@ -249,25 +244,11 @@ function Countdowns() {
     <div className="col" style={{ gap: 14 }}>
       {q.isLoading && <Skeleton rows={3} />}
       {q.data && !list.length && (
-        <Empty
-          icon="party-popper"
-          title="Keine Countdowns"
-          action={
-            <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-              Countdown
-            </Button>
-          }
-        >
+        <Empty icon="party-popper" title="Keine Countdowns">
           Geburtstage, Urlaub, Jahrestage …
         </Empty>
       )}
       <div className="cd-grid">
-        {list.length > 0 && (
-          <button type="button" className="add-tile" onClick={() => setEdit('new')} aria-label="Countdown">
-            <Icon name="plus" size={26} />
-            <span>Neuer Countdown</span>
-          </button>
-        )}
         {list.map(({ c, n }) => (
           <button key={c.id} type="button" className="card cd-card" style={{ '--pc': c.color } as CSSProperties} onClick={() => setEdit(c)}>
             <span className="form-ico" style={{ '--fc': c.color } as CSSProperties}>
@@ -301,6 +282,7 @@ function Countdowns() {
           </div>
         </details>
       )}
+      <Fab label="Neuer Countdown" onClick={() => setEdit('new')} />
       {edit && <CountdownSheet cd={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
     </div>
   );
@@ -421,7 +403,6 @@ function Documents() {
       <div className="quick-add">
         <Icon name="search" className="muted" />
         <input placeholder="Dokumente durchsuchen …" aria-label="Suchen" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <IconButton icon="upload" label="Hochladen" variant="accent" size="small" onClick={() => setEdit('new')} />
       </div>
       {q.isLoading && <Skeleton rows={4} />}
       {q.data && !list.length && <Empty icon="file-text" title="Keine Dokumente">Versicherungen, Verträge, Garantien – griffbereit für beide.</Empty>}
@@ -457,6 +438,7 @@ function Documents() {
           </div>
         </section>
       ))}
+      <Fab label="Dokument hochladen" icon="upload" onClick={() => setEdit('new')} />
       {edit && <DocSheet doc={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
     </div>
   );

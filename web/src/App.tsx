@@ -1,17 +1,17 @@
 /** Einstieg: Einrichtung → Anmeldung → App. Routen der Module. */
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { useQuery } from '@tanstack/react-query';
 import type { Me } from '@shared/types';
 import { ApiError, get, onApiEvent } from './lib/api';
 import { makePersister, qc, shouldPersist } from './lib/query';
-import { SessionProvider } from './lib/session';
+import { SessionProvider, useSession } from './lib/session';
 import { startSync, stopSync } from './lib/sync';
 import { clearOutbox } from './lib/outbox';
 import { applyTheme } from './lib/theme';
-import { defaultDesign } from '@shared/settings';
-import { Shell } from './shell/Shell';
+import { MODULES, defaultDesign } from '@shared/settings';
+import { Shell, useModules } from './shell/Shell';
 import { ConfirmHost, Toasts } from './ui/kit';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Login } from './pages/auth/Login';
@@ -158,9 +158,10 @@ function Gate() {
   }
   return (
     <SessionProvider me={meData}>
+      <StartedFlag />
       <Routes>
         <Route element={<Shell />}>
-          <Route index element={<Dashboard />} />
+          <Route index element={<Home />} />
           <Route path="kalender" element={<Lazy el={<Calendar />} />} />
           <Route path="aufgaben" element={<Lazy el={<Tasks />} />} />
           <Route path="einkauf" element={<Lazy el={<Shopping />} />} />
@@ -218,3 +219,32 @@ export async function logoutAndClear() {
 }
 
 export { ConfirmHost };
+
+/** Startseite: beim Öffnen der App einmal zur gewählten Seite springen (danach führt „Übersicht“ wieder zur Übersicht) */
+const STARTED = 'zw.started';
+const BOOT = Date.now();
+function Home() {
+  const { me, isWall } = useSession();
+  const modules = useModules();
+  const nav = useNavigate();
+  const [initial] = useState(() => {
+    if (isWall || sessionStorage.getItem(STARTED)) return false;
+    sessionStorage.setItem(STARTED, '1');
+    return true;
+  });
+  const target = me.startPage && modules.includes(me.startPage) ? MODULES[me.startPage].path : null;
+  const [go] = useState(() => (initial ? target : null));
+  useEffect(() => {
+    // Zwischenspeicher war älter als die Wahl (z. B. am anderen Gerät geändert) → mit frischen Daten kurz nach dem Start noch springen
+    if (initial && !go && target && Date.now() - BOOT < 5000) nav(target, { replace: true });
+  }, [initial, go, target, nav]);
+  if (go) return <Navigate to={go} replace />;
+  return <Dashboard />;
+}
+function StartedFlag() {
+  // erst nach dem ersten Zeichnen setzen, damit Home beim Start noch springen kann
+  useEffect(() => {
+    sessionStorage.setItem(STARTED, '1');
+  }, []);
+  return null;
+}

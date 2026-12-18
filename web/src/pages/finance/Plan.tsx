@@ -14,6 +14,7 @@ import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Avatar, Button, COLORS, Chips, Empty, Field, IconButton, IconPick, MoneyInput, PersonPicker, Progress, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
+import { Fab } from '../../ui/Fab';
 import { SplitEditor } from './TxSheet';
 import { useCategories, useGoals, useRecurring, useSummary, type GoalEntry } from './fin';
 
@@ -32,11 +33,8 @@ export function RecurringList() {
     <div className="col" style={{ gap: 12 }}>
       <div className="row">
         {monthly > 0 && <div className="small muted">ca. {money(Math.round(monthly))} pro Monat</div>}
-        <span className="spacer" />
-        <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-          Fixkosten
-        </Button>
       </div>
+      <Fab label="Neue Fixkosten" onClick={() => setEdit('new')} />
       {q.isLoading && <Skeleton rows={3} />}
       {q.data && list.length === 0 && (
         <Empty icon="repeat" title="Keine Fixkosten">
@@ -215,10 +213,8 @@ export function Budgets() {
         <Button size="small" variant="ghost" onClick={() => setShowAll(!showAll)}>
           {showAll ? 'Nur aktive' : 'Alle zeigen'}
         </Button>
-        <Button icon="plus" onClick={() => setEdit('new')}>
-          Kategorie
-        </Button>
       </div>
+      <Fab label="Neue Kategorie" onClick={() => setEdit('new')} />
       {cats.isLoading && <Skeleton rows={4} />}
       {list.map((c) => {
         const spent = spentOf(c.id);
@@ -317,14 +313,12 @@ export function Goals() {
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="row">
-        <Button size="small" variant="ghost" onClick={() => setArchived(!archived)}>
+        <span className="spacer" />
+        <Button size="small" variant="ghost" icon={archived ? undefined : 'archive'} onClick={() => setArchived(!archived)}>
           {archived ? 'Aktuelle Ziele' : 'Archiv'}
         </Button>
-        <span className="spacer" />
-        <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
-          Sparziel
-        </Button>
       </div>
+      <Fab label="Neues Sparziel" onClick={() => setEdit('new')} />
       {q.isLoading && <Skeleton rows={2} />}
       {q.data && list.length === 0 && <Empty icon="piggy-bank" title={archived ? 'Archiv ist leer' : 'Noch kein Sparziel'} />}
       <div className="goal-grid">

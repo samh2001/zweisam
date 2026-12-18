@@ -14,7 +14,7 @@ import { dayLabel, greeting, greetingEmoji, householdTz, money, today } from '..
 import { Icon } from '../../ui/icons';
 import { Glyph, useEmojiText } from '../../ui/Glyph';
 import { Avatar, Button, IconButton } from '../../ui/kit';
-import { eventColor, eventTime, useCalendarInfo, useEvents } from '../calendar/Calendar';
+import { eventColor, eventTime, useCalendarInfo, useCategories, useEvents } from '../calendar/Calendar';
 import { completeTask } from '../tasks/Tasks';
 import { Bin, markWaste, useWaste } from '../waste/Waste';
 import { useMeals } from '../meals/Meals';
@@ -195,6 +195,7 @@ export function AgendaWidget({ cfg, rows }: WidgetProps) {
   const t0 = today();
   const q = useEvents(t0, addDays(t0, Math.max(0, days - 1)));
   const info = useCalendarInfo();
+  const cats = useCategories();
   const { person } = useSession();
   const nav = useNavigate();
   const now = Date.now();
@@ -216,9 +217,9 @@ export function AgendaWidget({ cfg, rows }: WidgetProps) {
           return (
             <div key={e.key}>
               {showDay && <div className="tiny muted strong" style={{ margin: '4px 0 2px' }}>{dayLabel(d, { weekday: true })}</div>}
-              <div className="mini-row click" onClick={() => nav('/kalender')}>
+              <div className="mini-row click" onClick={() => nav(e.busyOnly ? '/kalender' : `/kalender?e=${encodeURIComponent(e.key)}`)}>
                 <span className="time-col">{e.allDay ? 'ganzt.' : eventTime(e, d).replace(/–.*/, '')}</span>
-                <span className="bar-l" style={{ '--pc': eventColor(e, info.data?.calendars, (id) => person(id)) } as CSSProperties} />
+                <span className="bar-l" style={{ '--pc': eventColor(e, info.data?.calendars, (id) => person(id), cats) } as CSSProperties} />
                 <span className={`ellipsis${e.busyOnly ? ' muted' : ''}`}>
                   {e.private && <Icon name="lock" size={12} />} {e.title}
                 </span>

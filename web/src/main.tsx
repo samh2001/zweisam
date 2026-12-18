@@ -22,6 +22,15 @@ window.addEventListener('vite:preloadError', (e) => {
   if (reloadOnce()) e.preventDefault();
 });
 
+// Tastatur am Handy offen → schwebende Knöpfe ausblenden (sonst liegen sie über dem Eingabefeld)
+if (window.matchMedia?.('(pointer: coarse)').matches) {
+  const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), textarea, [contenteditable="true"]';
+  document.addEventListener('focusin', (e) => {
+    if ((e.target as HTMLElement | null)?.matches?.(TYPING)) document.body.classList.add('kb-open');
+  });
+  document.addEventListener('focusout', () => document.body.classList.remove('kb-open'));
+}
+
 // Offline-Fähigkeit und Push (nur über https bzw. localhost möglich)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => {

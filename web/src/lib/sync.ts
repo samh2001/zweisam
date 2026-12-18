@@ -91,7 +91,8 @@ function open() {
   es.onmessage = (ev) => {
     lastBeat = Date.now();
     try {
-      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration };
+      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration; typing?: string };
+      if (m.typing) window.dispatchEvent(new CustomEvent('zw-typing', { detail: m.typing }));
       if (m.reload) {
         qc.clear();
         window.location.reload();

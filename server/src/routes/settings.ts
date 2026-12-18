@@ -11,15 +11,15 @@ import { balanceNow } from './finance';
 import { memberIds } from '../lib/auth';
 import { logActivity } from '../lib/activity';
 import { MAX_FILE } from '../lib/files';
-import { backupPath, createBackup, fullBackupZip, listBackups, restoreFrom } from '../services/backup';
+import { backupPath, backupSlots, createBackup, createFullBackup, fullBackupZip, listBackups, pruneBackups, restoreFrom, testOffsite, uploadOffsite } from '../services/backup';
 import { localOcrAvailable } from '../services/ocr';
 import { redirectUri } from '../services/google';
 import { whatsappConfigured } from '../services/whatsapp';
 import { config } from '../config';
-import { MODULE_ORDER, PALETTES, defaultHousehold, mergeDefaults, type HouseholdSettings, type ModuleKey } from '@shared/settings';
+import { MODULES, MODULE_ORDER, PALETTES, defaultHousehold, mergeDefaults, type HouseholdSettings, type ModuleKey } from '@shared/settings';
 import { WIDGETS, defaultLayout, normalizeLayout, type DashboardLayout } from '@shared/widgets';
 import { STATES } from '@shared/holidays';
-import { isValidTimeZone } from '@shared/dates';
+import { addDays, isValidTimeZone, nowIn, zonedToUtc } from '@shared/dates';
 
 // ---------------------------------------------------------------- Haushalt-Einstellungen
 
@@ -73,6 +73,24 @@ const zHousehold = z.object({
   }),
   receipts: z.object({ engine: z.enum(['local', 'claude', 'off']) }),
   documents: z.object({ enabled: z.boolean() }),
+  calendar: z.object({
+    categories: z
+      .array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), name: z.string().trim().min(1).max(40), color: zColor, icon: z.string().max(40) }))
+      .max(24)
+      .refine((l) => new Set(l.map((c) => c.id)).size === l.length, 'Kategorie doppelt'),
+  }),
+  backup: z.object({
+    auto: z.boolean(),
+    every: z.enum(['daily', 'twice', 'weekly']),
+    time: zTime,
+    keepDays: z.number().int().min(3).max(365),
+    withFiles: z.enum(['off', 'weekly', 'monthly']),
+    offsite: z.object({
+      enabled: z.boolean(),
+      url: z.string().trim().max(400).refine((u) => !u || /^https:\/\/[^\s]+$/i.test(u), 'Adresse muss mit https:// beginnen'),
+      user: z.string().trim().max(120),
+    }),
+  }),
 });
 
 /** Geänderte Bereiche einzeln übernehmen (andere Person ändert gleichzeitig etwas anderes → kein Überschreiben). */
@@ -176,6 +194,16 @@ export async function settingsRoutes(app: FastifyInstance) {
     const b = parse(z.object({ design: zDesign.nullable() }), req.body);
     if (b.design) setUserSetting(uid, 'design', b.design);
     else db().prepare("DELETE FROM user_settings WHERE user_id = ? AND key = 'design'").run(uid);
+    emitTo(uid, ['me']);
+    return { ok: true };
+  });
+
+  // ---------- Startseite (je Person)
+  app.put('/api/me/start', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ page: z.enum(Object.keys(MODULES) as [ModuleKey, ...ModuleKey[]]).nullable() }), req.body);
+    if (b.page && b.page !== 'dashboard') setUserSetting(uid, 'start', b.page);
+    else db().prepare("DELETE FROM user_settings WHERE user_id = ? AND key = 'start'").run(uid);
     emitTo(uid, ['me']);
     return { ok: true };
   });
@@ -309,14 +337,59 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.get('/api/backups', async (req) => {
     requireUser(req);
     requireSensitive(req, 'settings');
-    return { backups: listBackups(), keepDays: config.backupKeepDays, lastAuto: getMeta('backup.last') };
+    const h = getHousehold().backup;
+    return {
+      backups: listBackups(),
+      keepDays: h.keepDays,
+      lastAuto: getMeta('backup.last'),
+      lastFull: getMeta('backup.lastFull'),
+      error: getMeta('backup.error') || null,
+      next: nextBackup(),
+      offsite: { last: getMeta('backup.offsite.last'), error: getMeta('backup.offsite.error') || null, hasPassword: !!getSecret('backup.offsite.pass') },
+    };
   });
 
   app.post('/api/backups', async (req) => {
     requireUser(req);
-    const b = await createBackup('manuell');
-    logActivity(req, 'settings', 'backup', 'create', 'Sicherung erstellt');
+    const { full } = parse(z.object({ full: z.boolean().optional() }), req.body ?? {});
+    const b = full ? await createFullBackup('manuell') : await createBackup('manuell');
+    if (full) setMeta('backup.lastFull', nowIso());
+    pruneBackups(getHousehold().backup.keepDays);
+    logActivity(req, 'settings', 'backup', 'create', full ? 'Vollständige Sicherung erstellt' : 'Sicherung erstellt');
     return b;
+  });
+
+  /** Passwort für den zweiten Speicher (verschlüsselt abgelegt, wird nie zurückgegeben) */
+  app.put('/api/backups/offsite-password', async (req) => {
+    requireUser(req);
+    requireSensitive(req, 'settings');
+    const { password } = parse(z.object({ password: z.string().max(500) }), req.body);
+    setSecret('backup.offsite.pass', password || null);
+    logActivity(req, 'settings', 'backup', 'update', 'Passwort für Sicherungskopie geändert');
+    return { ok: true };
+  });
+
+  /** Zweiten Speicher prüfen; mit copy=true wird gleich die neueste Sicherung hinübergeschickt */
+  app.post('/api/backups/offsite-test', async (req) => {
+    requireUser(req);
+    requireSensitive(req, 'settings');
+    const { copy } = parse(z.object({ copy: z.boolean().optional() }), req.body ?? {});
+    const h = getHousehold().backup.offsite;
+    if (!h.url) throw badRequest('Bitte zuerst die Adresse des Speichers eintragen');
+    const o = { url: h.url, user: h.user, pass: getSecret('backup.offsite.pass') ?? '' };
+    try {
+      await testOffsite(o);
+      if (copy) {
+        const latest = listBackups()[0] ?? (await createBackup('manuell'));
+        await uploadOffsite(o, backupPath(latest.name)!);
+        setMeta('backup.offsite.last', nowIso());
+      }
+      setMeta('backup.offsite.error', '');
+      return { ok: true };
+    } catch (e) {
+      setMeta('backup.offsite.error', (e as Error).message);
+      throw badRequest((e as Error).message, 'offsite_failed');
+    }
   });
 
   app.get('/api/backups/:name', async (req, reply) => {
@@ -324,7 +397,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const { name } = parse(z.object({ name: z.string().max(80) }), req.params);
     const p = backupPath(name);
     if (!p) throw badRequest('Sicherung nicht gefunden');
-    reply.header('Content-Type', 'application/gzip').header('Content-Disposition', `attachment; filename="${name}"`);
+    reply.header('Content-Type', name.endsWith('.zip') ? 'application/zip' : 'application/gzip').header('Content-Disposition', `attachment; filename="${name}"`);
     return fs.createReadStream(p);
   });
 
@@ -457,4 +530,20 @@ export async function settingsRoutes(app: FastifyInstance) {
     }
     return { files: f.n, fileBytes: f.bytes, dbBytes, maxFile: MAX_FILE };
   });
+}
+
+/** Nächste automatische Sicherung (ISO-Zeit) oder null */
+function nextBackup(): string | null {
+  const b = getHousehold().backup;
+  if (!b.auto) return null;
+  const tz = getHousehold().timezone;
+  const n = nowIn(tz);
+  for (let i = 0; i < 8; i++) {
+    const date = addDays(n.date, i);
+    for (const m of backupSlots(b, date)) {
+      if (i === 0 && m <= n.minutes) continue;
+      return zonedToUtc(date, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, tz).toISOString();
+    }
+  }
+  return null;
 }

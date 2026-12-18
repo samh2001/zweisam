@@ -1,5 +1,6 @@
 /** Essensplanung: Wochenplan, eigene Rezepte (Recipe.tsx), Zutaten der Woche auf die Einkaufsliste. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { Dish, Meal } from '@shared/types';
 import { addDays, fmtDate, startOfWeek, WEEKDAYS_SHORT, isoWeek } from '@shared/dates';
 import { formatMinutes } from '@shared/meals';
@@ -10,6 +11,7 @@ import { addToList, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
+import { Fab } from '../../ui/Fab';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Field, IconButton, Segmented, Sheet, Skeleton, Stepper } from '../../ui/kit';
 import { toast } from '../../lib/toast';
@@ -24,7 +26,19 @@ export function useMeals(from: string, to: string) {
 }
 
 export default function Meals() {
-  const [tab, setTab] = useState<'plan' | 'dishes'>('plan');
+  const [params, setParams] = useSearchParams();
+  // Verweis (z. B. aus dem Chat): ?rezept=<id> öffnet das Rezept
+  const [openId, setOpenId] = useState<string | null>(() => params.get('rezept'));
+  const [tab, setTab] = useState<'plan' | 'dishes'>(() => (params.get('rezept') ? 'dishes' : 'plan'));
+  useEffect(() => {
+    const id = params.get('rezept');
+    if (!id) return;
+    setOpenId(id);
+    setTab('dishes');
+    const next = new URLSearchParams(params);
+    next.delete('rezept');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   return (
     <>
       <PageHead
@@ -40,7 +54,7 @@ export default function Meals() {
           />
         }
       />
-      {tab === 'plan' ? <WeekPlan /> : <RecipeLibrary />}
+      {tab === 'plan' ? <WeekPlan /> : <RecipeLibrary openId={openId} onOpened={() => setOpenId(null)} />}
     </>
   );
 }
@@ -138,6 +152,13 @@ function WeekPlan() {
       {add && <PickDish target={add} dishes={dishes.data ?? []} onClose={() => setAdd(null)} />}
       {edit && <MealSheet key={edit.id} meal={edit} dish={dish(edit.dishId)} slots={slots} onClose={() => setEditId(null)} />}
       {shop && <WeekShopping meals={withIng} dishes={dishes.data ?? []} onClose={() => setShop(false)} />}
+      <Fab
+        label="Essen planen"
+        actions={[
+          { label: 'Wocheneinkauf', icon: 'shopping-cart', onClick: () => setShop(true), hidden: !withIng.length },
+          { label: 'Essen planen', icon: 'utensils', onClick: () => setAdd({ date: days.includes(t0) ? t0 : week, slot: slots[0] }) },
+        ]}
+      />
     </div>
   );
 }

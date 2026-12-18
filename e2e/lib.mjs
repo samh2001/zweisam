@@ -79,7 +79,7 @@ export async function layoutProblems(page) {
     const els = [...document.querySelectorAll('button, a, input, select, textarea, .chip, .badge, h1, h2, h3')].filter((el) => {
       const r = el.getBoundingClientRect();
       const st = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && !el.closest('[aria-hidden="true"], .sr-only, .chips.scroll, .segmented.scroll, .tl-scroll, .table-wrap, .meal-week, .w-size');
+      return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && !el.closest('[aria-hidden="true"], .sr-only, .chips.scroll, .segmented.scroll, .tl-scroll, .table-wrap, .meal-week, .w-size') && !(el.closest('details:not([open])') && !el.closest('summary'));
     });
     for (const el of els) {
       const r = el.getBoundingClientRect();

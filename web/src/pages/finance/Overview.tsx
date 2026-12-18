@@ -1,17 +1,16 @@
 /** Finanzen – Übersicht: Was kam rein, was ging raus, was blieb übrig. Monat oder Jahr, mit Verlauf und Kategorien. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { FinAnalysis, FinCategory, Receipt, Tx } from '@shared/types';
+import type { FinAnalysis, FinCategory, Tx } from '@shared/types';
 import type { Cents } from '@shared/money';
 import { MONTHS_LONG, MONTHS_SHORT } from '@shared/dates';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { Button, ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
+import { ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
 import { useBalance, useCategories, useReceipts, useSummary } from './fin';
-import { SettleSheet, TxRow, TxSheet, type TxPreset } from './TxSheet';
-import { ReceiptButtons, ReceiptSheet } from './Receipts';
+import { SettleSheet, TxRow, TxSheet } from './TxSheet';
 
 type Period = 'month' | 'year';
 
@@ -46,9 +45,7 @@ export function FinOverview() {
   const q = useApi<FinAnalysis>(['finance', 'analysis', period, key], `/api/finance/analysis?period=${period}&at=${key}`, { placeholderData: (p) => p });
   const cats = useCategories();
   const nav = useNavigate();
-  const [newTx, setNewTx] = useState<TxPreset | null>(null);
   const [open, setOpen] = useState<Tx | null>(null);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const receipts = useReceipts();
   const openReceipts = (receipts.data ?? []).filter((r) => r.status !== 'booked');
   const isFuture = (k: string) => (k.length === 4 ? k > nowMonth.slice(0, 4) : k > nowMonth);
@@ -81,28 +78,17 @@ export function FinOverview() {
       {!d && !q.error && <Skeleton rows={6} />}
       {d && (
         <div className="fin-grid2">
-          <Hero d={d} />
+          {openReceipts.length > 0 && (
+            <button type="button" className="banner fin-wide" onClick={() => nav('/finanzen/belege')} style={{ cursor: 'pointer', textAlign: 'left' }}>
+              <Icon name="receipt" size={18} />
+              <span className="grow">
+                {openReceipts.length} {openReceipts.length === 1 ? 'Beleg wartet' : 'Belege warten'} auf Prüfung
+              </span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+          )}
 
-          <div className="card fin-actions">
-            <div className="qa-tiles">
-              <Button variant="primary" icon="minus" className="qa-tile" onClick={() => setNewTx({ kind: 'expense' })}>
-                Ausgabe
-              </Button>
-              <Button icon="plus" className="qa-tile" onClick={() => setNewTx({ kind: 'income' })}>
-                Einnahme
-              </Button>
-              <ReceiptButtons compact onUploaded={setReceipt} />
-            </div>
-            {openReceipts.length > 0 && (
-              <button type="button" className="banner" onClick={() => nav('/finanzen/belege')} style={{ cursor: 'pointer', textAlign: 'left' }}>
-                <Icon name="receipt" size={18} />
-                <span className="grow">
-                  {openReceipts.length} {openReceipts.length === 1 ? 'Beleg wartet' : 'Belege warten'} auf Prüfung
-                </span>
-                <Icon name="chevron-right" size={16} />
-              </button>
-            )}
-          </div>
+          <Hero d={d} />
 
           <div className="card fin-wide">
             <div className="fin-card-head">
@@ -143,9 +129,7 @@ export function FinOverview() {
           )}
         </div>
       )}
-      {newTx && <TxSheet preset={newTx} onClose={() => setNewTx(null)} />}
       {open && <TxSheet tx={open} onClose={() => setOpen(null)} />}
-      {receipt && <ReceiptSheet receipt={receipt} onClose={() => setReceipt(null)} />}
     </div>
   );
 }

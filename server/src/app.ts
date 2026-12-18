@@ -24,6 +24,7 @@ import { boardRoutes } from './routes/board';
 import { calendarRoutes } from './routes/calendar';
 import { notificationRoutes } from './routes/notifications';
 import { settingsRoutes } from './routes/settings';
+import { internalAuth, mcpRoutes } from './routes/mcp';
 
 const CSP = [
   "default-src 'self'",
@@ -71,7 +72,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
-    reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self), payment=()');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=()');
     if (config.publicUrl.startsWith('https://')) reply.header('Strict-Transport-Security', 'max-age=31536000');
     const url = req.url.split('?')[0];
     if (!url.startsWith('/api/')) {
@@ -89,7 +90,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       const okOrigin = !origin || origin === config.publicUrl || sameHost(origin, req.headers.host);
       if (!okSite || !okOrigin) throw new AppError(403, 'csrf', 'Anfrage von fremder Seite abgelehnt');
     }
-    req.auth = resolveAuth(req, reply);
+    req.auth = resolveAuth(req, reply) ?? internalAuth(req);
     // Zweite Sicherung: Ohne Anmeldung sind nur wenige Routen erreichbar – auch wenn eine Route die Prüfung vergisst
     if (!req.auth && !isPublicApi(req.method, url)) throw new AppError(401, 'unauthorized', 'Bitte anmelden');
   });
@@ -161,6 +162,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(notificationRoutes);
   await app.register(chatRoutes);
   await app.register(locationRoutes);
+  await mcpRoutes(app);
 
   // Oberfläche
   const indexFile = path.join(config.webDist, 'index.html');
