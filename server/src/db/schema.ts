@@ -626,4 +626,22 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tasks ADD COLUMN need_photo INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tasks ADD COLUMN need_note INTEGER NOT NULL DEFAULT 0;
   `,
+  // 9: Verknüpfungen zwischen Einträgen, Aufgaben „erst nach …“ + aufschieben, Foto am Termin
+  `
+  CREATE TABLE links (
+    id TEXT PRIMARY KEY,
+    a_type TEXT NOT NULL,
+    a_id TEXT NOT NULL,
+    b_type TEXT NOT NULL,
+    b_id TEXT NOT NULL,
+    created_by TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX links_pair ON links(a_type, a_id, b_type, b_id);
+  CREATE INDEX links_b ON links(b_type, b_id);
+  ALTER TABLE tasks ADD COLUMN after_task TEXT;
+  ALTER TABLE tasks ADD COLUMN postponed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE local_events ADD COLUMN photo_file TEXT;
+  ALTER TABLE event_tags ADD COLUMN photo TEXT;
+  `,
 ];

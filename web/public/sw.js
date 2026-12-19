@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v3';
+const SHELL = 'zweisam-shell-v4';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -60,6 +60,11 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
+/**
+ * Push je Bereich (Aufgaben, Einkauf, Chat …): eine Mitteilung pro Bereich, die sich aktualisiert statt sich zu stapeln.
+ * Kommt kurz hintereinander mehr aus demselben Bereich, wird still ergänzt (kein erneutes Brummen).
+ */
+const QUIET_MS = 2 * 60 * 1000;
 self.addEventListener('push', (e) => {
   let d = {};
   try {
@@ -67,34 +72,75 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { title: 'Zweisam', body: e.data ? e.data.text() : '' };
   }
-  e.waitUntil(
-    self.registration.showNotification(d.title || 'Zweisam', {
-      body: d.body || '',
-      tag: d.tag || undefined,
-      // mit gleichem Tag trotzdem erneut Ton/Vibration
-      renotify: !!d.tag,
-      silent: false,
-      vibrate: [180, 80, 180],
-      timestamp: Date.now(),
-      data: { link: d.link || '/' },
-      icon: '/icon-192.png',
-      badge: '/badge-96.png',
-      lang: 'de',
-    }).then(() => {
-      // App-Symbol mit Zähler (iPhone/Android, wo unterstützt)
-      if (self.navigator && 'setAppBadge' in self.navigator) {
-        return self.registration.getNotifications().then((n) => self.navigator.setAppBadge(n.length).catch(() => {}));
-      }
-    }),
-  );
+  e.waitUntil(showGrouped(d));
 });
+
+async function showGrouped(d) {
+  const tag = d.group || d.tag || undefined;
+  const mark = d.emoji ? `${d.emoji} ` : '';
+  const line = d.body ? `${d.title}: ${d.body}` : d.title || '';
+  let lines = [line];
+  let count = 1;
+  let buzz = true;
+  if (tag) {
+    const old = (await self.registration.getNotifications({ tag }))[0];
+    const od = old && old.data;
+    if (od && Array.isArray(od.lines)) {
+      lines = [line, ...od.lines].slice(0, 5);
+      count = (od.count || od.lines.length) + 1;
+      if (Date.now() - (od.at || 0) < QUIET_MS) buzz = false;
+    }
+  }
+  const many = count > 1;
+  const title = many ? `${mark}${d.area || 'Zweisam'} · ${count} neu` : `${mark}${d.title || 'Zweisam'}`;
+  const body = many ? lines.join('\n') : d.body || '';
+  const link = many ? d.areaLink || d.link || '/' : d.link || '/';
+  const actions = !many && d.taskId ? [{ action: 'done', title: 'Erledigt' }, { action: 'later', title: 'Morgen' }] : [];
+  await self.registration.showNotification(title, {
+    body,
+    tag,
+    // neuer Bereich oder länger her: Ton/Vibration; sonst still ergänzen
+    renotify: !!tag && buzz,
+    silent: !buzz,
+    vibrate: buzz ? [180, 80, 180] : undefined,
+    timestamp: Date.now(),
+    data: { link, lines, count, at: buzz ? Date.now() : Date.now() - QUIET_MS / 2, taskId: many ? null : d.taskId || null },
+    actions,
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
+    lang: 'de',
+  });
+  // App-Symbol mit Zähler (iPhone/Android, wo unterstützt): Anzahl der Bereiche mit Neuem
+  if (self.navigator && 'setAppBadge' in self.navigator) {
+    const n = await self.registration.getNotifications();
+    await self.navigator.setAppBadge(n.length).catch(() => {});
+  }
+}
+
+/** Aufgabe direkt aus der Mitteilung erledigen / auf morgen schieben */
+async function taskAction(id, action) {
+  const url = action === 'done' ? `/api/tasks/${id}/complete` : `/api/tasks/${id}/postpone`;
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json', 'idempotency-key': `${action}-${id}-${Date.now()}` },
+    body: JSON.stringify(action === 'done' ? {} : { days: 1 }),
+  });
+  return res.ok;
+}
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   if (self.navigator && 'clearAppBadge' in self.navigator) self.navigator.clearAppBadge().catch(() => {});
-  const link = (e.notification.data && e.notification.data.link) || '/';
+  const data = e.notification.data || {};
+  const link = data.link || '/';
   e.waitUntil(
     (async () => {
+      // Knopf „Erledigt“/„Morgen“: im Hintergrund, App nur öffnen, wenn es nicht klappt (z. B. Foto verlangt)
+      if ((e.action === 'done' || e.action === 'later') && data.taskId) {
+        const ok = await taskAction(data.taskId, e.action).catch(() => false);
+        if (ok) return;
+      }
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const c of all) {
         if ('focus' in c) {

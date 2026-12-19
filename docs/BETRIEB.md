@@ -124,6 +124,11 @@ Gerät Push aktiv, steht bei der Mitteilung „Push: übersprungen – kein Ger�
 Die Liste *Hinweise* zeigt keine Zahl mehr und gilt beim Öffnen als gelesen. Chat-Nachrichten kommen nur als
 Push (nicht in die Liste). Gelesene Hinweise werden nach 14 Tagen, alle nach 30 Tagen automatisch gelöscht.
 Wer etwas nicht braucht, blendet es unter *Einstellungen → Ausblenden* nur für sich aus – Mitteilungen kommen weiter.
+Mitteilungen desselben Bereichs werden am Handy zusammengefasst; Aufgaben lassen sich direkt aus der Mitteilung
+erledigen oder auf morgen schieben.
+
+**Papierkorb:** Gelöschtes bleibt 30 Tage unter *Einstellungen → Papierkorb* und lässt sich dort wiederherstellen
+oder endgültig löschen. Danach räumt Zweisam es automatisch weg. Private Einträge sieht nur die eigene Person.
 
 ## 6. Belegerkennung
 
@@ -190,9 +195,9 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 166 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 173 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
-- Browser-Abnahme mit 59 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
+- Browser-Abnahme mit 65 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,
   Wandtablet quer/hochkant, PC und Dunkelmodus – auch gegen den fertigen Container
   (`E2E_IMAGE=zweisam:test node e2e/acceptance.mjs`).

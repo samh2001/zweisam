@@ -22,6 +22,7 @@ import { NotifySettings } from './Notify';
 import { DevicesSettings, PeopleSettings, SessionsSettings, WallSettingsPage } from './Devices';
 import { DataSettings, IntegrationsSettings } from './Data';
 import { AiSettings } from './Ai';
+import { TrashSettings } from './Trash';
 
 interface SectionDef {
   path: string;
@@ -45,6 +46,7 @@ const SECTIONS: SectionDef[] = [
   { path: 'sitzungen', title: 'Geräte & Anmeldungen', icon: 'smartphone', sub: 'Wo du angemeldet bist', user: true },
   { path: 'verbindungen', title: 'Verbindungen', icon: 'plug', sub: 'Google, WhatsApp, Belegerkennung', user: true },
   { path: 'ki', title: 'KI-Assistent', icon: 'bot', sub: 'Claude oder ChatGPT verbinden', user: true },
+  { path: 'papierkorb', title: 'Papierkorb', icon: 'trash-2', sub: 'Gelöschtes 30 Tage wiederherstellen', user: true },
   { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Automatische Sicherung, Export, Löschen', user: true },
 ];
 
@@ -64,6 +66,7 @@ export default function Settings() {
       <Route path="sitzungen" element={<Page title="Geräte & Anmeldungen"><SessionsSettings /></Page>} />
       <Route path="verbindungen" element={<Page title="Verbindungen"><IntegrationsSettings /></Page>} />
       <Route path="ki" element={<Page title="KI-Assistent"><AiSettings /></Page>} />
+      <Route path="papierkorb" element={<Page title="Papierkorb"><TrashSettings /></Page>} />
       <Route path="daten" element={<Page title="Daten & Sicherung"><DataSettings /></Page>} />
       <Route path="*" element={<Navigate to="/einstellungen" replace />} />
     </Routes>

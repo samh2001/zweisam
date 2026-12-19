@@ -22,7 +22,7 @@ import {
 } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { api, uuid } from '../../lib/api';
-import { useApi } from '../../lib/query';
+import { invalidateTopics, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { dayLabel, householdTz, today, timeOf } from '../../lib/format';
@@ -33,6 +33,8 @@ import { Wizard } from '../../ui/Wizard';
 import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, IconPick, Menu, PersonPicker, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { Fab } from '../../ui/Fab';
+import { PhotoField } from '../../ui/PhotoField';
+import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
 import { ShareButton } from '../chat/share';
 import { useNewParam } from '../../lib/deeplink';
 
@@ -854,7 +856,7 @@ export function EventSheet({
   onCreated,
 }: {
   info?: CalendarOverview;
-  preset?: { date: DateStr; time?: string };
+  preset?: { date: DateStr; time?: string; title?: string };
   existing?: EventResp;
   onClose: () => void;
   /** nach dem Anlegen (z. B. im Chat teilen) – Termin-Schlüssel */
@@ -883,7 +885,7 @@ export function EventSheet({
     return { startDate: preset?.date ?? today(), startTime: st, endDate: en.date, endTime: en.time };
   };
   const [f, setF] = useState(() => ({
-    title: ev?.title ?? '',
+    title: ev?.title ?? preset?.title ?? '',
     calendarId: ev?.calendarId ?? defaultCal,
     allDay: ev?.allDay ?? false,
     ...init(),
@@ -896,12 +898,14 @@ export function EventSheet({
     tz: localEdit?.tz ?? tz,
     color: (ev?.color ?? null) as string | null,
     category: (ev?.category ?? null) as string | null,
+    photo: (ev?.photo ?? null) as string | null,
   }));
   const cats = useCategories();
   const [scope, setScope] = useState<'one' | 'all'>('one');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [links, setLinks] = useState<PendingLink[]>([]);
 
   const cal = info?.calendars.find((c) => c.id === f.calendarId);
   const isGoogle = cal?.source === 'google';
@@ -943,6 +947,7 @@ export function EventSheet({
       private: f.private,
       color: f.color,
       category: f.category,
+      ...(f.photo !== (ev?.photo ?? null) ? { photo: f.photo } : {}),
       responsible: isGoogle ? undefined : f.responsible,
       ...(editingSeriesAll && (!ev || seriesEditable || !ev.recurring) ? { rule: f.rule } : {}),
     };
@@ -952,9 +957,13 @@ export function EventSheet({
       ? await act('PATCH', `/api/calendar/events/${encodeURIComponent(ev.key)}`, { ...body, calendarId: undefined, scope, baseVersion: scope === 'one' && ev.recurring ? undefined : localEdit?.version }, { topics: ['calendar'], label: 'Termin ändern', ok: 'Gespeichert', queue: ev.source === 'local' })
       : await act<{ key?: string | null }>('POST', '/api/calendar/events', { ...body, id: newId }, { topics: ['calendar'], label: 'Termin anlegen', ok: onCreated ? undefined : 'Termin gespeichert', queue: f.calendarId === 'local' && !onCreated });
     setBusy(false);
-    if (r.ok && !ev && onCreated) {
+    if (r.ok && !ev) {
       const key = newId ? `l:${newId}` : (r.data as { key?: string | null } | undefined)?.key;
-      if (key) onCreated(key);
+      if (key && links.length) {
+        await saveLinks('event', key, links);
+        invalidateTopics(['links', 'pins']);
+      }
+      if (key) onCreated?.(key);
     }
     if (r.ok || ('queued' in r && r.queued)) onClose();
     else if ('error' in r) setErr((r.error as Error).message);
@@ -1107,6 +1116,14 @@ export function EventSheet({
               <Field label="Notiz">
                 <textarea className="textarea" value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={4000} />
               </Field>
+              <Field label="Foto">
+                <PhotoField value={f.photo} onChange={(p) => set('photo', p)} privateFile={f.private} />
+              </Field>
+              {!ev?.busyOnly && (
+                <Field label="Verknüpft" help="Aufgabe, Notiz, Rezept … zum Termin – lässt sich von hier aus öffnen.">
+                  <LinkedItems type="event" id={ev?.key ?? null} pending={links} onPending={setLinks} quick="task" createTitle={f.title.trim()} />
+                </Field>
+              )}
               <Field label="Zeitzone" help="Für Termine an einem anderen Ort, z. B. ein Flug. Angezeigt wird immer in der Zeit des Haushalts.">
                 <input className="input" list="tz-list" value={f.tz} onChange={(e) => set('tz', e.target.value)} />
                 <datalist id="tz-list">

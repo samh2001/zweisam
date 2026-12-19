@@ -7,7 +7,7 @@
 import { api, ApiError, OfflineError, uuid, errorText } from './api';
 import { enqueue } from './outbox';
 import { invalidateTopics } from './query';
-import { toast, toastError } from './toast';
+import { areaOfTopics, toast, toastError } from './toast';
 
 /** Fragt am Wandtablet nach Person und/oder PIN; true = erneut versuchen */
 type PinAsker = (code: 'pin_required' | 'person_required', reason: string) => Promise<boolean>;
@@ -44,12 +44,12 @@ export async function act<T = unknown>(method: string, url: string, body: unknow
     try {
       const data = await api<T>(method, url, body, { idem, acting: attempt ? currentActing() : acting });
       invalidateTopics(o.topics);
-      if (o.ok) toast(o.ok, o.undo ? { action: { label: 'Rückgängig', run: o.undo } } : {});
+      if (o.ok) toast(o.ok, { area: areaOfTopics(o.topics) ?? undefined, action: o.undo ? { label: 'Rückgängig', run: o.undo } : undefined });
       return { ok: true, data };
     } catch (e) {
       if (e instanceof OfflineError && o.queue) {
         enqueue({ label: o.label, method, url, body, idem, acting, topics: o.topics });
-        toast(`Offline – „${o.label}“ wird gesendet, sobald die Verbindung wieder da ist`);
+        toast(`Offline – „${o.label}“ wird gesendet, sobald die Verbindung wieder da ist`, { area: areaOfTopics(o.topics) ?? undefined });
         return { ok: false, queued: true };
       }
       if (e instanceof ApiError && e.status === 403 && (e.code === 'pin_required' || e.code === 'person_required') && attempt < 2) {

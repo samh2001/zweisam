@@ -9,6 +9,7 @@ import { isMember, memberIds, memberName } from '../lib/auth';
 import { getHousehold, householdTz } from '../lib/settings';
 import { logActivity } from '../lib/activity';
 import { notify } from '../services/notify';
+import { linksOf } from './links';
 import { todayIn } from '@shared/dates';
 import type { Countdown, DocumentItem, Pin } from '@shared/types';
 
@@ -113,7 +114,11 @@ export async function boardRoutes(app: FastifyInstance) {
     const rows = db()
       .prepare('SELECT * FROM pins WHERE deleted_at IS NULL ORDER BY pinned DESC, created_at DESC LIMIT 300')
       .all() as PinRow[];
-    return rows.filter((r) => q.expired || !r.expires_at || r.expires_at >= today).map(pinDto);
+    const viewer = actor(req) ?? '';
+    // verknüpfte Termine/Aufgaben … direkt an der Notiz zeigen
+    return rows
+      .filter((r) => q.expired || !r.expires_at || r.expires_at >= today)
+      .map((r) => ({ ...pinDto(r), links: linksOf('pin', r.id, viewer).map((l) => l.ref).slice(0, 4) }));
   });
 
   app.post('/api/pins', async (req) => {

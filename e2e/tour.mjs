@@ -37,6 +37,7 @@ const PERSONAL = [
   ['/einstellungen/sitzungen', 'einstellungen-sitzungen'],
   ['/einstellungen/verbindungen', 'einstellungen-verbindungen'],
   ['/einstellungen/ki', 'einstellungen-ki'],
+  ['/einstellungen/papierkorb', 'einstellungen-papierkorb'],
 ];
 
 async function tour(page, prefix, pages) {

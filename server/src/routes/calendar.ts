@@ -24,6 +24,7 @@ import { eventCreated } from '../services/activity';
 import { isMember, memberIds } from '../lib/auth';
 import { householdTz } from '../lib/settings';
 import { logActivity } from '../lib/activity';
+import { assertFile, setFilePrivacy } from '../lib/files';
 import {
   GoogleError,
   authUrl,
@@ -106,6 +107,7 @@ interface LocalRow {
   deleted_at: string | null;
   color: string | null;
   category: string | null;
+  photo_file: string | null;
 }
 interface GRow {
   key: string;
@@ -196,6 +198,7 @@ function localDto(r: LocalRow, date: string, seriesBase: LocalRow | null, v: Vie
     responsible: (r.responsible as CalEvent['responsible']) ?? null,
     color: busy ? null : r.color ?? seriesBase?.color ?? null,
     category: busy ? null : r.category ?? seriesBase?.category ?? null,
+    photo: busy ? null : (seriesBase ?? r).photo_file ?? null,
   };
 }
 
@@ -245,7 +248,7 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
     .all(`${addDays(to, 1)}T23:59:59Z`, addDays(from, -1)) as GRow[];
   const groups = new Map<string, Array<{ e: CalEvent; mode: Mode }>>();
   const tags = new Map(
-    (db().prepare('SELECT google_id, color, category FROM event_tags').all() as Array<{ google_id: string; color: string | null; category: string | null }>).map((t) => [t.google_id, t]),
+    (db().prepare('SELECT google_id, color, category, photo FROM event_tags').all() as Array<{ google_id: string; color: string | null; category: string | null; photo: string | null }>).map((t) => [t.google_id, t]),
   );
   for (const r of rows) {
     const cal = cals.get(r.calendar_id);
@@ -277,6 +280,7 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
       responsible: null,
       color: busy ? null : (tags.get(r.google_id)?.color ?? tags.get(r.recurring_event_id ?? '')?.color ?? null),
       category: busy ? null : (tags.get(r.google_id)?.category ?? tags.get(r.recurring_event_id ?? '')?.category ?? null),
+      photo: busy ? null : (tags.get(r.google_id)?.photo ?? tags.get(r.recurring_event_id ?? '')?.photo ?? null),
     };
     if (!overlaps(e, fromUtc, toUtc, from, to)) continue;
     // Gleicher Termin in beiden Kalendern (Einladung, geteilter Kalender) → einmal anzeigen, beide Personen
@@ -333,6 +337,7 @@ const zEvent = z.object({
   responsible: z.union([zId, z.literal('both')]).nullable().optional(),
   color: zColor.nullable().optional(),
   category: z.string().trim().max(40).nullable().optional(),
+  photo: zId.nullable().optional(),
 });
 type EventBody = z.infer<typeof zEvent>;
 
@@ -431,8 +436,25 @@ function insertLocal(id: string, n: ReturnType<typeof normalize>, by: string | n
 }
 
 /** Farbe/Kategorie für Google-Termine (bleibt nur in der App, Google kennt sie nicht) */
+/** Foto am Termin: lokal am Termin (bei Serien an der Serie), Google über event_tags */
+function setEventPhoto(key: string, photo: string | null, owner: string | null, priv: boolean) {
+  if (photo) {
+    assertFile(photo);
+    setFilePrivacy(photo, owner, priv);
+  }
+  if (key.startsWith('l:')) {
+    db().prepare('UPDATE local_events SET photo_file = ? WHERE id = ?').run(photo, parseLocalKey(key).id);
+    return;
+  }
+  const { googleId } = parseGoogleKey(key);
+  db()
+    .prepare('INSERT INTO event_tags (google_id, photo) VALUES (?, ?) ON CONFLICT(google_id) DO UPDATE SET photo = excluded.photo')
+    .run(googleId, photo);
+}
+
 function setTags(googleId: string, color: string | null, category: string | null) {
-  if (!color && !category) db().prepare('DELETE FROM event_tags WHERE google_id = ?').run(googleId);
+  const keepPhoto = (db().prepare('SELECT photo FROM event_tags WHERE google_id = ?').get(googleId) as { photo: string | null } | undefined)?.photo;
+  if (!color && !category && !keepPhoto) db().prepare('DELETE FROM event_tags WHERE google_id = ?').run(googleId);
   else
     db()
       .prepare('INSERT INTO event_tags (google_id, color, category) VALUES (?, ?, ?) ON CONFLICT(google_id) DO UPDATE SET color = excluded.color, category = excluded.category')
@@ -566,6 +588,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       if (!getLocal(id)) {
         tx(() => {
           insertLocal(id, n, by);
+          if (b.photo) setEventPhoto(`l:${id}`, b.photo, by, !!n.private);
           logActivity(req, 'event', id, 'create', `Termin: ${n.title}`);
         })();
         emit(['calendar']);
@@ -580,6 +603,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     try {
       const created = await createEvent(cal, n);
       if (created?.id && (n.color || n.category)) setTags(created.id, n.color, n.category);
+      if (created?.id && b.photo) setEventPhoto(`g:${cal.id}:${created.id}`, b.photo, by, !!n.private);
       logActivity(req, 'event', created?.id ?? 'google', 'create', `Termin (Google): ${n.title}`);
       const key = created ? `g:${cal.id}:${created.recurrence?.length ? '' : created.id}` : null;
       return { ok: true, key: key && !key.endsWith(':') ? key : null };
@@ -688,6 +712,7 @@ export async function calendarRoutes(app: FastifyInstance) {
           );
         logActivity(req, 'event', id, 'update', `Termin geändert: ${n.title}${series ? ' (ganze Serie)' : ''}`);
       }
+      if (b.photo !== undefined) setEventPhoto(key, b.photo, base.owner_id ?? by, !!(b.private ?? base.private));
       emit(['calendar']);
       return { ok: true };
     }
@@ -727,6 +752,11 @@ export async function calendarRoutes(app: FastifyInstance) {
         const tagId = b.scope === 'all' && r.recurring_event_id ? r.recurring_event_id : googleId;
         const old = db().prepare('SELECT color, category FROM event_tags WHERE google_id = ?').get(tagId) as { color: string | null; category: string | null } | undefined;
         setTags(tagId, b.color !== undefined ? b.color : (old?.color ?? null), b.category !== undefined ? b.category : (old?.category ?? null));
+        emit(['calendar']);
+      }
+      if (b.photo !== undefined) {
+        // Foto gilt für den ganzen (Serien-)Termin
+        setEventPhoto(`g:${cid}:${r.recurring_event_id ?? googleId}`, b.photo, by, !!n.private);
         emit(['calendar']);
       }
       if (b.scope === 'all' && r.recurring_event_id) {

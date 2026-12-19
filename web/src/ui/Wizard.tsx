@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
-import { Button, IconButton, Sheet } from './kit';
+import { Button, chooseDialog, IconButton, Sheet } from './kit';
 
 export interface WizardStep {
   key: string;
@@ -34,6 +34,7 @@ export function Wizard({
   error,
   footExtra,
   menu,
+  dirty,
 }: {
   title: ReactNode;
   steps: WizardStep[];
@@ -52,6 +53,8 @@ export function Wizard({
   footExtra?: ReactNode;
   /** runde Knöpfe rechts neben dem Titel (vor „Schließen“), z. B. Im Chat teilen oder ein Menü */
   menu?: ReactNode;
+  /** ungespeicherte Änderungen (sonst: erkannt an Eingaben im Assistenten) */
+  dirty?: boolean;
 }) {
   const steps = all.filter((s) => !s.hidden);
   const [i, setI] = useState(Math.min(start, steps.length - 1));
@@ -62,6 +65,38 @@ export function Wizard({
   const last = idx === steps.length - 1;
   const okUpTo = (n: number) => steps.slice(0, n).every((s) => s.valid !== false);
   const allValid = okUpTo(steps.length);
+
+  // Schutz vor versehentlichem Schließen (X, Wischen, daneben tippen): bei Eingaben erst fragen
+  const [touched, setTouched] = useState(false);
+  const isDirty = dirty ?? touched;
+  const asking = useRef(false);
+  const requestClose = async () => {
+    if (busy) return;
+    if (!isDirty) return onClose();
+    if (asking.current) return;
+    asking.current = true;
+    const v = await chooseDialog({
+      title: editing ? 'Änderungen speichern?' : 'Noch nicht gespeichert',
+      choices: [
+        { value: 'discard', label: 'Verwerfen', variant: 'danger' },
+        { value: 'cancel', label: 'Abbrechen' },
+        { value: 'save', label: 'Speichern', variant: 'primary', disabled: !allValid },
+      ],
+    });
+    asking.current = false;
+    if (v === 'discard') onClose();
+    else if (v === 'save' && allValid) onFinish();
+  };
+  const markChange = (e: { target: EventTarget }) => {
+    if (touched) return;
+    const t = e.target as HTMLElement;
+    if (t.matches?.('input, textarea, select')) setTouched(true);
+  };
+  const markClick = (e: { target: EventTarget }) => {
+    if (touched) return;
+    const t = (e.target as HTMLElement).closest?.('[aria-pressed], [role=radio], [role=checkbox], [role=switch], .chip, .swatch');
+    if (t && !t.closest('.help-btn, .help-pop, .wiz-steps')) setTouched(true);
+  };
 
   const go = (n: number) => {
     if (n < 0 || n >= steps.length) return;
@@ -90,7 +125,7 @@ export function Wizard({
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={() => void requestClose()}
       wide={wide}
       ownClose
       head={
@@ -99,7 +134,7 @@ export function Wizard({
             <div className="wiz-title">{title}</div>
             <div className="head-btns">
               {menu}
-              <IconButton icon="x" label="Schließen" className="head-btn" onClick={onClose} />
+              <IconButton icon="x" label="Schließen" className="head-btn" onClick={() => void requestClose()} />
             </div>
           </div>
           <ol className="wiz-steps" aria-label="Schritte">
@@ -135,7 +170,7 @@ export function Wizard({
               Zurück
             </Button>
           ) : (
-            <Button onClick={onClose}>Abbrechen</Button>
+            <Button onClick={() => void requestClose()}>Abbrechen</Button>
           )}
           {editing && !last && (
             <Button onClick={next} disabled={step.valid === false}>
@@ -159,6 +194,9 @@ export function Wizard({
         ref={body}
         key={step.key}
         className={`wiz-body ${dir > 0 ? 'fwd' : 'back'}`}
+        onInputCapture={markChange}
+        onChangeCapture={markChange}
+        onClickCapture={markClick}
         onKeyDown={(e) => {
           // Enter in einem einzeiligen Feld = Weiter (außer das Feld behandelt Enter selbst oder steckt in einem eigenen Formular)
           const t = e.target as HTMLElement;

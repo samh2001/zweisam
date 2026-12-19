@@ -6,7 +6,7 @@ import { addDays, diffDays, fmtDate, nextAnnual, parseDate } from '@shared/dates
 import { act } from '../../lib/actions';
 import { burst, heartRain } from '../../lib/fx';
 import { errorText, fileUrl, uploadFile, uuid } from '../../lib/api';
-import { addToList, removeFromList, useApi } from '../../lib/query';
+import { addToList, invalidateTopics, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { ago, bytes, today } from '../../lib/format';
@@ -18,6 +18,9 @@ import { Glyph } from '../../ui/Glyph';
 import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { ShareButton } from '../chat/share';
 import { PhotoField } from '../../ui/PhotoField';
+import { canCamera } from '../../ui/PhotoPick';
+import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
+import { REF_META } from '../chat/share';
 import { Fab } from '../../ui/Fab';
 import { useNewParam, useOpenParam } from '../../lib/deeplink';
 
@@ -115,6 +118,16 @@ export function PinCard({ p, rot = 0, onOpen, author, forName, compact }: { p: P
       <span className="pin-tack" />
       {p.photo && <img src={fileUrl(p.photo)} alt="" loading="lazy" />}
       {p.text && <div className="pin-text" style={compact ? { fontSize: '0.9rem' } : undefined}>{p.text}</div>}
+      {!!p.links?.length && (
+        <div className="pin-links">
+          {p.links.map((l) => (
+            <span key={`${l.type}:${l.id}`} className="pin-link">
+              <Icon name={REF_META[l.type].icon} size={13} />
+              <span className="ellipsis">{l.sub && l.type === 'event' ? `${l.sub.split(' · ')[0]} · ${l.title}` : l.title}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {!compact && (
         <div className="tiny" style={{ opacity: 0.6, marginTop: 8 }}>
           {forName ? `für ${forName} · ` : ''}
@@ -136,6 +149,7 @@ export function PinCard({ p, rot = 0, onOpen, author, forName, compact }: { p: P
 function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
   const { members, acting } = useSession();
   const [d, setD] = useState({ text: pin?.text ?? '', color: pin?.color ?? 'yellow', photo: pin?.photo ?? null, pinned: pin?.pinned ?? false, expiresAt: pin?.expiresAt ?? null, forUser: pin?.forUser ?? null });
+  const [links, setLinks] = useState<PendingLink[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!d.text.trim() && !d.photo) return;
@@ -148,6 +162,10 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
       if (d.forUser) heartRain(14);
       else burst('hearts', null, 9);
       r = await act('POST', '/api/pins', { id, ...d }, { topics: ['pins'], label: 'Notiz', queue: true });
+      if (r.ok && links.length) {
+        await saveLinks('pin', id, links);
+        invalidateTopics(['pins', 'links']);
+      }
     }
     setBusy(false);
     if (r.ok || r.queued) onClose();
@@ -190,6 +208,9 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
               </div>
               <Field label="Foto">
                 <PhotoField value={d.photo} onChange={(photo) => setD({ ...d, photo })} />
+              </Field>
+              <Field label="Verknüpft" help="Termin, Aufgabe oder anderes dazu – erscheint an der Notiz und lässt sich von dort öffnen.">
+                <LinkedItems type="pin" id={pin?.id ?? null} pending={links} onPending={setLinks} quick="event" createTitle={d.text.split('\n')[0].slice(0, 120)} />
               </Field>
             </>
           ),
@@ -386,6 +407,11 @@ function CountdownSheet({ cd, onClose }: { cd: Countdown | null; onClose: () => 
               <Field label="Symbol">
                 <IconPick value={d.icon} onChange={(icon) => setD({ ...d, icon })} icons={PICKABLE} />
               </Field>
+              {cd && (
+                <Field label="Verknüpft">
+                  <LinkedItems type="countdown" id={cd.id} quick="event" />
+                </Field>
+              )}
             </>
           ),
         },
@@ -459,6 +485,7 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
   const [file, setFile] = useState<{ id: string; name: string } | null>(doc ? { id: doc.file, name: doc.title } : null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const camIn = useRef<HTMLInputElement>(null);
   const upload = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
@@ -514,6 +541,7 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
       }
     >
       <input ref={input} type="file" hidden accept="application/pdf,image/*,.doc,.docx,.odt,.txt" onChange={(e) => void upload(e.target.files?.[0])} />
+      <input ref={camIn} type="file" hidden accept="image/*" capture="environment" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
       {file ? (
         <div className="row">
           <Icon name="file-text" />
@@ -527,9 +555,16 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
           )}
         </div>
       ) : (
-        <Button icon="upload" size="big" onClick={() => input.current?.click()} loading={busy}>
-          Datei auswählen
-        </Button>
+        <div className="row">
+          {canCamera() && (
+            <Button icon="camera" size="big" onClick={() => camIn.current?.click()} loading={busy}>
+              Fotografieren
+            </Button>
+          )}
+          <Button icon="upload" size="big" onClick={() => input.current?.click()} loading={busy && !canCamera()}>
+            Datei auswählen
+          </Button>
+        </div>
       )}
       <Field label="Titel">
         <input className="input" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} />
@@ -548,6 +583,11 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
       <Field label="Notiz">
         <textarea className="textarea" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="z. B. Vertragsnummer, Ansprechpartner" />
       </Field>
+      {doc && doc.visibility !== 'private' && (
+        <Field label="Verknüpft">
+          <LinkedItems type="doc" id={doc.id} />
+        </Field>
+      )}
       {!doc && (
         <ToggleRow label="Privat" sub={isWall ? 'nur mit PIN sichtbar' : 'Nur für dich sichtbar'} checked={d.visibility === 'private'} disabled={!acting || !!file} onChange={(v) => setD({ ...d, visibility: v ? 'private' : 'shared' })} />
       )}

@@ -1,16 +1,17 @@
 /** Aufgaben: gruppiert nach Fälligkeit, Schnelleingabe, Bearbeiten mit Wiederholung, Teilaufgaben, Zuständigkeit. */
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useNewParam } from '../../lib/deeplink';
 import type { Task } from '@shared/types';
 import type { Rule } from '@shared/recurrence';
-import { addDays, diffDays, startOfWeek } from '@shared/dates';
+import { addDays, diffDays, isoWeekday, startOfWeek } from '@shared/dates';
 import { describeRule } from '@shared/recurrence';
 import { act } from '../../lib/actions';
 import { fileUrl, uuid } from '../../lib/api';
-import { addToList, removeFromList, useApi } from '../../lib/query';
+import { addToList, invalidateTopics, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
+import { keepInView } from '../../lib/keyboard';
 import { dayLabel, today, when } from '../../lib/format';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
@@ -22,6 +23,9 @@ import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
 import { History } from '../../ui/History';
 import { completeTask, openComplete, reopenTask } from './Complete';
+import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
+
+const RefPicker = lazy(() => import('../chat/parts').then((m) => ({ default: m.RefPicker })));
 
 const KEY = ['tasks'];
 type Filter = 'all' | 'mine' | 'partner' | 'both';
@@ -260,6 +264,16 @@ export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boo
                 <Icon name="thumbs-down" size={11} /> abgelehnt von {person(t.declined.by)?.name}
               </span>
             )}
+            {t.status === 'open' && t.after && !t.after.done && (
+              <span className="wait-mark">
+                <Icon name="hourglass" size={12} /> nach „{t.after.title}“
+              </span>
+            )}
+            {t.status === 'open' && !!t.postponed && (
+              <span title={`${t.postponed}× aufgeschoben`}>
+                <Icon name="alarm" size={13} style={{ verticalAlign: -2 }} /> {t.postponed}×
+              </span>
+            )}
             {t.category && <span>{t.category}</span>}
             {t.visibility === 'private' && <Icon name="lock" size={13} />}
             {t.photo && <Icon name="image" size={13} />}
@@ -302,6 +316,8 @@ interface Draft {
   rotate: boolean;
   needPhoto: boolean;
   needNote: boolean;
+  /** erst nach dieser Aufgabe */
+  after: { id: string; title: string } | null;
 }
 
 export function TaskSheet({
@@ -339,6 +355,7 @@ export function TaskSheet({
           rotate: !!task.series?.rotation?.length,
           needPhoto: task.needPhoto,
           needNote: task.needNote,
+          after: task.after ? { id: task.after.id, title: task.after.title } : null,
         }
       : {
           title: '',
@@ -357,11 +374,14 @@ export function TaskSheet({
           rotate: false,
           needPhoto: false,
           needNote: false,
+          after: null,
           ...preset,
         },
   );
   const [busy, setBusy] = useState(false);
   const [newSub, setNewSub] = useState('');
+  const [links, setLinks] = useState<PendingLink[]>([]);
+  const [pickAfter, setPickAfter] = useState(false);
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
   const cats = me.household.tasks.categories;
 
@@ -385,11 +405,16 @@ export function TaskSheet({
       repeat: d.rule ? { rule: { ...d.rule, start }, basis: d.basis, rotation: d.rotate ? members.map((m) => m.id) : null } : null,
       needPhoto: d.needPhoto,
       needNote: d.needNote,
+      afterTask: d.after?.id ?? null,
     };
     const r = task
       ? await act('PATCH', `/api/tasks/${task.id}`, { ...body, baseVersion: task.version }, { topics: ['tasks'], label: `„${body.title}“ ändern`, ok: 'Gespeichert' })
       : await act('POST', '/api/tasks', { ...body, id: newId }, { topics: ['tasks'], label: `Aufgabe „${body.title}“`, queue: !onCreated, ok: onCreated ? undefined : 'Aufgabe angelegt' });
     setBusy(false);
+    if (r.ok && !task && links.length) {
+      await saveLinks('task', newId, links);
+      invalidateTopics(['links', 'pins']);
+    }
     if (r.ok && !task) onCreated?.(newId);
     if (r.ok || r.queued) onClose();
   };
@@ -439,6 +464,7 @@ export function TaskSheet({
               e.preventDefault();
               set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
               setNewSub('');
+              keepInView(e.currentTarget.parentElement);
             }
           }}
         />
@@ -446,9 +472,12 @@ export function TaskSheet({
           icon="plus"
           label="Hinzufügen"
           disabled={!newSub.trim()}
-          onClick={() => {
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
             set({ subtasks: [...d.subtasks, { title: newSub.trim(), done: false }] });
             setNewSub('');
+            keepInView(e.currentTarget.parentElement);
           }}
         />
       </div>
@@ -492,6 +521,15 @@ export function TaskSheet({
           content: (
             <>
               {task && <ProofCard task={task} />}
+              {task?.status === 'open' && <Postpone task={task} onDone={onClose} />}
+              {task?.status === 'open' && task.after && !task.after.done && (
+                <div className="wait-banner" role="status">
+                  <Icon name="hourglass" size={17} />
+                  <span className="grow">
+                    Erst nach „{task.after.title}“
+                  </span>
+                </div>
+              )}
               {declined && (
                 <div className="decline-banner" role="status">
                   <Icon name="thumbs-down" size={18} />
@@ -618,9 +656,26 @@ export function TaskSheet({
                     <Icon name="camera" size={14} /> Foto verlangen
                   </button>
                   <button type="button" className="chip" aria-pressed={d.needNote} onClick={() => set({ needNote: !d.needNote })}>
-                    <Icon name="message-square" size={14} /> Notiz verlangen
+                    <Icon name="pen" size={14} /> Notiz verlangen
                   </button>
                 </div>
+              </Field>
+              <Field label="Erst nach" help="Die Aufgabe ist erst dran, wenn die gewählte erledigt ist – dann bekommt, wer zuständig ist, einen Hinweis.">
+                {d.after ? (
+                  <div className="row">
+                    <span className="chip" aria-pressed="true">
+                      <Icon name="hourglass" size={14} /> {d.after.title}
+                    </span>
+                    <IconButton icon="x" size="small" label="Nicht mehr abwarten" onClick={() => set({ after: null })} />
+                  </div>
+                ) : (
+                  <Button size="small" icon="hourglass" onClick={() => setPickAfter(true)}>
+                    Aufgabe wählen
+                  </Button>
+                )}
+              </Field>
+              <Field label="Verknüpft" help="Termin, Rezept, Notiz … zur Aufgabe – lässt sich von hier aus öffnen.">
+                <LinkedItems type="task" id={task?.id ?? null} pending={links} onPending={setLinks} quick="event" createTitle={d.title.trim()} />
               </Field>
               {task && <History type="task" id={task.id} />}
             </>
@@ -629,7 +684,66 @@ export function TaskSheet({
       ]}
     />
     {declining && task && <DeclineSheet task={task} onClose={() => setDeclining(false)} onDone={onClose} />}
+    {pickAfter && (
+      <Suspense fallback={null}>
+        <RefPicker
+          type="task"
+          title="Erst nach …"
+          pickIcon="hourglass"
+          exclude={task ? [task.id] : []}
+          onClose={() => setPickAfter(false)}
+          onPick={(r) => {
+            setPickAfter(false);
+            set({ after: { id: r.id, title: r.title ?? 'Aufgabe' } });
+          }}
+        />
+      </Suspense>
+    )}
     </>
+  );
+}
+
+/** Aufschieben: ein Tipp auf Morgen / Wochenende / Nächste Woche oder ein Datum */
+function Postpone({ task, onDone }: { task: Task; onDone: () => void }) {
+  const t0 = today();
+  const wd = isoWeekday(t0);
+  const sat = addDays(t0, wd >= 6 ? 13 - wd : 6 - wd);
+  const mon = addDays(t0, 8 - wd);
+  const opts = [
+    { to: addDays(t0, 1), label: 'Morgen' },
+    ...(sat !== addDays(t0, 1) ? [{ to: sat, label: 'Wochenende' }] : []),
+    ...(mon !== addDays(t0, 1) ? [{ to: mon, label: 'Nächste Woche' }] : []),
+  ].filter((o) => o.to !== task.dueDate);
+  const [busy, setBusy] = useState(false);
+  const go = async (to: string) => {
+    if (!to || to < t0 || busy) return;
+    setBusy(true);
+    const old = task.dueDate;
+    const r = await act('POST', `/api/tasks/${task.id}/postpone`, { to, baseVersion: task.version }, {
+      topics: ['tasks', 'activity'],
+      label: 'Aufschieben',
+      ok: `Aufgeschoben auf ${dayLabel(to, { weekday: true })}`,
+      undo: () => void act('PATCH', `/api/tasks/${task.id}`, { dueDate: old }, { topics: ['tasks', 'activity'], label: 'Zurück' }),
+    });
+    setBusy(false);
+    if (r.ok) onDone();
+  };
+  return (
+    <div className="postpone" role="group" aria-label="Aufschieben">
+      <span className="postpone-label">
+        <Icon name="alarm" size={15} /> Aufschieben
+      </span>
+      {opts.map((o) => (
+        <button key={o.label} type="button" className="chip" disabled={busy} onClick={() => void go(o.to)}>
+          {o.label}
+        </button>
+      ))}
+      <label className="chip postpone-date">
+        <Icon name="calendar" size={14} />
+        <span>Datum</span>
+        <input type="date" min={addDays(t0, 1)} aria-label="Aufschieben auf Datum" onChange={(e) => void go(e.target.value)} />
+      </label>
+    </div>
   );
 }
 

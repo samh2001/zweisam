@@ -26,7 +26,7 @@ import { partnerDid, taskAssigned } from '../services/activity';
 import { getTaskRow, spawnNext, taskDto, unspawn, type TaskRow } from '../services/tasks';
 import { cancelPending, notify } from '../services/notify';
 import { householdTz } from '../lib/settings';
-import { addDays, todayIn } from '@shared/dates';
+import { addDays, fmtDate, todayIn } from '@shared/dates';
 import { validateRule } from '@shared/recurrence';
 
 const zAssignee = z.union([zId, z.literal('both'), z.null()]);
@@ -53,6 +53,7 @@ const zTaskFields = z.object({
   repeat: zRepeat.optional(),
   needPhoto: z.boolean().optional(),
   needNote: z.boolean().optional(),
+  afterTask: zId.nullable().optional(),
 });
 
 /** Nachweis beim Abhaken: kurze Notiz und/oder Foto (Datei-ID aus /api/files) */
@@ -60,6 +61,40 @@ const zProof = z.object({
   note: z.string().trim().max(500).nullable().optional(),
   photo: z.string().max(64).nullable().optional(),
 });
+
+/** „Erst nach …“ prüfen: Aufgabe gibt es, ist sichtbar, kein Kreis (A nach B nach A) */
+function checkAfter(req: FastifyRequest, id: string, after: string | null | undefined) {
+  if (!after) return;
+  if (after === id) throw badRequest('Eine Aufgabe kann nicht auf sich selbst warten');
+  let cur: string | null = after;
+  for (let i = 0; cur && i < 30; i++) {
+    const r = getTaskRow(cur);
+    if (!r || r.deleted_at || (i === 0 && !visible(req, r))) throw badRequest('Aufgabe zum Abwarten nicht gefunden');
+    if (r.after_task === id) throw badRequest('Die Aufgaben würden aufeinander warten');
+    cur = r.after_task ?? null;
+  }
+}
+
+/** Aufgaben, die auf diese gewartet haben: jetzt dran → Hinweis an die Zuständigen */
+function releaseWaiting(done: TaskRow, by: string | null) {
+  const waiting = db().prepare("SELECT * FROM tasks WHERE after_task = ? AND status = 'open' AND deleted_at IS NULL").all(done.id) as TaskRow[];
+  for (const w of waiting) {
+    const to = w.assignee === 'both' || !w.assignee ? memberIds() : [w.assignee];
+    for (const uid of to) {
+      if (uid === by) continue;
+      if (w.visibility === 'private' && uid !== w.owner_id) continue;
+      notify({
+        userId: uid,
+        type: 'task',
+        title: `Jetzt dran: ${w.title}`,
+        body: `„${done.visibility === 'private' ? 'Vorherige Aufgabe' : done.title}“ ist erledigt`,
+        link: `/aufgaben?t=${w.id}`,
+        dedupe: `after:${w.id}:${done.id}:${done.done_at ?? ''}`,
+        reduced: { title: 'Aufgabe ist jetzt dran', body: '' },
+      });
+    }
+  }
+}
 
 function visible(req: FastifyRequest, r: TaskRow) {
   return r.visibility !== 'private' || canSeePrivate(req, r.owner_id);
@@ -132,6 +167,7 @@ export async function taskRoutes(app: FastifyInstance) {
     if (existing) return taskDto(existing);
     checkAssignee(b.assignee);
     if (b.photo) assertFile(b.photo);
+    checkAfter(req, id, b.afterTask);
     const owner = a.acting;
     if (b.visibility === 'private' && !owner) throw forbidden('Für private Aufgaben bitte eine Person auswählen', 'person_required');
     const now = nowIso();
@@ -149,8 +185,8 @@ export async function taskRoutes(app: FastifyInstance) {
       db()
         .prepare(
           `INSERT INTO tasks (id, title, description, category, priority, due_date, due_time, assignee, visibility, owner_id, photo_file,
-            series_id, status, remind, created_by, created_at, updated_at, need_photo, need_note)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
+            series_id, status, remind, created_by, created_at, updated_at, need_photo, need_note, after_task)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -171,6 +207,7 @@ export async function taskRoutes(app: FastifyInstance) {
           now,
           b.needPhoto ? 1 : 0,
           b.needNote ? 1 : 0,
+          b.afterTask ?? null,
         );
       if (b.subtasks?.length) replaceSubtasks(id, b.subtasks);
       if (b.photo) setFilePrivacy(b.photo, owner, b.visibility === 'private');
@@ -189,6 +226,7 @@ export async function taskRoutes(app: FastifyInstance) {
       throw conflict('Diese Aufgabe wurde inzwischen geändert', taskDto(cur));
     checkAssignee(b.assignee);
     if (b.photo) assertFile(b.photo);
+    checkAfter(req, id, b.afterTask);
     if (b.visibility === 'private' && cur.visibility !== 'private' && !actor(req))
       throw forbidden('Für private Aufgaben bitte eine Person auswählen', 'person_required');
     if (cur.visibility === 'private') requireSensitive(req, 'private');
@@ -207,6 +245,7 @@ export async function taskRoutes(app: FastifyInstance) {
         ['remind', b.remind === undefined ? undefined : b.remind ? 1 : 0, 'Erinnerung'],
         ['need_photo', b.needPhoto === undefined ? undefined : b.needPhoto ? 1 : 0, 'Foto beim Abhaken'],
         ['need_note', b.needNote === undefined ? undefined : b.needNote ? 1 : 0, 'Notiz beim Abhaken'],
+        ['after_task', b.afterTask, 'Erst nach'],
       ];
       for (const [col, val, label] of fields) {
         if (val === undefined) continue;
@@ -329,11 +368,39 @@ export async function taskRoutes(app: FastifyInstance) {
       logActivity(req, 'task', id, 'complete', `Erledigt${who ? ` von ${memberName(who)}` : ''}${proofLine ? `: ${proofLine}` : ''}`, note || photo ? { proof: { note, photo } } : undefined);
     })();
     cancelPending(`task:${id}:`);
+    releaseWaiting(getTaskRow(id)!, who);
     if (cur.visibility !== 'private')
       partnerDid(who, cur.source?.startsWith('waste:') ? 'waste' : 'done', `${cur.title}${note ? ` („${note.slice(0, 80)}“)` : ''}${photo ? ' 📷' : ''}`);
     emit(next || cur.source ? ['tasks', 'waste'] : ['tasks']);
     const n = next as TaskRow | null;
     return { task: taskDto(getTaskRow(id)!), next: n ? taskDto(n) : null };
+  });
+
+  /** Aufschieben: neues Fälligkeitsdatum (Tage ab heute oder fester Tag), wird gezählt und protokolliert */
+  app.post('/api/tasks/:id/postpone', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ days: z.number().int().min(1).max(366).optional(), to: zDate.optional(), baseVersion: z.number().int().optional() }), req.body ?? {});
+    const cur = loadVisible(req, id);
+    if (cur.status !== 'open') throw badRequest('Die Aufgabe ist schon erledigt');
+    if (cur.visibility === 'private') requireSensitive(req, 'private');
+    if (b.baseVersion !== undefined && b.baseVersion !== cur.version) throw conflict('Diese Aufgabe wurde inzwischen geändert', taskDto(cur));
+    const t0 = todayIn(householdTz());
+    const to = b.to ?? addDays(t0, b.days ?? 1);
+    if (to < t0) throw badRequest('Das Datum liegt in der Vergangenheit');
+    if (to === cur.due_date) return taskDto(cur);
+    if (cur.series_id && db().prepare('SELECT 1 FROM tasks WHERE series_id = ? AND due_date = ? AND id <> ? AND deleted_at IS NULL').get(cur.series_id, to, id))
+      throw badRequest('An dem Tag steht diese Aufgabe schon an');
+    const label = fmtDate(to, { weekday: true, short: true });
+    tx(() => {
+      db()
+        .prepare('UPDATE tasks SET due_date = ?, postponed = postponed + 1, version = version + 1, updated_at = ? WHERE id = ?')
+        .run(to, nowIso(), id);
+      logActivity(req, 'task', id, 'postpone', `Aufgeschoben auf ${label}${cur.due_date ? ` (war ${fmtDate(cur.due_date, { weekday: true, short: true })})` : ''}`);
+    })();
+    // alte Erinnerungen dieses Termins fallen weg, die neuen kommen zum neuen Tag
+    cancelPending(`task:${id}:`);
+    emit(['tasks']);
+    return taskDto(getTaskRow(id)!);
   });
 
   app.post('/api/tasks/:id/reopen', async (req) => {

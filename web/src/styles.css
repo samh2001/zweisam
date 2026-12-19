@@ -4766,3 +4766,70 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
 .fin-nav a.chip { padding: 0 10px; }
 .fin-nav > :first-child { margin-left: auto; }
 .fin-nav > :last-child { margin-right: auto; }
+
+/* Runde 9: Auswahl mit drei Knöpfen (Verwerfen / Abbrechen / Speichern) */
+.choice-foot { display: flex; gap: 8px; width: 100%; }
+.choice-foot .btn { flex: 1; min-width: 0; padding-inline: 10px; }
+
+/* Runde 9: Meldungen – eine auf einmal, hell, mit Bereich */
+.toast {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 8px 8px 8px 8px;
+  gap: 10px;
+  font-weight: 600;
+  min-height: 52px;
+}
+.toast .toast-ic {
+  width: 36px; height: 36px; flex: none; border-radius: 12px;
+  display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-text);
+}
+.toast .toast-text { padding: 2px 0; line-height: 1.25; min-width: 0; }
+.toast .toast-area {
+  display: block; font-size: 0.68rem; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--muted); line-height: 1.2; margin-bottom: 1px;
+}
+.toast button { background: var(--accent-soft); color: var(--accent-text); }
+.toast.error { background: var(--surface); color: var(--text); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.toast.error .toast-ic { background: var(--danger-soft); color: var(--danger); }
+.toast.error button { color: var(--danger); background: var(--danger-soft); }
+.photo-hero-pick { display: flex; gap: 10px; }
+.photo-hero-pick .photo-hero-add { flex: 1; min-width: 0; }
+.photo-field { flex-wrap: wrap; }
+
+/* Runde 9: Verknüpfungen */
+.links { display: grid; gap: 6px; }
+.link-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 2px 4px 2px 2px; }
+.link-row.done .link-title { text-decoration: line-through; color: var(--muted); }
+.link-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 6px 6px 6px 6px; cursor: pointer; border-radius: 12px; }
+.link-open:disabled { cursor: default; }
+.link-ic { width: 32px; height: 32px; flex: none; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--rc, var(--accent)) 16%, transparent); color: var(--rc, var(--accent-text)); }
+.link-img { width: 32px; height: 32px; flex: none; border-radius: 10px; object-fit: cover; }
+.link-text { display: grid; min-width: 0; line-height: 1.25; }
+.link-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-sub { font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.links-add { gap: 8px; }
+.pin-links { display: grid; gap: 4px; margin-top: 8px; }
+.pin-link { display: flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 650; background: rgb(255 255 255 / 0.55); color: #2c2a1f; border-radius: 8px; padding: 3px 7px; min-width: 0; }
+.pin-link .ellipsis { min-width: 0; }
+
+/* Runde 9: Aufschieben + „erst nach …“ */
+.postpone { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.postpone-label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; font-weight: 700; color: var(--muted); margin-right: 2px; }
+.postpone-date { position: relative; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
+.postpone-date input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.wait-banner { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--warn-soft); color: var(--text); margin-bottom: 12px; font-weight: 600; font-size: 0.92rem; }
+.wait-mark { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); font-weight: 650; }
+
+/* Runde 9: Papierkorb */
+.trash-head { padding: 0 4px; }
+.trash-area { display: grid; gap: 2px; padding: 10px 10px 8px; }
+.trash-area-head { gap: 8px; padding: 2px 4px 6px; }
+.trash-ic { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); flex: none; }
+.trash-row { display: flex; align-items: center; gap: 2px; padding: 6px 0 6px 4px; border-top: 1px solid var(--line); }
+.trash-text { min-width: 0; line-height: 1.3; }
+.trash-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-empty { color: var(--danger); margin-top: 4px; }

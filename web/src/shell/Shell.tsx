@@ -20,7 +20,7 @@ import { CompleteHost } from '../pages/tasks/Complete';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
-import { isStandalone, subscribePush } from '../lib/push';
+import { clearPushFor, isStandalone, subscribePush } from '../lib/push';
 import { api, errorText } from '../lib/api';
 import { toast, toastError } from '../lib/toast';
 
@@ -57,6 +57,13 @@ export function Shell() {
   const modules = useModules();
   const loc = useLocation();
   useEffect(() => unlockAudio(), []);
+  // Bereich geöffnet → seine Push-Mitteilungen am Handy wegräumen
+  useEffect(() => {
+    if (!isWall && document.visibilityState === 'visible') clearPushFor(loc.pathname);
+    const onVis = () => document.visibilityState === 'visible' && !isWall && clearPushFor(location.pathname);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [loc.pathname, isWall]);
   const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall || !me.user ? null : '/api/chat/unread', { refetchInterval: 120_000 });
   const badges: Partial<Record<ModuleKey, number>> = { chat: chatUnread.data?.unread || 0 };
 

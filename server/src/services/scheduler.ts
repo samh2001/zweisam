@@ -16,6 +16,7 @@ import { runCaseReminders, caseDto, type CaseRow } from '../routes/office';
 import { bookDueRecurring } from '../routes/finance';
 import { eventsBetween, userViewer } from '../routes/calendar';
 import { uuid } from '../lib/crypto';
+import { purgeExpired } from '../routes/trash';
 import { addDays, nowIn, parseTime, todayIn, zonedToUtc, fmtDate } from '@shared/dates';
 
 const MIN = 60_000;
@@ -343,13 +344,8 @@ export function cleanup(now = Date.now()) {
   d.prepare(`DELETE FROM deliveries WHERE notification_id IN (${oldNotif})`).run(iso(14), iso(30));
   d.prepare(`DELETE FROM notifications WHERE id IN (${oldNotif})`).run(iso(14), iso(30));
   d.prepare('DELETE FROM scans WHERE at < ?').run(iso(60));
-  // Endgültig löschen, was seit 30 Tagen im „Papierkorb“ liegt (Rückgängig ist dann nicht mehr möglich)
-  d.prepare('DELETE FROM subtasks WHERE task_id IN (SELECT id FROM tasks WHERE deleted_at < ?)').run(iso(30));
-  d.prepare('DELETE FROM tasks WHERE deleted_at < ? AND source IS NULL').run(iso(30));
-  d.prepare('DELETE FROM shopping_items WHERE deleted_at < ?').run(iso(30));
+  // Endgültig löschen, was seit 30 Tagen im Papierkorb liegt (Wiederherstellen ist dann nicht mehr möglich)
+  purgeExpired(now);
   d.prepare("DELETE FROM shopping_items WHERE status = 'done' AND done_at < ?").run(iso(30));
-  d.prepare('DELETE FROM pins WHERE deleted_at < ?').run(iso(30));
-  d.prepare('DELETE FROM countdowns WHERE deleted_at < ?').run(iso(30));
-  d.prepare('DELETE FROM local_events WHERE deleted_at < ?').run(iso(30));
 }
 

@@ -22,6 +22,8 @@ import { officeRoutes } from './routes/office';
 import { financeRoutes } from './routes/finance';
 import { boardRoutes } from './routes/board';
 import { calendarRoutes } from './routes/calendar';
+import { linkRoutes } from './routes/links';
+import { trashRoutes } from './routes/trash';
 import { notificationRoutes } from './routes/notifications';
 import { settingsRoutes } from './routes/settings';
 import { internalAuth, mcpRoutes } from './routes/mcp';
@@ -159,6 +161,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(financeRoutes);
   await app.register(boardRoutes);
   await app.register(calendarRoutes);
+  await app.register(linkRoutes);
+  await app.register(trashRoutes);
   await app.register(notificationRoutes);
   await app.register(chatRoutes);
   await app.register(locationRoutes);

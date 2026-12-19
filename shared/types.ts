@@ -117,6 +117,10 @@ export interface Task {
   /** Nachweis der letzten Erledigung (beim Wiederöffnen geleert, bleibt im Verlauf) */
   doneNote: string | null;
   donePhoto: string | null;
+  /** erst nach dieser Aufgabe dran (Hinweis, sobald sie erledigt ist) */
+  after?: { id: string; title: string; done: boolean } | null;
+  /** so oft schon aufgeschoben */
+  postponed?: number;
 }
 
 // ---------------------------------------------------------------- Einkauf
@@ -256,6 +260,27 @@ export interface ChatRef {
   link: string | null;
   color: string | null;
   image: string | null;
+}
+
+/** Papierkorb: Arten gelöschter Einträge */
+export type TrashType = 'task' | 'event' | 'dish' | 'shopping' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'receipt';
+
+/** Gelöschter Eintrag im Papierkorb (wiederherstellbar bis zum endgültigen Aufräumen) */
+export interface TrashItem {
+  type: TrashType;
+  id: string;
+  title: string;
+  /** Zusatz: Datum, Betrag … */
+  sub: string | null;
+  deletedAt: string;
+  area: ModuleKey;
+}
+
+/** Verknüpfung eines Eintrags mit einem anderen (aufgelöst für die betrachtende Person) */
+export interface LinkItem {
+  /** ID der Verknüpfung (zum Lösen) */
+  id: string;
+  ref: ChatRef;
 }
 
 export interface ChatPoll {
@@ -480,6 +505,8 @@ export interface Pin {
   forUser: string | null;
   createdAt: string;
   version: number;
+  /** verknüpfte Einträge (z. B. der Termin dazu) */
+  links?: ChatRef[];
 }
 
 export interface Countdown {
@@ -561,6 +588,8 @@ export interface CalEvent {
   color: string | null;
   /** Kategorie (ID aus den Haushaltseinstellungen) */
   category: string | null;
+  /** Foto zum Termin (Einladung, Zettel …) */
+  photo?: string | null;
 }
 
 // ---------------------------------------------------------------- Benachrichtigungen

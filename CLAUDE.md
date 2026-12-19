@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 59 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 65 Prüfungen
 deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
           deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
@@ -28,12 +28,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 166 Servertests
+npx vitest run                      # 173 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 59/59.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 65/65.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -176,6 +176,33 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    {note, photo}`; verlangt + fehlt → `proof_required`; schon erledigt + Nachweis → nachreichen (Aktivität `proof`).
    Client nur über `completeTask()` (`pages/tasks/Complete.tsx`, Blatt `CompleteHost` in der Shell), Toast mit Kamera-Knopf.
    Verlauf zeigt Notiz + Foto; Verlauf privater Aufgaben nur für Berechtigte.
+9zf. **Schließen-Schutz** (`Wizard` Prop `dirty`, sonst merkt er Eingaben selbst über Capture-Ereignisse): X, Wischen,
+   daneben tippen und „Abbrechen“ laufen über `requestClose` → `chooseDialog` (Verwerfen / Abbrechen / Speichern).
+   `chooseDialog({title,text,choices})` in `ui/kit.tsx` gibt den gewählten Wert oder `null`. `useSwipeDown` federt zurück,
+   wenn das Schließen abgefangen wurde.
+9zg. **Feld über der Tastatur halten:** `keepInView(el, below)` (`lib/keyboard.ts`) scrollt `.sheet-body`, bis das Element über
+   Tastatur/Blattende liegt. Knöpfe neben Eingabefeldern („Dazu“, „Schritt hinzufügen“, Unteraufgabe +) mit
+   `onPointerDown/onMouseDown preventDefault`, damit der Fokus (und damit die Tastatur) bleibt.
+9zh. **Meldungen:** immer nur eine (`lib/toast.ts`), gleicher Text verlängert nur; mit Bereich (`area`, aus den Themen über
+   `areaOfTopics` bzw. der Seite) → Symbol + Bereichsname. Push: `pushArea(type)` (`services/notify.ts`) liefert
+   `group/area/emoji/areaLink`; der Service Worker (`public/sw.js`, SHELL v4) fasst je Gruppe zusammen („🛒 Einkauf · 3 neu“,
+   2 Min. still), Aufgaben-Push mit Knöpfen Erledigt/Morgen (`taskId`). Bereich öffnen räumt seine Push weg (`clearPushFor`).
+9zi. **Foto: Kamera oder Galerie** überall: `usePhotoPick` / `canCamera()` (`ui/PhotoPick.tsx`, zwei Eingaben, eine mit
+   `capture="environment"`), `PhotoField` zeigt beide Knöpfe. Termin-Foto (Migration 9): `local_events.photo_file`,
+   Google über `event_tags.photo`, `setEventPhoto` in `routes/calendar.ts`, DTO `photo`.
+9zj. **Verknüpfungen** (Migration 9, Tabelle `links`, `routes/links.ts`): ungerichtet, je Paar einmal, Arten wie Chat-Verweise
+   (ohne `list`), lokale Termine als `l:<id>` (Serie). `GET /api/links?type&id`, `POST {from,to}`, `DELETE /:id`; Auflösung
+   über `resolveRef` (Privates/Gelöschtes fällt weg). UI `ui/Links.tsx` (`LinkedItems`, `saveLinks` für neue Einträge) in
+   Notiz, Countdown, Dokument, Termin, Aufgabe, Rezept, Vorgang; Pinnwand-Karte zeigt `pin.links`.
+9zk. **Aufgaben: erst nach … / aufschieben** (Migration 9: `tasks.after_task`, `tasks.postponed`): `afterTask` mit Prüfung
+   (`checkAfter`: kein Kreis, sichtbar); beim Erledigen Hinweis „Jetzt dran: …“ an die Zuständigen (`releaseWaiting`).
+   `POST /api/tasks/:id/postpone {days|to}` (nur offen, nicht in die Vergangenheit, Zähler `postponed`), UI `Postpone`.
+9zl. **Papierkorb** (`routes/trash.ts`, Einstellungen → Papierkorb, `pages/settings/Trash.tsx`): `GET /api/trash` listet
+   Gelöschtes der letzten `TRASH_DAYS` (30) aus Aufgaben, Terminen, Rezepten, Einkauf, Notizen, Countdowns, Dokumenten,
+   Vorgängen, Buchungen, Belegen – Privates nur für die eigene Person. Wiederherstellen über die `…/restore`-Route des
+   Bereichs; `DELETE /api/trash/:type/:id` bzw. `DELETE /api/trash` endgültig. Scheduler `purgeExpired` räumt nach 30 Tagen
+   samt Anhängseln (Unteraufgaben, Kommentare, Verknüpfungen). Neue löschbare Art = Eintrag in `LIST/TABLE/AREA/TOPICS`
+   + `RESTORE` im Client.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
@@ -194,3 +221,4 @@ Update für den Nutzer:
 ```bash
 cd /opt/zweisam/deploy && ./update.sh
 ```
+Eigener Server (`deploy/server/`, derzeit im Einsatz): `cd /opt/zweisam/deploy/server && ./update.sh`.

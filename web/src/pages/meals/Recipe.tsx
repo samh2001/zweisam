@@ -8,9 +8,12 @@ import { api, errorText, fileUrl, shrinkImage, uploadFile, uuid } from '../../li
 import { addToList, useApi } from '../../lib/query';
 import { today } from '../../lib/format';
 import { burst } from '../../lib/fx';
+import { keepInView } from '../../lib/keyboard';
 import { toast, toastError } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
+import { usePhotoPick } from '../../ui/PhotoPick';
+import { LinkedItems } from '../../ui/Links';
 import { Glyph } from '../../ui/Glyph';
 import { Fab } from '../../ui/Fab';
 import { Button, Empty, Field, Help, IconButton, NumInput, Sheet, Skeleton, Stepper, confirmDialog } from '../../ui/kit';
@@ -253,6 +256,10 @@ export function RecipeView({ dish, onClose, onEdit, servings: initial }: { dish:
             <p className="recipe-notes">{dish.notes}</p>
           </section>
         )}
+        <section className="recipe-sec">
+          <h3>Verknüpft</h3>
+          <LinkedItems type="dish" id={dish.id} quick="task" />
+        </section>
         {dish.recipeUrl && (
           <a className="btn ghost small" href={dish.recipeUrl} target="_blank" rel="noreferrer noopener">
             <Icon name="external" size={16} /> Original-Rezept öffnen
@@ -423,10 +430,6 @@ export function RecipeEditor({ dish, onClose, initialName = '' }: { dish: Dish |
   const dirty = JSON.stringify(d) !== JSON.stringify(start);
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
 
-  const close = async () => {
-    if (dirty && !(await confirmDialog({ title: 'Änderungen verwerfen?', text: 'Das Rezept ist noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
-    onClose();
-  };
   const save = async () => {
     if (!d.name.trim()) return;
     setBusy(true);
@@ -469,7 +472,8 @@ export function RecipeEditor({ dish, onClose, initialName = '' }: { dish: Dish |
       title={dish ? 'Rezept bearbeiten' : 'Neues Rezept'}
       editing={!!dish}
       busy={busy}
-      onClose={() => void close()}
+      dirty={dirty}
+      onClose={() => onClose()}
       onFinish={() => void save()}
       onDelete={dish ? () => void remove() : undefined}
       finishLabel={dish ? 'Speichern' : 'Rezept anlegen'}
@@ -641,9 +645,8 @@ function ImportBox({ onDraft }: { onDraft: (d: Partial<Draft>) => void }) {
   );
 }
 
-/** Großes Foto oben; antippen zum Hinzufügen/Ändern */
+/** Großes Foto oben: direkt aufnehmen oder aus der Galerie */
 function PhotoHero({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const pick = async (f?: File) => {
     if (!f) return;
@@ -655,27 +658,39 @@ function PhotoHero({ value, onChange }: { value: string | null; onChange: (id: s
       toastError(errorText(e));
     } finally {
       setBusy(false);
-      if (ref.current) ref.current.value = '';
     }
   };
+  const p = usePhotoPick((files) => void pick(files[0]));
   return (
     <div className={`photo-hero${value ? ' has' : ''}`}>
-      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+      {p.inputs}
       {value ? (
         <>
           <img src={fileUrl(value)} alt="" />
           <div className="photo-hero-btns">
-            <Button size="small" icon="camera" onClick={() => ref.current?.click()} loading={busy}>
-              Ändern
-            </Button>
+            {p.hasCamera && <IconButton icon="camera" label="Neu aufnehmen" size="small" onClick={p.camera} disabled={busy} />}
+            <IconButton icon="image" label="Anderes Foto" size="small" onClick={p.gallery} disabled={busy} />
             <IconButton icon="x" label="Foto entfernen" size="small" onClick={() => onChange(null)} />
           </div>
         </>
-      ) : (
-        <button type="button" className="photo-hero-add" onClick={() => ref.current?.click()} disabled={busy}>
+      ) : busy ? (
+        <div className="photo-hero-add">
           <Icon name="camera" size={24} />
-          <span>{busy ? 'Lädt …' : 'Foto hinzufügen'}</span>
-        </button>
+          <span>Lädt …</span>
+        </div>
+      ) : (
+        <div className="photo-hero-pick">
+          {p.hasCamera && (
+            <button type="button" className="photo-hero-add" onClick={p.camera}>
+              <Icon name="camera" size={24} />
+              <span>Kamera</span>
+            </button>
+          )}
+          <button type="button" className="photo-hero-add" onClick={p.gallery}>
+            <Icon name="image" size={24} />
+            <span>{p.hasCamera ? 'Galerie' : 'Foto hinzufügen'}</span>
+          </button>
+        </div>
       )}
     </div>
   );
@@ -691,14 +706,16 @@ function splitNote(text: string): { name: string; note: string | null } {
 function IngredientEditor({ value, onChange }: { value: Ingredient[]; onChange: (v: Ingredient[]) => void }) {
   const [line, setLine] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const preview = line.trim() ? parseIngredientLine(line) : null;
   const upd = (k: number, p: Partial<Ingredient>) => onChange(value.map((x, j) => (j === k ? { ...x, ...p } : x)));
   const add = (items: Ingredient[]) => {
     if (!items.length) return;
     onChange([...value, ...items].slice(0, 80));
     setLine('');
-    // Tastatur offen lassen: Fokus bleibt im Eingabefeld
-    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    // Tastatur offen lassen (Fokus bleibt im Feld) und das Feld über der Tastatur halten
+    inputRef.current?.focus({ preventScroll: true });
+    keepInView(boxRef.current);
   };
   return (
     <div className="col" style={{ gap: 6 }}>
@@ -731,6 +748,7 @@ function IngredientEditor({ value, onChange }: { value: Ingredient[]; onChange: 
           ))}
         </div>
       )}
+      <div ref={boxRef} className="ing-add-box">
       <form
         className="quick-add ing-add"
         onSubmit={(e) => {
@@ -757,7 +775,8 @@ function IngredientEditor({ value, onChange }: { value: Ingredient[]; onChange: 
           autoComplete="off"
         />
         {line.trim() && (
-          <Button type="submit" size="small" variant="primary">
+          // Fokus nicht an den Knopf abgeben – sonst klappt am iPhone die Tastatur zu und wieder auf
+          <Button type="submit" size="small" variant="primary" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
             Dazu
           </Button>
         )}
@@ -768,6 +787,7 @@ function IngredientEditor({ value, onChange }: { value: Ingredient[]; onChange: 
           {preview.note ? ` (${preview.note})` : ''}
         </div>
       ) : null}
+      </div>
     </div>
   );
 }
@@ -781,7 +801,8 @@ function StepEditor({ value, onChange }: { value: string[]; onChange: (v: string
     if (!l.length) return;
     onChange([...value, ...l].slice(0, 40));
     setText('');
-    requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
+    ref.current?.focus({ preventScroll: true });
+    keepInView(ref.current?.parentElement, 52);
   };
   const move = (k: number, dir: -1 | 1) => {
     const l = [...value];
@@ -822,7 +843,7 @@ function StepEditor({ value, onChange }: { value: string[]; onChange: (v: string
           }}
         />
       </div>
-      <Button size="small" icon="plus" onClick={() => add([text])} disabled={!text.trim()}>
+      <Button size="small" icon="plus" onClick={() => add([text])} disabled={!text.trim()} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
         Schritt hinzufügen
       </Button>
     </div>

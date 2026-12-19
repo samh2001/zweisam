@@ -1,4 +1,5 @@
 /** Ein Vorgang: Formular als „Papier“, Status mit Stempel, Kommentare, Erinnerungen, Verlauf. */
+import { LinkedItems } from '../../ui/Links';
 import { useState, type CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ActivityEntry, Case } from '@shared/types';
@@ -121,6 +122,10 @@ export default function CaseDetail() {
         </div>
 
         <Comments c={c} />
+        <div className="card">
+          <h3 style={{ marginBottom: 10 }}>Verknüpft</h3>
+          <LinkedItems type="case" id={c.id} />
+        </div>
         <History type="case" id={c.id} entries={q.data.history} />
       </div>
       {statusTo && <StatusSheet c={c} statusKey={statusTo} onClose={() => setStatusTo(null)} />}

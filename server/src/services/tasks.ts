@@ -37,6 +37,8 @@ export interface TaskRow {
   done_photo?: string | null;
   need_photo?: number;
   need_note?: number;
+  after_task?: string | null;
+  postponed?: number;
 }
 
 interface SeriesRow {
@@ -94,7 +96,19 @@ export function taskDto(r: TaskRow): Task {
     needNote: !!r.need_note,
     doneNote: r.done_note ?? null,
     donePhoto: r.done_photo ?? null,
+    after: afterDto(r.after_task ?? null),
+    postponed: r.postponed ?? 0,
   };
+}
+
+/** „Erst nach …“: die Aufgabe, auf die gewartet wird (Privates ohne Titel) */
+function afterDto(id: string | null): Task['after'] {
+  if (!id) return null;
+  const a = db().prepare('SELECT title, status, visibility, deleted_at FROM tasks WHERE id = ?').get(id) as
+    | { title: string; status: string; visibility: string; deleted_at: string | null }
+    | undefined;
+  if (!a || a.deleted_at) return null;
+  return { id, title: a.visibility === 'private' ? 'Private Aufgabe' : a.title, done: a.status === 'done' };
 }
 
 export function getTaskRow(id: string): TaskRow | undefined {

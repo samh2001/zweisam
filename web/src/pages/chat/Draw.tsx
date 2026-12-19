@@ -4,6 +4,7 @@
  * Ebenen: Hintergrund | Zeichnung | Vorschau. Export als PNG (Hintergrund + Zeichnung).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as RPE } from 'react';
+import { canCamera } from '../../ui/PhotoPick';
 import { Icon } from '../../ui/icons';
 import { confirmDialog, IconButton, Popover } from '../../ui/kit';
 import { buzz } from '../../lib/fx';
@@ -57,6 +58,7 @@ export function DrawEditor({ onClose, onSend, background }: { onClose: () => voi
   const [busy, setBusy] = useState(false);
   const cur = useRef<Op | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
+  const camIn = useRef<HTMLInputElement>(null);
   const brush = sizes[tool] ?? 6;
   const setBrush = (v: number) => setSizes((s) => ({ ...s, [tool]: v }));
 
@@ -417,8 +419,22 @@ export function DrawEditor({ onClose, onSend, background }: { onClose: () => voi
         >
           <Icon name="image-plus" size={18} /> Auf Foto malen
         </button>
+        {canCamera() && (
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setMenu(null);
+              camIn.current?.click();
+            }}
+          >
+            <Icon name="camera" size={18} /> Foto aufnehmen und bemalen
+          </button>
+        )}
       </Popover>
-      <input ref={fileIn} type="file" accept="image/*" hidden onChange={(e) => void pickPhoto(e.target.files?.[0])} />
+      <input ref={fileIn} type="file" accept="image/*" hidden onChange={(e) => (void pickPhoto(e.target.files?.[0]), (e.target.value = ''))} />
+      <input ref={camIn} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (void pickPhoto(e.target.files?.[0]), (e.target.value = ''))} />
     </div>
   );
 }

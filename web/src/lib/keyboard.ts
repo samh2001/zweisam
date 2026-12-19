@@ -75,3 +75,24 @@ export function useKeyboardOpen(): boolean {
     () => open,
   );
 }
+
+/**
+ * Feld nach dem Hinzufügen einer Zeile (Zutat, Schritt …) sichtbar halten: die Liste darüber wächst, das Feld rutscht
+ * sonst am iPhone hinter die Tastatur. Nach dem Neuzeichnen in den sichtbaren Bereich des Blatts scrollen.
+ */
+export function keepInView(el: HTMLElement | null | undefined, below = 0) {
+  if (!el) return;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const box = el.closest('.sheet-body') as HTMLElement | null;
+      if (!box) return el.scrollIntoView({ block: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      // sichtbare Unterkante: Blatt oder (iPhone) obere Kante der Tastatur
+      const vv = window.visualViewport;
+      const bottom = Math.min(b.bottom, vv ? vv.offsetTop + vv.height : innerHeight) - 12 - below;
+      if (r.bottom > bottom) box.scrollTop += r.bottom - bottom;
+      else if (r.top < b.top + 8) box.scrollTop -= b.top + 8 - r.top;
+    }),
+  );
+}

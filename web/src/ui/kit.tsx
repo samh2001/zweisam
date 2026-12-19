@@ -20,6 +20,7 @@ import {
 import { createPortal } from 'react-dom';
 import { parseMoney, centsToInput, type Cents } from '@shared/money';
 import type { Person } from '@shared/types';
+import { MODULES } from '@shared/settings';
 import { Icon } from './icons';
 import { Mascot, type Mood } from './Mascot';
 import { initials } from '../lib/format';
@@ -217,7 +218,11 @@ function useSwipeDown(ref: RefObject<HTMLDivElement | null>, enabled: boolean, o
       const v = dy / Math.max(1, performance.now() - startT);
       if (dy > Math.min(140, sheet.offsetHeight * 0.3) || (v > 0.6 && dy > 30)) {
         set(sheet.offsetHeight + 40, true);
-        setTimeout(() => close.current(), 220);
+        setTimeout(() => {
+          close.current();
+          // Schließen wurde abgefangen (z. B. „Verwerfen?“ → Abbrechen): Blatt federt zurück
+          setTimeout(() => sheet.isConnected && set(0, true), 80);
+        }, 220);
       } else set(0, true);
     };
     // Touch (Handy): auch im Inhalt, wenn oben
@@ -258,19 +263,34 @@ function useSwipeDown(ref: RefObject<HTMLDivElement | null>, enabled: boolean, o
   }, [ref, enabled]);
 }
 
+export interface DialogChoice {
+  value: string;
+  label: string;
+  variant?: 'primary' | 'danger';
+  disabled?: boolean;
+}
 interface ConfirmReq {
   title: string;
   text?: string;
   ok?: string;
   cancel?: string;
   danger?: boolean;
-  resolve: (v: boolean) => void;
+  /** statt OK/Abbrechen: eigene Knöpfe (chooseDialog) */
+  choices?: DialogChoice[];
+  resolve: (v: boolean | string | null) => void;
 }
 let confirmReq: ConfirmReq | null = null;
 const confirmSubs = new Set<() => void>();
-export function confirmDialog(o: Omit<ConfirmReq, 'resolve'>): Promise<boolean> {
+export function confirmDialog(o: Omit<ConfirmReq, 'resolve' | 'choices'>): Promise<boolean> {
   return new Promise((resolve) => {
-    confirmReq = { ...o, resolve };
+    confirmReq = { ...o, resolve: (v) => resolve(v === true) };
+    confirmSubs.forEach((f) => f());
+  });
+}
+/** Auswahl mit mehreren Knöpfen, z. B. Verwerfen / Abbrechen / Speichern. Schließen ohne Wahl → null */
+export function chooseDialog(o: { title: string; text?: string; choices: DialogChoice[] }): Promise<string | null> {
+  return new Promise((resolve) => {
+    confirmReq = { ...o, resolve: (v) => resolve(typeof v === 'string' ? v : null) };
     confirmSubs.forEach((f) => f());
   });
 }
@@ -282,7 +302,7 @@ export function ConfirmHost() {
     },
     () => confirmReq,
   );
-  const close = (v: boolean) => {
+  const close = (v: boolean | string | null) => {
     req?.resolve(v);
     confirmReq = null;
     confirmSubs.forEach((f) => f());
@@ -291,15 +311,25 @@ export function ConfirmHost() {
   return (
     <Sheet
       open
-      onClose={() => close(false)}
+      onClose={() => close(req.choices ? null : false)}
       title={req.title}
       footer={
-        <>
-          <Button onClick={() => close(false)}>{req.cancel ?? 'Abbrechen'}</Button>
-          <Button variant={req.danger ? 'danger' : 'primary'} className={req.danger ? 'solid' : ''} onClick={() => close(true)}>
-            {req.ok ?? 'OK'}
-          </Button>
-        </>
+        req.choices ? (
+          <div className="choice-foot">
+            {req.choices.map((c) => (
+              <Button key={c.value} variant={c.variant} className={c.variant === 'danger' ? 'solid' : ''} disabled={c.disabled} onClick={() => close(c.value)}>
+                {c.label}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <Button onClick={() => close(false)}>{req.cancel ?? 'Abbrechen'}</Button>
+            <Button variant={req.danger ? 'danger' : 'primary'} className={req.danger ? 'solid' : ''} onClick={() => close(true)}>
+              {req.ok ?? 'OK'}
+            </Button>
+          </>
+        )
       }
     >
       {req.text && <p className="muted">{req.text}</p>}
@@ -933,8 +963,13 @@ export function Toasts() {
     <div ref={box} className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
         <div key={t.id} className={`toast${t.kind === 'error' ? ' error' : ''}`}>
-          <Icon name={t.kind === 'error' ? 'alert' : 'check'} size={18} />
-          <div className="grow">{t.text}</div>
+          <span className="toast-ic" aria-hidden="true">
+            <Icon name={t.kind === 'error' ? 'alert' : t.area ? MODULES[t.area].icon : 'check'} size={18} />
+          </span>
+          <div className="grow toast-text">
+            {t.area && <span className="toast-area">{MODULES[t.area].short}</span>}
+            {t.text}
+          </div>
           {t.extra && (
             <button
               type="button"

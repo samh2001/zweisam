@@ -1,8 +1,9 @@
 /** Foto/Datei aufnehmen oder auswählen, hochladen, Vorschau. Wert = Datei-ID. */
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { errorText, fileUrl, shrinkImage, uploadFile } from '../lib/api';
 import { toastError } from '../lib/toast';
 import { Button, IconButton } from './kit';
+import { usePhotoPick } from './PhotoPick';
 
 export function PhotoField({
   value,
@@ -17,9 +18,9 @@ export function PhotoField({
   label?: string;
   accept?: string;
   privateFile?: boolean;
+  /** Kamera zuerst (hervorgehoben), z. B. Nachweis beim Abhaken */
   capture?: boolean;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const pick = async (f: File | undefined) => {
     if (!f) return;
@@ -32,26 +33,32 @@ export function PhotoField({
       toastError(errorText(e));
     } finally {
       setBusy(false);
-      if (ref.current) ref.current.value = '';
     }
   };
+  const p = usePhotoPick((files) => void pick(files[0]), { accept });
   return (
-    <div className="row">
-      <input ref={ref} type="file" accept={accept} capture={capture ? 'environment' : undefined} hidden onChange={(e) => void pick(e.target.files?.[0])} />
+    <div className="row photo-field">
+      {p.inputs}
       {value ? (
         <>
           <a href={fileUrl(value)} target="_blank" rel="noreferrer">
             <img src={fileUrl(value)} alt="" className="receipt-thumb" />
           </a>
-          <Button size="small" onClick={() => ref.current?.click()} loading={busy}>
-            Ändern
-          </Button>
+          {p.hasCamera && <IconButton icon="camera" label="Neu aufnehmen" size="small" onClick={p.camera} disabled={busy} />}
+          <IconButton icon="image" label={`${label} ändern`} size="small" onClick={p.gallery} disabled={busy} />
           <IconButton icon="x" label="Entfernen" size="small" onClick={() => onChange(null)} />
         </>
       ) : (
-        <Button size="small" icon="camera" onClick={() => ref.current?.click()} loading={busy}>
-          {label}
-        </Button>
+        <>
+          {p.hasCamera && (
+            <Button size="small" icon="camera" variant={capture ? 'primary' : undefined} onClick={p.camera} loading={busy}>
+              Kamera
+            </Button>
+          )}
+          <Button size="small" icon={accept === 'image/*' ? 'image' : 'paperclip'} onClick={p.gallery} loading={busy && !p.hasCamera}>
+            {label}
+          </Button>
+        </>
       )}
     </div>
   );

@@ -347,7 +347,30 @@ interface PickItem {
   type?: ChatRefType;
 }
 
-export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClose: () => void; onPick: (ref: { type: ChatRefType; id: string }) => void }) {
+export function RefPicker({
+  type,
+  onClose,
+  onPick,
+  title,
+  pickIcon = 'send',
+  exclude,
+  noWhole,
+  createTitle,
+}: {
+  type: ChatRefType;
+  onClose: () => void;
+  onPick: (ref: { type: ChatRefType; id: string; title?: string; sub?: string }) => void;
+  /** Überschrift (Standard: „… teilen“) */
+  title?: string;
+  /** Symbol rechts in jeder Zeile */
+  pickIcon?: string;
+  /** IDs, die nicht angeboten werden (z. B. der Eintrag selbst, schon verknüpfte) */
+  exclude?: string[];
+  /** ohne „Ganzer Einkaufszettel“ */
+  noWhole?: boolean;
+  /** Vorschlag für den Titel beim Neu-Anlegen */
+  createTitle?: string;
+}) {
   const { person } = useSession();
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
@@ -387,7 +410,7 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
       case 'list': {
         const open = (shopping.data ?? []).filter((i) => i.status === 'open');
         const whole: PickItem = { id: LIST_ID, type: 'list', title: 'Ganzer Einkaufszettel', sub: open.length ? `${open.length} offen` : 'Alles erledigt' };
-        return [whole, ...open.map((i) => ({ id: i.id, title: i.name, sub: i.category }))];
+        return [...(noWhole ? [] : [whole]), ...open.map((i) => ({ id: i.id, title: i.name, sub: i.category }))];
       }
       case 'pin':
         return (pins.data ?? []).map((p) => ({ id: p.id, title: p.text.split('\n')[0].slice(0, 80) || 'Notiz', sub: p.text.split('\n').slice(1).join(' ').slice(0, 60), color: p.color }));
@@ -414,14 +437,15 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
       default:
         return [];
     }
-  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, countdowns.data, docs.data, txs.data, goals.data, waste.data, person, t0]);
-  const shown = q.trim() ? items.filter((i) => `${i.title} ${i.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : items;
+  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, countdowns.data, docs.data, txs.data, goals.data, waste.data, person, t0, noWhole]);
+  const offered = exclude?.length ? items.filter((i) => !exclude.includes(i.id) && !(i.id.startsWith('l:') && exclude.includes(`l:${i.id.split(':')[1]}`))) : items;
+  const shown = q.trim() ? offered.filter((i) => `${i.title} ${i.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : offered;
   const meta = REF_META[type];
   const canCreate = type === 'task' || type === 'event';
 
   return (
     <>
-      <Sheet open={!creating} onClose={onClose} title={meta.share}>
+      <Sheet open={!creating} onClose={onClose} title={title ?? meta.share}>
         <div className="col" style={{ gap: 10 }}>
           <div className="search-field">
             <Icon name="search" size={18} />
@@ -440,7 +464,7 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
           {!loading && !shown.length && <Empty icon={meta.icon} title={q ? 'Nichts gefunden' : 'Noch nichts da'} mood="sleepy" />}
           <div className="pick-list">
             {shown.slice(0, 80).map((i) => (
-              <button key={i.id} type="button" className={`pick-row${i.done ? ' done' : ''}${i.type ? ' pick-whole' : ''}`} onClick={() => onPick({ type: i.type ?? type, id: i.id })}>
+              <button key={i.id} type="button" className={`pick-row${i.done ? ' done' : ''}${i.type ? ' pick-whole' : ''}`} onClick={() => onPick({ type: i.type ?? type, id: i.id, title: i.title, sub: i.sub })}>
                 {i.image ? (
                   <img className="pick-img" src={fileUrl(i.image)} alt="" loading="lazy" />
                 ) : (
@@ -452,7 +476,7 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
                   <span className="pick-title">{i.title}</span>
                   {i.sub && <span className="pick-sub">{i.sub}</span>}
                 </span>
-                <Icon name="send" size={17} className="muted" />
+                <Icon name={pickIcon} size={17} className="muted" />
               </button>
             ))}
           </div>
@@ -461,9 +485,9 @@ export function RefPicker({ type, onClose, onPick }: { type: ChatRefType; onClos
       {creating && (
         <Suspense fallback={null}>
           {type === 'task' ? (
-            <TaskSheet task={null} onClose={onClose} onCreated={(id) => onPick({ type: 'task', id })} />
+            <TaskSheet task={null} onClose={onClose} preset={createTitle ? { title: createTitle } : undefined} onCreated={(id) => onPick({ type: 'task', id })} />
           ) : (
-            <EventSheet onClose={onClose} onCreated={(key) => onPick({ type: 'event', id: key })} />
+            <EventSheet onClose={onClose} preset={createTitle ? { date: today(), title: createTitle } : undefined} onCreated={(key) => onPick({ type: 'event', id: key })} />
           )}
         </Suspense>
       )}

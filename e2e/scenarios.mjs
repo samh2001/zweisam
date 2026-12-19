@@ -808,7 +808,7 @@ export async function runScenarios(c) {
     await sh.waitFor({ timeout: 5000 });
     assert(await sh.getByRole('button', { name: 'Erledigt' }).isDisabled(), 'ohne Foto abhakbar');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAIklEQVR4nGO8E2XDQA3ARBVTRg0aNWjUoFGDRg0aNYgiAACNmgGilHWW1QAAAABJRU5ErkJggg==', 'base64');
-    await sh.locator('input[type=file]').setInputFiles({ name: 'kueche.png', mimeType: 'image/png', buffer: png });
+    await sh.locator('input[type=file]:not([capture])').setInputFiles({ name: 'kueche.png', mimeType: 'image/png', buffer: png });
     await waitFor(() => sh.getByRole('button', { name: 'Erledigt' }).isEnabled(), { timeout: 8000, msg: 'Foto nicht übernommen' });
     await sh.locator('textarea').fill('Boden glänzt');
     await shot(A, 'handy-abhaken-foto');
@@ -1048,6 +1048,98 @@ export async function runScenarios(c) {
     assert(!items.some((i) => i.name === 'Olivenöl' && i.status === 'open'), 'Vorrat trotzdem auf der Liste');
     await A.locator('.shop-banner.done').waitFor({ timeout: 8000 });
     assert((await A.locator('.meal-shopped').count()) >= 2, 'Essen nicht als eingekauft markiert');
+  });
+
+  console.log('\nRunde 9');
+  await check('Schließen-Schutz: X beim neuen Rezept fragt erst (Abbrechen bleibt, Speichern legt an)', async () => {
+    await go(A, '/essen');
+    await A.getByRole('button', { name: 'Rezepte', exact: true }).click();
+    await A.getByRole('button', { name: 'Neues Rezept' }).click();
+    await A.getByLabel('Name des Rezepts').fill('Schutz-Suppe');
+    const sh = A.locator('.sheet', { has: A.getByLabel('Name des Rezepts') });
+    await sh.getByRole('button', { name: 'Schließen' }).first().click();
+    const ask = A.locator('.sheet', { hasText: 'Noch nicht gespeichert' });
+    await ask.waitFor({ timeout: 4000 });
+    for (const b of ['Verwerfen', 'Abbrechen', 'Speichern']) assert((await ask.getByRole('button', { name: b, exact: true }).count()) === 1, `Knopf ${b} fehlt`);
+    await A.waitForTimeout(450);
+    await shot(A, 'handy-schliessen-schutz');
+    await ask.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await ask.waitFor({ state: 'detached', timeout: 4000 });
+    assert((await A.getByLabel('Name des Rezepts').inputValue()) === 'Schutz-Suppe', 'Eingabe weg nach Abbrechen');
+    // daneben tippen / wischen fragt ebenso
+    await A.keyboard.press('Escape');
+    await ask.waitFor({ timeout: 4000 });
+    await ask.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await waitFor(async () => (await api(A, 'GET', '/api/dishes')).json.some((d) => d.name === 'Schutz-Suppe'), { timeout: 6000, msg: 'nicht gespeichert' });
+    await A.keyboard.press('Escape');
+  });
+
+  await check('Zutaten: „Dazu“ lässt das Feld fokussiert und sichtbar', async () => {
+    await go(A, '/essen');
+    await A.getByRole('button', { name: 'Rezepte', exact: true }).click();
+    await A.getByRole('button', { name: 'Neues Rezept' }).click();
+    await A.getByLabel('Name des Rezepts').fill('Tastatur-Test');
+    await wizNext(A.locator('.sheet').last());
+    const ing = A.getByLabel('Zutat hinzufügen');
+    for (const z of ['200 g Mehl', '2 Eier', '1 Prise Salz', '300 ml Milch', '1 EL Zucker', '50 g Butter']) {
+      await ing.fill(z);
+      await A.getByRole('button', { name: 'Dazu', exact: true }).click();
+      assert(await ing.evaluate((el) => document.activeElement === el), `Fokus weg nach „${z}“`);
+    }
+    await A.waitForTimeout(150);
+    const box = await ing.boundingBox();
+    const vh = A.viewportSize().height;
+    assert(box && box.y > 0 && box.y + box.height < vh, `Feld außerhalb: ${JSON.stringify(box)}`);
+    assert((await A.locator('.ing-row').count()) === 6, 'Zutaten fehlen');
+    await A.locator('.sheet').last().getByRole('button', { name: 'Schließen' }).first().click();
+    await A.locator('.sheet', { hasText: 'Noch nicht gespeichert' }).getByRole('button', { name: 'Verwerfen' }).click();
+    await A.locator('.sheet').first().waitFor({ state: 'detached', timeout: 4000 });
+  });
+
+  await check('Aufgabe aufschieben: Morgen-Knopf, Zähler in der Liste', async () => {
+    const t = await api(A, 'POST', '/api/tasks', { title: 'Steuerkram', dueDate: isoToday() });
+    await go(A, `/aufgaben?t=${t.json.id}`);
+    const pp = A.locator('.sheet').last().getByRole('group', { name: 'Aufschieben' });
+    await pp.waitFor({ timeout: 6000 });
+    await shot(A, 'handy-aufschieben');
+    await pp.getByRole('button', { name: 'Morgen' }).click();
+    await waitFor(async () => (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json.task.postponed === 1, { timeout: 5000, msg: 'nicht aufgeschoben' });
+    const d = (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json.task;
+    assert(d.dueDate > isoToday(), `Fällig ${d.dueDate}`);
+    assert((await A.locator('.toast').count()) <= 1, 'mehrere Meldungen gleichzeitig');
+    await shot(A, 'handy-aufgeschoben');
+  });
+
+  await check('Erst nach …: wartende Aufgabe zeigt die Vorgängerin', async () => {
+    const a1 = await api(A, 'POST', '/api/tasks', { title: 'Dübel kaufen' });
+    const a2 = await api(A, 'POST', '/api/tasks', { title: 'Regal aufhängen', afterTask: a1.json.id });
+    assert(a2.status === 200, `Status ${a2.status}`);
+    await go(A, '/aufgaben');
+    await A.locator('.list-item', { hasText: 'Regal aufhängen' }).locator('.wait-mark').waitFor({ timeout: 5000 });
+  });
+
+  await check('Pinnwand-Notiz mit Termin verknüpft: an der Karte und in der Notiz sichtbar', async () => {
+    const ev = await api(A, 'POST', '/api/calendar/events', { title: 'Elternabend', startDate: isoToday(), startTime: '19:00', endTime: '20:30' });
+    const pin = await api(A, 'POST', '/api/pins', { text: 'Fragen zum Ausflug' });
+    const l = await api(A, 'POST', '/api/links', { from: { type: 'pin', id: pin.json.id }, to: { type: 'event', id: ev.json.key } });
+    assert(l.status === 200, `Verknüpfen ${l.status}`);
+    await go(B, '/pinnwand');
+    const card = B.locator('.pin', { hasText: 'Fragen zum Ausflug' }).first();
+    await card.locator('.pin-link', { hasText: 'Elternabend' }).waitFor({ timeout: 6000 });
+    await shot(B, 'handy-pin-verknuepft');
+  });
+
+  await check('Papierkorb: gelöschte Aufgabe wiederherstellen', async () => {
+    const t = await api(A, 'POST', '/api/tasks', { title: 'Versehentlich gelöscht' });
+    assert((await api(A, 'DELETE', `/api/tasks/${t.json.id}`, {})).status === 200, 'Löschen');
+    await go(A, '/einstellungen/papierkorb');
+    const row = A.locator('.trash-row', { hasText: 'Versehentlich gelöscht' });
+    await row.waitFor({ timeout: 5000 });
+    await shot(A, 'handy-papierkorb');
+    await row.getByRole('button', { name: 'Wiederherstellen' }).click();
+    await row.waitFor({ state: 'detached', timeout: 5000 });
+    const d = (await api(A, 'GET', `/api/tasks/${t.json.id}`));
+    assert(d.status === 200 && d.json.task.status === 'open', `nicht wieder da: ${d.status}`);
   });
 
   console.log('\nRobustheit');

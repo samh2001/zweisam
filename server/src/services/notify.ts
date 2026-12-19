@@ -10,7 +10,7 @@ import { emitTo } from '../lib/bus';
 import { notifyPrefs } from '../lib/settings';
 import { inWindow, nowIn, parseTime, zonedToUtc, addDays } from '@shared/dates';
 import { householdTz } from '../lib/settings';
-import type { ChannelSet, NotifType } from '@shared/settings';
+import { MODULES, MODULE_LOOK, type ChannelSet, type ModuleKey, type NotifType } from '@shared/settings';
 import { sendPush } from './push';
 import { sendTemplate, WhatsAppError, whatsappConfigured } from './whatsapp';
 import { integrations } from '../lib/settings';
@@ -118,6 +118,39 @@ export function cancelPending(dedupePrefix: string) {
   }
 }
 
+/**
+ * Push je Bereich bündeln: gleicher Bereich = gleiche Mitteilung am Handy (aktualisiert sich statt sich zu stapeln).
+ * Das Handy (sw.js) sammelt die letzten Zeilen und brummt kurz hintereinander nicht erneut.
+ */
+const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
+  calendar: 'calendar',
+  partner_event: 'calendar',
+  waste: 'waste',
+  task: 'tasks',
+  assigned: 'tasks',
+  case: 'office',
+  case_reminder: 'office',
+  star: 'stars',
+  finance: 'finance',
+  board: 'board',
+  shopping: 'shopping',
+  chat: 'chat',
+  location: 'location',
+  partner: 'partner',
+};
+export function pushArea(type: string): { group: string; area: string; emoji: string; areaLink: string } {
+  const a = PUSH_AREA[type] ?? 'system';
+  if (a === 'partner') return { group: 'partner', area: 'Neuigkeiten', emoji: '💞', areaLink: '/' };
+  if (a === 'system') return { group: 'system', area: 'Zweisam', emoji: '🏡', areaLink: '/benachrichtigungen' };
+  return { group: a, area: MODULES[a].short, emoji: MODULE_LOOK[a].emoji, areaLink: MODULES[a].path };
+}
+/** Aufgaben-Erinnerung: Knöpfe „Erledigt“ / „Morgen“ direkt in der Mitteilung */
+function pushActions(r: PendingRow): { taskId: string } | null {
+  if (r.type !== 'task' && r.type !== 'assigned') return null;
+  const m = /^\/aufgaben\?t=([\w-]+)$/.exec(r.link ?? '');
+  return m ? { taskId: m[1] } : null;
+}
+
 interface PendingRow {
   id: string;
   notification_id: string;
@@ -213,7 +246,16 @@ async function deliverGroup(list: PendingRow[]) {
   const usedIds = bundled ? ids : [first.id];
 
   if (first.channel === 'push') {
-    const res = await sendPush(first.user_id, { title: c.title, body: c.body, link: bundled ? '/benachrichtigungen' : first.link, tag: first.notification_id });
+    const area = bundled ? { group: 'bundle', area: 'Zweisam', emoji: '🏡', areaLink: '/benachrichtigungen' } : pushArea(first.type);
+    const task = bundled ? null : pushActions(first);
+    const res = await sendPush(first.user_id, {
+      title: c.title,
+      body: c.body,
+      link: bundled ? '/benachrichtigungen' : first.link,
+      tag: area.group,
+      ...area,
+      ...(task ? { taskId: task.taskId } : {}),
+    });
     if (res.ok) setStatus(usedIds, 'sent', null);
     // Ohne aktiviertes Gerät ist nichts schiefgegangen – ehrlich als „übersprungen“ mit Grund
     else if (res.noDevice) setStatus(usedIds, 'skipped', res.error);
