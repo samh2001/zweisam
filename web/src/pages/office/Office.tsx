@@ -1,6 +1,7 @@
 /** Büro & Finanzen – Teil „Anträge“: Anträge, Beschwerden, Lob, Reparaturen als Formulare mit Status und Stempel. */
 import { lazy, Suspense, useMemo, useState, type CSSProperties } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Documents } from './Documents';
 import type { Case, FormType } from '@shared/types';
 import type { FieldDef, FormDef } from '@shared/forms';
 import { addDays } from '@shared/dates';
@@ -19,20 +20,47 @@ import { PhotoField } from '../../ui/PhotoField';
 
 const TxSheet = lazy(() => import('../finance/TxSheet').then((m) => ({ default: m.TxSheet })));
 
-/** Ein Bereich, zwei Teile: Anträge (Haushaltsbüro) und Finanzen */
+/** Ein Bereich, drei Teile: Anträge (Haushaltsbüro), Finanzen und Dokumente */
 export function OfficeHub() {
   const hidden = useHidden();
-  // Nur ein Teil übrig (der andere ausgeblendet) → kein Umschalter
-  if (hidden('office.cases') || hidden('office.finance')) return null;
+  const { me } = useSession();
+  const { pathname } = useLocation();
+  const cases = !hidden('office.cases');
+  const fin = !hidden('office.finance');
+  const docs = me.household.documents.enabled && !hidden('board.docs');
+  // Nur ein Teil übrig (die anderen ausgeblendet) → kein Umschalter
+  if (Number(cases) + Number(fin) + Number(docs) < 2) return null;
+  const onDocs = pathname.startsWith('/buero/dokumente');
   return (
     <nav className="segmented hub-switch" aria-label="Büro">
-      <NavLink to="/buero" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
-        <Icon name="stamp" size={17} /> Anträge
-      </NavLink>
-      <NavLink to="/finanzen" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
-        <Icon name="wallet" size={17} /> Finanzen
-      </NavLink>
+      {cases && (
+        <NavLink to="/buero" className={({ isActive }) => (isActive && !onDocs ? 'seg-on' : '')}>
+          <Icon name="stamp" size={17} /> Anträge
+        </NavLink>
+      )}
+      {fin && (
+        <NavLink to="/finanzen" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+          <Icon name="wallet" size={17} /> Finanzen
+        </NavLink>
+      )}
+      {docs && (
+        <NavLink to="/buero/dokumente" className={({ isActive }) => (isActive ? 'seg-on' : '')}>
+          <Icon name="file-text" size={17} /> Dokumente
+        </NavLink>
+      )}
     </nav>
+  );
+}
+
+/** Büro → Dokumente */
+export function OfficeDocuments() {
+  const { me } = useSession();
+  if (!me.household.documents.enabled) return <Navigate to="/buero" replace />;
+  return (
+    <>
+      <PageHead title="Büro" tabs={<OfficeHub />} />
+      <Documents />
+    </>
   );
 }
 
@@ -46,7 +74,7 @@ export function useForms() {
 type Tab = 'open' | 'progress' | 'closed';
 
 export default function Office() {
-  const { acting, isWall } = useSession();
+  const { acting, isWall, me } = useSession();
   const cases = useCases();
   const forms = useForms();
   const nav = useNavigate();
@@ -146,6 +174,22 @@ export default function Office() {
             </span>
             <span className="strong">Beleg</span>
           </button>
+          {me.household.documents.enabled && (
+            <button
+              type="button"
+              className="form-tile"
+              style={{ '--fc': '#8b6fe0' } as CSSProperties}
+              onClick={() => {
+                setNewOpen(false);
+                nav('/buero/dokumente?neu=1');
+              }}
+            >
+              <span className="form-ico">
+                <Icon name="file-text" size={24} />
+              </span>
+              <span className="strong">Dokument</span>
+            </button>
+          )}
         </div>
         <div className="form-grid">
           {(forms.data ?? [])

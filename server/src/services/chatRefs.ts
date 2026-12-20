@@ -141,7 +141,7 @@ export function resolveRef(type: ChatRefType, id: string, viewer: string, snapsh
       if (!r || r.deleted_at) return gone(type, id, snapshot || 'Dokument');
       if (r.visibility === 'private' && r.owner_id !== viewer) return hidden(type, id, 'Privates Dokument');
       const sub = [r.category, r.valid_until ? `gültig bis ${fmtDate(r.valid_until, { short: true, year: true })}` : null].filter(Boolean).join(' · ');
-      return { type, id, title: r.title, sub, state: 'open', link: `/pinnwand/dokumente?d=${id}`, color: null, image: null };
+      return { type, id, title: r.title, sub, state: 'open', link: `/buero/dokumente?d=${id}`, color: null, image: null };
     }
     case 'tx': {
       const r = d.prepare('SELECT t.kind, t.date, t.amount, t.description, t.status, t.visibility, t.owner_id, t.deleted_at, c.name AS cat, c.color AS cat_color FROM fin_tx t LEFT JOIN fin_categories c ON c.id = t.category_id WHERE t.id = ?').get(id) as

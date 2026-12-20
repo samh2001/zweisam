@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 66 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 67 Prüfungen
 deploy/   deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
           auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
@@ -32,7 +32,7 @@ npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 66/66.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 67/67.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -209,6 +209,11 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    „✓ Name“); hakt die andere Person ab, ist sie erledigt. `reopen` auf offene Aufgabe nimmt den eigenen Teil zurück.
    Dokument-Nachweis `tasks.done_file` → `Task.doneFile {id,name,mime}`, im Verlauf `proof.file`. Danach `celebrate()` (lib/fx:
    Haken zeichnet sich, Ringe, Funken, Konfetti; Teil = halber Ring). Chat-Verweis öffnet dasselbe Blatt (`completeById`).
+9zn. **Büro → Dokumente** (`/buero/dokumente`, `pages/office/Documents.tsx`, auch weiter unter Pinnwand → Dokumente; gleiche
+   Daten `/api/documents`, ein Ausblende-Schalter `board.docs`). `OfficeHub` zeigt Anträge/Finanzen/Dokumente (ab 2 sichtbar).
+   Neu über `DocWizard`: Datei (Kamera oder Foto/Datei) → Art (`DOC_CATS` mit Symbol/Farbe oder eigene) + Name →
+   Details (Ablaufdatum mit passender Beschriftung je Art, Notiz, Privat). Bearbeiten weiter über `DocSheet`.
+   Chat-Verweis und Meldungen zeigen jetzt auf das Büro (`chatRefs`, Bereich `office`).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

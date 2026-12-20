@@ -24,7 +24,7 @@ import Tasks from './pages/tasks/Tasks';
 import Waste from './pages/waste/Waste';
 import Meals from './pages/meals/Meals';
 import Stars from './pages/stars/Stars';
-import Office from './pages/office/Office';
+import Office, { OfficeDocuments } from './pages/office/Office';
 import Board from './pages/board/Board';
 
 // Seltener genutzte Bereiche als eigene Dateien; nach dem Start im Leerlauf vorgeladen,
@@ -169,6 +169,7 @@ function Gate() {
           <Route path="essen" element={<Lazy el={<Meals />} />} />
           <Route path="sterne" element={<Lazy el={<Stars />} />} />
           <Route path="buero" element={<Lazy el={<Office />} />} />
+          <Route path="buero/dokumente" element={<Lazy el={<OfficeDocuments />} />} />
           <Route path="buero/formulare" element={<Lazy el={<FormEditor />} />} />
           <Route path="buero/formulare/:id" element={<Lazy el={<FormEditor />} />} />
           <Route path="buero/:id" element={<Lazy el={<CaseDetail />} />} />

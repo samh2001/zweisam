@@ -26,6 +26,7 @@ const PERSONAL = [
   ['/chat', 'chat'],
   ['/finanzen/belege', 'finanzen-belege'],
   ['/pinnwand/countdowns', 'pinnwand-countdowns'],
+  ['/buero/dokumente', 'buero-dokumente'],
   ['/buero/formulare', 'buero-formulare'],
   ['/einstellungen/profil', 'einstellungen-profil'],
   ['/einstellungen/ausblenden', 'einstellungen-ausblenden'],

@@ -25,7 +25,7 @@ const AREA: Record<TrashType, ModuleKey> = {
   shopping: 'shopping',
   pin: 'board',
   countdown: 'board',
-  doc: 'board',
+  doc: 'office',
   case: 'office',
   tx: 'finance',
   receipt: 'finance',

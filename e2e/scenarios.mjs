@@ -1179,6 +1179,32 @@ export async function runScenarios(c) {
     await B.locator('.celebrate').waitFor({ state: 'detached', timeout: 5000 });
   });
 
+  await check('Büro → Dokumente: Assistent fragt Datei, Art, Details ab', async () => {
+    await go(A, '/buero');
+    await A.getByRole('navigation', { name: 'Büro' }).getByRole('link', { name: 'Dokumente' }).click();
+    await A.waitForURL(/\/buero\/dokumente/);
+    await A.getByRole('button', { name: 'Dokument hochladen' }).click();
+    const w = A.locator('.sheet', { hasText: 'Dokument ablegen' });
+    await w.waitFor({ timeout: 5000 });
+    assert(await w.getByRole('button', { name: 'Weiter' }).isDisabled(), 'ohne Datei weiter');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAIklEQVR4nGO8E2XDQA3ARBVTRg0aNWjUoFGDRg0aNYgiAACNmgGilHWW1QAAAABJRU5ErkJggg==', 'base64');
+    await w.locator('input[type=file]:not([capture])').setInputFiles({ name: 'IMG_4711.png', mimeType: 'image/png', buffer: png });
+    await w.locator('.doc-preview').waitFor({ timeout: 6000 });
+    await w.getByRole('button', { name: 'Weiter' }).click();
+    await w.getByRole('radio', { name: 'Ausweise' }).click();
+    await w.getByLabel('Name').fill('Reisepass Alex');
+    await w.getByRole('button', { name: 'Weiter' }).click();
+    await w.getByLabel(/Gültig bis/).fill('2031-05-20');
+    await w.getByLabel(/Notiz/).fill('Nr. C01X00T47');
+    await shot(A, 'handy-dokument-assistent');
+    await w.getByRole('button', { name: 'Ablegen' }).click();
+    await A.locator('.list-item', { hasText: 'Reisepass Alex' }).waitFor({ timeout: 6000 });
+    const docs = (await api(B, 'GET', '/api/documents')).json;
+    const d = docs.find((x) => x.title === 'Reisepass Alex');
+    assert(d && d.category === 'Ausweise' && d.validUntil === '2031-05-20' && d.note === 'Nr. C01X00T47', `Dokument: ${JSON.stringify(d)}`);
+    await shot(A, 'handy-buero-dokumente');
+  });
+
   console.log('\nRobustheit');
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');

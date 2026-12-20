@@ -1,24 +1,23 @@
 /** Pinnwand: Notizen und Fotos, Countdowns (Geburtstage, Urlaub, Jahrestage) und wichtige Dokumente. */
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import type { Countdown, DocumentItem, Pin } from '@shared/types';
+import { Documents } from '../office/Documents';
+import type { Countdown, Pin } from '@shared/types';
 import { addDays, diffDays, fmtDate, nextAnnual, parseDate } from '@shared/dates';
 import { act } from '../../lib/actions';
 import { burst, heartRain } from '../../lib/fx';
-import { errorText, fileUrl, uploadFile, uuid } from '../../lib/api';
+import { fileUrl, uuid } from '../../lib/api';
 import { addToList, invalidateTopics, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
-import { ago, bytes, today } from '../../lib/format';
-import { toastError } from '../../lib/toast';
+import { ago, today } from '../../lib/format';
 import { PageHead } from '../../shell/Shell';
 import { Wizard } from '../../ui/Wizard';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Glyph } from '../../ui/Glyph';
-import { Button, COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
+import { COLORS, Empty, Field, IconButton, IconPick, PersonPicker, Skeleton, Swatches, ToggleRow } from '../../ui/kit';
 import { ShareButton } from '../chat/share';
 import { PhotoField } from '../../ui/PhotoField';
-import { canCamera } from '../../ui/PhotoPick';
 import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
 import { REF_META } from '../chat/share';
 import { Fab } from '../../ui/Fab';
@@ -417,180 +416,5 @@ function CountdownSheet({ cd, onClose }: { cd: Countdown | null; onClose: () => 
         },
       ]}
     />
-  );
-}
-
-// ---------------------------------------------------------------- Dokumente
-
-const DOC_CATS = ['Allgemein', 'Versicherung', 'Verträge', 'Ausweise', 'Gesundheit', 'Fahrzeug', 'Wohnung', 'Steuer', 'Garantie'];
-
-function Documents() {
-  const q = useApi<DocumentItem[]>(['documents'], '/api/documents');
-  const { person } = useSession();
-  const [edit, setEdit] = useState<DocumentItem | 'new' | null>(null);
-  useOpenParam('d', q.data, setEdit);
-  const [search, setSearch] = useState('');
-  const t0 = today();
-  const list = (q.data ?? []).filter((d) => !search || `${d.title} ${d.category} ${d.note ?? ''}`.toLowerCase().includes(search.toLowerCase()));
-  const groups = [...new Set(list.map((d) => d.category))];
-  return (
-    <div className="col" style={{ gap: 14 }}>
-      <div className="quick-add">
-        <Icon name="search" className="muted" />
-        <input placeholder="Dokumente durchsuchen …" aria-label="Suchen" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </div>
-      {q.isLoading && <Skeleton rows={4} />}
-      {q.data && !list.length && <Empty icon="file-text" title="Keine Dokumente">Versicherungen, Verträge, Garantien – griffbereit für beide.</Empty>}
-      {groups.map((g) => (
-        <section key={g}>
-          <h2 className="section-title">{g}</h2>
-          <div className="card" style={{ padding: '4px 12px' }}>
-            <div className="list">
-              {list
-                .filter((d) => d.category === g)
-                .map((d) => (
-                  <div key={d.id} className="list-item click" onClick={() => setEdit(d)}>
-                    <span className="receipt-thumb" style={{ width: 42, height: 42 }}>
-                      <Icon name={d.mime.startsWith('image/') ? 'image' : 'file-text'} />
-                    </span>
-                    <div className="grow">
-                      <div className="strong ellipsis">
-                        {d.title} {d.visibility === 'private' && <Icon name="lock" size={13} />}
-                      </div>
-                      <div className="small muted ellipsis">
-                        {bytes(d.size)}
-                        {d.validUntil ? ` · gültig bis ${fmtDate(d.validUntil, { short: true, year: true })}` : ''}
-                        {d.visibility === 'private' ? ` · ${person(d.ownerId)?.name}` : ''}
-                      </div>
-                    </div>
-                    {d.validUntil && d.validUntil < addDays(t0, 30) && <span className={`badge ${d.validUntil < t0 ? 'danger' : 'warn'}`}>{d.validUntil < t0 ? 'abgelaufen' : 'läuft ab'}</span>}
-                    <a className="icon-btn" href={fileUrl(d.file, true)} onClick={(e) => e.stopPropagation()} aria-label="Herunterladen">
-                      <Icon name="download" />
-                    </a>
-                  </div>
-                ))}
-            </div>
-          </div>
-        </section>
-      ))}
-      <Fab label="Dokument hochladen" icon="upload" onClick={() => setEdit('new')} />
-      {edit && <DocSheet doc={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-    </div>
-  );
-}
-
-function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => void }) {
-  const { acting, isWall } = useSession();
-  const [d, setD] = useState({ title: doc?.title ?? '', category: doc?.category ?? 'Allgemein', visibility: doc?.visibility ?? ('shared' as const), note: doc?.note ?? '', validUntil: doc?.validUntil ?? null });
-  const [file, setFile] = useState<{ id: string; name: string } | null>(doc ? { id: doc.file, name: doc.title } : null);
-  const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const camIn = useRef<HTMLInputElement>(null);
-  const upload = async (f: File | undefined) => {
-    if (!f) return;
-    setBusy(true);
-    try {
-      const r = await uploadFile(f, f.name, { private: d.visibility === 'private' });
-      setFile({ id: r.id, name: f.name });
-      if (!d.title) setD((x) => ({ ...x, title: f.name.replace(/\.[a-z0-9]+$/i, '') }));
-    } catch (e) {
-      toastError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const save = async () => {
-    if (!file) return;
-    setBusy(true);
-    const body = { ...d, note: d.note || null };
-    const r = doc
-      ? await act('PATCH', `/api/documents/${doc.id}`, body, { topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' })
-      : await act('POST', '/api/documents', { ...body, id: uuid(), fileId: file.id }, { topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' });
-    setBusy(false);
-    if (r.ok) onClose();
-  };
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={doc ? doc.title : 'Dokument hochladen'}
-      actions={doc && doc.visibility !== 'private' ? <ShareButton type="doc" id={doc.id} /> : undefined}
-      footer={
-        <>
-          {doc && (
-            <IconButton
-              icon="trash-2"
-              label="Löschen"
-              onClick={async () => {
-                if (!(await confirmDialog({ title: 'Dokument löschen?', ok: 'Löschen', danger: true }))) return;
-                const r = await act('DELETE', `/api/documents/${doc.id}`, undefined, {
-                  topics: ['documents'],
-                  label: 'Dokument löschen',
-                  ok: 'Gelöscht',
-                  undo: () => void act('POST', `/api/documents/${doc.id}/restore`, {}, { topics: ['documents'], label: 'Wiederherstellen' }),
-                });
-                if (r.ok) onClose();
-              }}
-            />
-          )}
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" onClick={() => void save()} loading={busy} disabled={!file || !d.title.trim()}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <input ref={input} type="file" hidden accept="application/pdf,image/*,.doc,.docx,.odt,.txt" onChange={(e) => void upload(e.target.files?.[0])} />
-      <input ref={camIn} type="file" hidden accept="image/*" capture="environment" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
-      {file ? (
-        <div className="row">
-          <Icon name="file-text" />
-          <a className="grow ellipsis" href={fileUrl(file.id)} target="_blank" rel="noreferrer">
-            {file.name}
-          </a>
-          {!doc && (
-            <Button size="small" onClick={() => input.current?.click()} loading={busy}>
-              Andere Datei
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="row">
-          {canCamera() && (
-            <Button icon="camera" size="big" onClick={() => camIn.current?.click()} loading={busy}>
-              Fotografieren
-            </Button>
-          )}
-          <Button icon="upload" size="big" onClick={() => input.current?.click()} loading={busy && !canCamera()}>
-            Datei auswählen
-          </Button>
-        </div>
-      )}
-      <Field label="Titel">
-        <input className="input" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} />
-      </Field>
-      <Field label="Kategorie">
-        <input className="input" list="doc-cats" value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })} />
-        <datalist id="doc-cats">
-          {DOC_CATS.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      </Field>
-      <Field label="Gültig bis">
-        <input className="input" type="date" value={d.validUntil ?? ''} onChange={(e) => setD({ ...d, validUntil: e.target.value || null })} />
-      </Field>
-      <Field label="Notiz">
-        <textarea className="textarea" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="z. B. Vertragsnummer, Ansprechpartner" />
-      </Field>
-      {doc && doc.visibility !== 'private' && (
-        <Field label="Verknüpft">
-          <LinkedItems type="doc" id={doc.id} />
-        </Field>
-      )}
-      {!doc && (
-        <ToggleRow label="Privat" sub={isWall ? 'nur mit PIN sichtbar' : 'Nur für dich sichtbar'} checked={d.visibility === 'private'} disabled={!acting || !!file} onChange={(v) => setD({ ...d, visibility: v ? 'private' : 'shared' })} />
-      )}
-    </Sheet>
   );
 }
