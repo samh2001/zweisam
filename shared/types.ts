@@ -66,7 +66,7 @@ export interface ActivityEntry {
   action: string;
   summary: string;
   /** Nachweis beim Erledigen (Aufgaben) */
-  proof?: { note: string | null; photo: string | null } | null;
+  proof?: { note: string | null; photo: string | null; file?: string } | null;
 }
 
 // ---------------------------------------------------------------- Aufgaben
@@ -117,6 +117,10 @@ export interface Task {
   /** Nachweis der letzten Erledigung (beim Wiederöffnen geleert, bleibt im Verlauf) */
   doneNote: string | null;
   donePhoto: string | null;
+  /** Dokument zur Erledigung (PDF o. Ä.) */
+  doneFile?: { id: string; name: string; mime: string } | null;
+  /** gemeinsame Aufgabe: Teile, die schon abgehakt sind (Aufgabe bleibt offen, bis beide fertig sind) */
+  doneParts?: Array<{ by: string; at: string }>;
   /** erst nach dieser Aufgabe dran (Hinweis, sobald sie erledigt ist) */
   after?: { id: string; title: string; done: boolean } | null;
   /** so oft schon aufgeschoben */

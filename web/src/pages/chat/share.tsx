@@ -57,8 +57,8 @@ export function RefCard({ r, preview }: { r: ChatRef; preview?: boolean }) {
   const toggle = async () => {
     setBusy(true);
     if (r.type === 'task') {
-      // Erledigen (verlangt die Aufgabe Foto/Notiz, öffnet sich das Blatt dafür)
-      if (r.state === 'open') await completeById(r.id, r.title);
+      // Erledigen: Bestätigungsblatt wie in der Aufgabenliste
+      if (r.state === 'open') await completeById(r.id);
       else await act('POST', `/api/tasks/${r.id}/reopen`, {}, { topics: ['tasks', 'chat', 'activity'], label: `„${r.title}“ wieder öffnen` });
     } else if (r.type === 'shopping') {
       await act('POST', `/api/shopping/${r.id}/check`, { done: r.state === 'open' }, { topics: ['shopping', 'chat'], label: `„${r.title}“ abhaken` });

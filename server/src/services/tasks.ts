@@ -1,6 +1,7 @@
 import { db, json, nowIso } from '../db/db';
 import { uuid } from '../lib/crypto';
 import { memberIds } from '../lib/auth';
+import { fileInfo } from '../lib/files';
 import { householdTz } from '../lib/settings';
 import { maxDate, todayIn } from '@shared/dates';
 import { nextFromCompletion, nextOccurrence, type Rule } from '@shared/recurrence';
@@ -35,6 +36,8 @@ export interface TaskRow {
   decline_reason?: string | null;
   done_note?: string | null;
   done_photo?: string | null;
+  done_file?: string | null;
+  done_parts?: string | null;
   need_photo?: number;
   need_note?: number;
   after_task?: string | null;
@@ -96,9 +99,23 @@ export function taskDto(r: TaskRow): Task {
     needNote: !!r.need_note,
     doneNote: r.done_note ?? null,
     donePhoto: r.done_photo ?? null,
+    doneFile: doneFileDto(r.done_file ?? null),
+    doneParts: r.status === 'open' && r.assignee === 'both' ? doneParts(r) : [],
     after: afterDto(r.after_task ?? null),
     postponed: r.postponed ?? 0,
   };
+}
+
+/** Gemeinsame Aufgabe: wer seinen Teil schon abgehakt hat */
+export function doneParts(r: TaskRow): Array<{ by: string; at: string }> {
+  const ids = memberIds();
+  return json<Array<{ by: string; at: string }>>(r.done_parts ?? null, []).filter((p) => ids.includes(p.by));
+}
+
+function doneFileDto(id: string | null): Task['doneFile'] {
+  if (!id) return null;
+  const f = fileInfo(id);
+  return f ? { id, name: f.name ?? 'Dokument', mime: f.mime } : null;
 }
 
 /** „Erst nach …“: die Aufgabe, auf die gewartet wird (Privates ohne Titel) */

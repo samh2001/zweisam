@@ -41,7 +41,7 @@ export function activityFor(entityType: string, entityId: string, limit = 100): 
     .all(entityType, entityId, limit) as Array<Record<string, string>>;
   return rows.map((r) => {
     // Nur der Nachweis (Foto/Notiz) geht nach außen, sonstige Protokolldaten nicht
-    const d = r.data ? json<{ proof?: { note?: unknown; photo?: unknown } }>(r.data, {}) : {};
+    const d = r.data ? json<{ proof?: { note?: unknown; photo?: unknown; file?: unknown } }>(r.data, {}) : {};
     const p = d.proof;
     return {
       id: r.id,
@@ -51,7 +51,9 @@ export function activityFor(entityType: string, entityId: string, limit = 100): 
       entityId: r.entity_id,
       action: r.action,
       summary: r.summary,
-      proof: p ? { note: typeof p.note === 'string' ? p.note : null, photo: typeof p.photo === 'string' ? p.photo : null } : null,
+      proof: p
+        ? { note: typeof p.note === 'string' ? p.note : null, photo: typeof p.photo === 'string' ? p.photo : null, ...(typeof p.file === 'string' ? { file: p.file } : {}) }
+        : null,
     };
   });
 }

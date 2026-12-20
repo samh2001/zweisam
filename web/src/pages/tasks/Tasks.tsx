@@ -224,7 +224,7 @@ export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boo
     <div className="list-item click" onClick={onOpen} style={compact ? { minHeight: 44, padding: '6px 2px' } : undefined}>
       <button
         type="button"
-        className="check round"
+        className={`check round${t.status === 'open' && t.doneParts?.length ? ' half' : ''}`}
         role="checkbox"
         aria-checked={t.status === 'done'}
         aria-label={t.status === 'done' ? 'Wieder öffnen' : 'Erledigen'}
@@ -282,8 +282,14 @@ export function TaskRow({ t, pending, onOpen, compact }: { t: Task; pending: boo
                 <Icon name={t.needPhoto ? 'camera' : 'pen'} size={13} style={{ verticalAlign: -2 }} />
               </span>
             )}
+            {t.status === 'open' &&
+              t.doneParts?.map((p) => (
+                <span key={p.by} className="part-mark">
+                  <Icon name="check" size={12} strokeWidth={3} /> {person(p.by)?.name}
+                </span>
+              ))}
             {t.status === 'done' && t.doneBy && <span>erledigt von {person(t.doneBy)?.name}</span>}
-            {t.status === 'done' && (t.donePhoto || t.doneNote) && <Icon name={t.donePhoto ? 'camera' : 'pen'} size={13} />}
+            {t.status === 'done' && (t.donePhoto || t.doneNote || t.doneFile) && <Icon name={t.donePhoto ? 'camera' : t.doneFile ? 'paperclip' : 'pen'} size={13} />}
           </div>
         )}
         {pending && (
@@ -754,7 +760,7 @@ function ProofCard({ task: snap }: { task: Task }) {
   const live = useApi<Task[]>(KEY, '/api/tasks').data?.find((x) => x.id === snap.id);
   const task = live ?? snap;
   if (task.status !== 'done') return null;
-  const has = !!(task.doneNote || task.donePhoto);
+  const has = !!(task.doneNote || task.donePhoto || task.doneFile);
   return (
     <div className="proof-card">
       {task.donePhoto && (
@@ -768,8 +774,13 @@ function ProofCard({ task: snap }: { task: Task }) {
           {task.doneAt ? ` · ${when(task.doneAt)}` : ''}
         </div>
         {task.doneNote && <div className="small">„{task.doneNote}“</div>}
+        {task.doneFile && (
+          <a className="small proof-doc" href={fileUrl(task.doneFile.id)} target="_blank" rel="noreferrer">
+            <Icon name="file-text" size={14} /> {task.doneFile.name}
+          </a>
+        )}
         <button type="button" className="link-btn small" onClick={() => openComplete(task, 'add')}>
-          <Icon name="camera" size={14} /> {has ? 'Foto oder Notiz ändern' : 'Foto oder Notiz dazu'}
+          <Icon name="camera" size={14} /> {has ? 'Nachweis ändern' : 'Foto, Dokument oder Notiz dazu'}
         </button>
       </div>
     </div>

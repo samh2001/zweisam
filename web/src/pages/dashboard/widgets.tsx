@@ -269,7 +269,7 @@ export function TasksWidget({ cfg, rows }: WidgetProps) {
             <div key={t.id} className="mini-row">
               <button
                 type="button"
-                className="check round small"
+                className={`check round small${t.doneParts?.length ? ' half' : ''}`}
                 role="checkbox"
                 aria-checked={false}
                 aria-label={`„${t.title}“ erledigen`}

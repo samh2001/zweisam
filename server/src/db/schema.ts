@@ -644,4 +644,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE local_events ADD COLUMN photo_file TEXT;
   ALTER TABLE event_tags ADD COLUMN photo TEXT;
   `,
+  // 10: Abhaken mit Dokument als Nachweis; gemeinsame Aufgaben: jede Person hakt ihren Teil ab
+  `
+  ALTER TABLE tasks ADD COLUMN done_file TEXT;
+  ALTER TABLE tasks ADD COLUMN done_parts TEXT;
+  `,
 ];

@@ -307,3 +307,44 @@ export const sfx = {
     tone(1200, 0.05, 0.12, 'sine', 0.08);
   },
 };
+
+/**
+ * Abhak-Feier: großer Haken, der sich zeichnet, Ringe, Funken, Konfetti – kurz, dann weg (antippen schließt sofort).
+ * `partial` = nur der eigene Teil einer gemeinsamen Aufgabe (halber Ring, ruhiger).
+ */
+export function celebrate(o: { title: string; sub?: string; head?: string; partial?: boolean; together?: boolean }) {
+  document.querySelector('.celebrate')?.remove();
+  const el = document.createElement('div');
+  el.className = `celebrate${o.partial ? ' partial' : ''}${o.together ? ' together' : ''}`;
+  el.setAttribute('role', 'status');
+  const head = o.head ?? (o.partial ? 'Dein Teil ist erledigt' : o.together ? 'Gemeinsam geschafft!' : 'Erledigt!');
+  el.innerHTML = `
+    <div class="cel-card">
+      <div class="cel-badge">
+        <span class="cel-ring r1"></span><span class="cel-ring r2"></span>
+        ${Array.from({ length: 10 }, (_, i) => `<span class="cel-spark" style="--a:${i * 36}deg;--d:${(i % 3) * 40}ms"></span>`).join('')}
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="cel-track" cx="60" cy="60" r="52" />
+          <circle class="cel-circle" cx="60" cy="60" r="52" />
+          <path class="cel-check" d="M37 62 L53 78 L84 45" />
+        </svg>
+      </div>
+      <div class="cel-head"></div>
+      <div class="cel-title"></div>
+      ${o.sub ? '<div class="cel-sub"></div>' : ''}
+    </div>`;
+  el.querySelector('.cel-head')!.textContent = head;
+  el.querySelector('.cel-title')!.textContent = o.title;
+  if (o.sub) el.querySelector('.cel-sub')!.textContent = o.sub;
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 320);
+  };
+  el.addEventListener('pointerdown', close);
+  document.body.appendChild(el);
+  setTimeout(close, motionAllowed() ? (o.partial ? 1500 : 1900) : 1100);
+  if (motionAllowed()) setTimeout(() => confetti({ stars: !o.partial, count: o.partial ? 50 : o.together ? 170 : 120 }), 380);
+}

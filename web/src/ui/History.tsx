@@ -1,4 +1,5 @@
 /** Verlauf (wer hat wann was geändert) – aus dem Aktivitätsprotokoll. */
+import { Icon } from './icons';
 import type { ActivityEntry } from '@shared/types';
 import { useApi } from '../lib/query';
 import { fileUrl } from '../lib/api';
@@ -20,6 +21,11 @@ export function History({ type, id, entries }: { type: string; id: string; entri
             {e.proof?.photo && (
               <a className="proof-line" href={fileUrl(e.proof.photo)} target="_blank" rel="noreferrer">
                 <img src={fileUrl(e.proof.photo)} alt="Foto zur Erledigung" loading="lazy" />
+              </a>
+            )}
+            {e.proof?.file && (
+              <a className="proof-doc" href={fileUrl(e.proof.file)} target="_blank" rel="noreferrer">
+                <Icon name="file-text" size={14} /> Dokument
               </a>
             )}
             <div className="tiny muted">

@@ -189,6 +189,7 @@ export async function runScenarios(c) {
     const row = B.locator('.list-item', { hasText: 'Blumen gießen' });
     await row.waitFor();
     await row.getByRole('checkbox', { name: 'Erledigen' }).click();
+    await B.locator('.sheet', { hasText: 'Erledigt?' }).getByRole('button', { name: 'Abhaken', exact: true }).click();
     const t = await waitFor(
       async () => {
         const list = (await api(B, 'GET', '/api/tasks')).json;
@@ -391,6 +392,7 @@ export async function runScenarios(c) {
     await B.locator('.msg.theirs .caption', { hasText: 'Schaffst du das heute?' }).waitFor({ timeout: 6000 });
     await shot(B, 'handy-chat-abstimmung');
     await card.getByRole('button', { name: 'Erledigt' }).click();
+    await B.locator('.sheet', { hasText: 'Erledigt?' }).getByRole('button', { name: 'Abhaken', exact: true }).click();
     await A.locator('.ref-card.state-done', { hasText: 'Keller aufräumen' }).waitFor({ timeout: 6000 });
     const done = (await api(B, 'GET', `/api/tasks/${t.id}`)).json?.task;
     assert(done?.status === 'done', `Aufgabe ${done?.status}`);
@@ -806,13 +808,13 @@ export async function runScenarios(c) {
     await A.locator('.list-item', { hasText: 'Küche wischen' }).getByRole('checkbox').click();
     const sh = A.locator('.sheet', { hasText: 'Erledigt?' });
     await sh.waitFor({ timeout: 5000 });
-    assert(await sh.getByRole('button', { name: 'Erledigt' }).isDisabled(), 'ohne Foto abhakbar');
+    assert(await sh.getByRole('button', { name: 'Abhaken', exact: true }).isDisabled(), 'ohne Foto abhakbar');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAIklEQVR4nGO8E2XDQA3ARBVTRg0aNWjUoFGDRg0aNYgiAACNmgGilHWW1QAAAABJRU5ErkJggg==', 'base64');
-    await sh.locator('input[type=file]:not([capture])').setInputFiles({ name: 'kueche.png', mimeType: 'image/png', buffer: png });
-    await waitFor(() => sh.getByRole('button', { name: 'Erledigt' }).isEnabled(), { timeout: 8000, msg: 'Foto nicht übernommen' });
+    await sh.locator('.photo-field input[type=file]:not([capture])').setInputFiles({ name: 'kueche.png', mimeType: 'image/png', buffer: png });
+    await waitFor(() => sh.getByRole('button', { name: 'Abhaken', exact: true }).isEnabled(), { timeout: 8000, msg: 'Foto nicht übernommen' });
     await sh.locator('textarea').fill('Boden glänzt');
     await shot(A, 'handy-abhaken-foto');
-    await sh.getByRole('button', { name: 'Erledigt' }).click();
+    await sh.getByRole('button', { name: 'Abhaken', exact: true }).click();
     await waitFor(async () => (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json.task.status === 'done', { timeout: 6000, msg: 'nicht erledigt' });
     const d = (await api(A, 'GET', `/api/tasks/${t.json.id}`)).json;
     assert(d.task.donePhoto && d.task.doneNote === 'Boden glänzt', `Nachweis fehlt: ${JSON.stringify(d.task)}`);
@@ -1140,6 +1142,41 @@ export async function runScenarios(c) {
     await row.waitFor({ state: 'detached', timeout: 5000 });
     const d = (await api(A, 'GET', `/api/tasks/${t.json.id}`));
     assert(d.status === 200 && d.json.task.status === 'open', `nicht wieder da: ${d.status}`);
+  });
+
+  console.log('\nRunde 10');
+  await check('Abhaken: Blatt bestätigen, gemeinsam „Nur ich“ → halb, Dokument, Feier', async () => {
+    const t = (await api(A, 'POST', '/api/tasks', { title: 'Dachboden ausmisten', assignee: 'both' })).json;
+    await go(A, '/aufgaben');
+    await A.locator('.list-item', { hasText: 'Dachboden ausmisten' }).getByRole('checkbox').click();
+    const sh = A.locator('.sheet', { hasText: 'Erledigt?' });
+    await sh.waitFor({ timeout: 5000 });
+    const seg = sh.getByRole('group', { name: 'Erledigt von' });
+    assert((await seg.getByRole('button', { name: 'Nur ich' }).getAttribute('aria-pressed')) === 'true', 'nicht „Nur ich“ vorgewählt');
+    await sh.locator('.doc-pick input[type=file]').setInputFiles({ name: 'quittung.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+    await sh.locator('.doc-chip', { hasText: 'quittung.pdf' }).waitFor({ timeout: 6000 });
+    await shot(A, 'handy-abhaken-gemeinsam');
+    await sh.getByRole('button', { name: 'Meinen Teil abhaken' }).click();
+    await A.locator('.celebrate.partial').waitFor({ timeout: 3000 });
+    await shot(A, 'handy-abhaken-feier-teil');
+    await A.locator('.celebrate').waitFor({ state: 'detached', timeout: 5000 });
+    const half = A.locator('.list-item', { hasText: 'Dachboden ausmisten' }).locator('.check.half');
+    await half.waitFor({ timeout: 5000 });
+    let d = (await api(A, 'GET', `/api/tasks/${t.id}`)).json.task;
+    assert(d.status === 'open' && d.doneParts.length === 1 && d.doneFile?.name === 'quittung.pdf', `Teil: ${JSON.stringify(d)}`);
+    // Sam sieht den halben Haken und hakt den Rest ab (keine Auswahl mehr nötig)
+    await go(B, '/aufgaben');
+    await B.locator('.list-item', { hasText: 'Dachboden ausmisten' }).locator('.check.half').click();
+    const sb = B.locator('.sheet', { hasText: 'Erledigt?' });
+    await sb.locator('.part-done').waitFor({ timeout: 5000 });
+    assert((await sb.getByRole('group', { name: 'Erledigt von' }).count()) === 0, 'Auswahl trotz fertigem Teil');
+    await sb.getByRole('button', { name: 'Abhaken', exact: true }).click();
+    await B.locator('.celebrate:not(.partial)').waitFor({ timeout: 3000 });
+    await shot(B, 'handy-abhaken-feier');
+    await waitFor(async () => (await api(A, 'GET', `/api/tasks/${t.id}`)).json.task.status === 'done', { timeout: 6000, msg: 'nicht erledigt' });
+    d = (await api(A, 'GET', `/api/tasks/${t.id}`)).json;
+    assert(d.history.some((e) => e.action === 'part') && d.history.some((e) => e.action === 'complete'), 'Verlauf unvollständig');
+    await B.locator('.celebrate').waitFor({ state: 'detached', timeout: 5000 });
   });
 
   console.log('\nRobustheit');
