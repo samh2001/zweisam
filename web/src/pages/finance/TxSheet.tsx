@@ -200,19 +200,16 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
           content: (
             <>
               {!editing && kind !== 'refund' && (
-                <div className="wiz-tiles two">
-                  {(
-                    [
-                      ['expense', 'Ausgabe', 'minus'],
-                      ['income', 'Einnahme', 'plus'],
-                    ] as const
-                  ).map(([k, l, i]) => (
-                    <button key={k} type="button" className="wiz-tile" aria-pressed={kind === k} onClick={() => (setKind(k), setCategoryId(null))}>
-                      <Icon name={i} size={20} />
-                      <span className="strong">{l}</span>
-                    </button>
-                  ))}
-                </div>
+                <Segmented
+                  full
+                  label="Art"
+                  value={kind === 'income' ? 'income' : 'expense'}
+                  onChange={(k) => (setKind(k), setCategoryId(null))}
+                  options={[
+                    { value: 'expense', label: 'Ausgabe', icon: 'minus' },
+                    { value: 'income', label: 'Einnahme', icon: 'plus' },
+                  ]}
+                />
               )}
               {cur?.status === 'cancelled' && <div className="banner warn">Storniert – zählt nicht mehr in den Summen.</div>}
               <MoneyInput value={amount} onChange={setAmount} big autoFocus={!editing && !preset?.amount} />

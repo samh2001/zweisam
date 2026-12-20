@@ -4552,8 +4552,8 @@ body { overflow-x: clip; }
 .agenda-day { margin-bottom: 22px; }
 .agenda-day > h3 { margin: 4px 0 2px; }
 .ev-card { padding: 14px 16px; }
-.field + .field { margin-top: 4px; }
-.sheet-body { gap: 18px; }
+.field + .field { margin-top: 0; }
+.sheet-body { gap: 14px; }
 .banner { padding: 12px 16px; }
 h2, h3 { line-height: 1.3; }
 
@@ -4741,7 +4741,7 @@ html.draw-open, html.draw-open body { overflow: hidden; }
 :root[data-theme='dark'] .loc-map .leaflet-control-attribution a { color: #ccc; }
 
 /* ---------------------------------------------------------------- Schritt-Assistent */
-.wiz-head { flex: 1; min-width: 0; display: grid; gap: 10px; }
+.wiz-head { flex: 1; min-width: 0; display: grid; gap: 8px; }
 .wiz-title { font-size: .82rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
 .wiz-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
 .wiz-steps li { flex: 1; min-width: 0; }
@@ -4752,11 +4752,11 @@ html.draw-open, html.draw-open body { overflow: hidden; }
 .wiz-step.on { color: var(--text); }
 .wiz-dot { display: none; }
 .wiz-label { font-size: .78rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wiz-body { display: grid; gap: 16px; align-content: start; animation: wiz-in .26s var(--ease); }
+.wiz-body { display: grid; gap: 14px; align-content: start; animation: wiz-in .26s var(--ease); }
 .wiz-body.back { animation-name: wiz-back; }
 @keyframes wiz-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
 @keyframes wiz-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
-.wiz-q { font-size: 1.32rem; line-height: 1.25; margin: 2px 0 0; letter-spacing: -.01em; }
+.wiz-q { font-size: 1.22rem; line-height: 1.25; margin: 2px 0 0; letter-spacing: -.01em; }
 .wiz-foot { display: flex; gap: 10px; width: 100%; align-items: center; }
 .wiz-foot .btn { flex: 1; }
 .wiz-foot .icon-btn { flex: none; }
@@ -5219,7 +5219,7 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
   gap: 10px;
 }
 .doc-src > .btn {
-  flex: 1 1 160px;
+  flex: 1 1 90px;
 }
 .doc-preview {
   display: flex;
@@ -5308,3 +5308,34 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
   padding: 0 6px 6px;
   border-top: 1px solid var(--line);
 }
+
+/* KI-Zugänge: antippbare Karte + freigegebene Bereiche */
+button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ai-perm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ai-perm { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.75rem; font-weight: 700; }
+
+/* Einstellungen: in Gruppen zusammengefasst statt 14 einzelner Karten */
+.settings-sec { display: grid; gap: 6px; margin-top: 14px; }
+.settings-sec-title { font-size: .76rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 0 4px; }
+.settings-group { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--shadow-1); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.settings-group > .settings-item { box-shadow: none; border: 0; border-radius: 0; background: transparent; padding: 10px 14px; gap: 12px; }
+.settings-group > .settings-item + .settings-item { border-top: 1px solid var(--line); }
+.settings-group > .settings-item:hover { background: var(--surface-2); }
+.settings-group .settings-ico { width: 34px; height: 34px; border-radius: 10px; }
+
+/* Auswahl „Was möchtest du eintragen?“: kompakte Zeilen statt großer Kacheln */
+.pick-compact { grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick-compact .form-tile { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.pick-compact .form-ico, .pick-list .form-ico { width: 36px; height: 36px; border-radius: 11px; }
+.pick-list { grid-template-columns: 1fr; gap: 6px; }
+.pick-list .form-tile { grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 0; align-items: center; padding: 8px 12px; hyphens: manual; }
+.pick-list .form-tile .form-ico { grid-row: span 2; }
+.pick-list .form-tile .tiny { grid-column: 2; }
+@media (min-width: 760px) { .pick-list { grid-template-columns: 1fr 1fr; } }
+
+/* Popups: Auswahl-Chips etwas kompakter, damit Kategorien in weniger Zeilen passen */
+.sheet .chips .chip { min-height: 32px; padding: 0 11px; }
+/* Abhaken: Foto und Dokument in einer Zeile */
+.attach-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.attach-row > .photo-field { flex-wrap: wrap; }
+.attach-row > .doc-chip { flex: 1 1 100%; min-width: 0; }

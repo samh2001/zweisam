@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { db, nowIso } from '../db/db';
+import { db, json, nowIso, tx } from '../db/db';
 import { config } from '../config';
 import { members } from '../lib/auth';
 import { randomToken, secretHash, uuid } from '../lib/crypto';
@@ -46,15 +46,35 @@ interface TokenRow {
   name: string;
   token_hash: string;
   access: 'read' | 'write';
+  perms: string | null;
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
 }
 
 const PREFIX = 'zwk_';
+const zPerms = z.object({ chat: z.boolean(), finance: z.boolean(), media: z.boolean() }).partial();
+
+/** Einzelrechte je Zugang – Chat, Finanzen und Bilder/Dokumente sind ab Werk gesperrt */
+const PERM_KEYS = ['chat', 'finance', 'media'] as const;
+type PermKey = (typeof PERM_KEYS)[number];
+type Perms = Record<PermKey, boolean>;
+function permsOf(r: Pick<TokenRow, 'perms'>): Perms {
+  const raw = json<Partial<Perms>>(r.perms, {});
+  return { chat: raw.chat === true, finance: raw.finance === true, media: raw.media === true };
+}
+/** Welcher Pfad welches Recht braucht */
+function permFor(path: string): PermKey | null {
+  const p = path.split('?')[0];
+  if (p === '/api/chat' || p.startsWith('/api/chat/')) return 'chat';
+  if (p === '/api/finance' || p.startsWith('/api/finance/')) return 'finance';
+  if (p === '/api/documents' || p.startsWith('/api/documents/') || p.startsWith('/api/files')) return 'media';
+  return null;
+}
+const PERM_NAME: Record<PermKey, string> = { chat: 'den Chat', finance: 'Finanzen', media: 'Bilder und Dokumente' };
 
 function tokenDto(r: TokenRow) {
-  return { id: r.id, name: r.name, access: r.access, createdAt: r.created_at, lastUsedAt: r.last_used_at };
+  return { id: r.id, name: r.name, access: r.access, perms: permsOf(r), createdAt: r.created_at, lastUsedAt: r.last_used_at };
 }
 
 function findToken(token: string): TokenRow | null {
@@ -87,13 +107,17 @@ interface Ctx {
   app: FastifyInstance;
   uid: string;
   write: boolean;
+  perms: Perms;
 }
 
 type Json = Record<string, unknown>;
 
 class ToolError extends Error {}
+const IMAGE = Symbol('image');
 
 async function call(ctx: Ctx, method: string, url: string, body?: unknown): Promise<unknown> {
+  const need = permFor(url);
+  if (need && !ctx.perms[need]) throw new ToolError(`Kein Zugriff auf ${PERM_NAME[need]} – in der App unter Einstellungen → KI-Assistent freigeben`);
   const r = await ctx.app.inject({
     method: method as 'GET',
     url,
@@ -178,6 +202,8 @@ interface Tool {
   title: string;
   description: string;
   write?: boolean;
+  /** braucht dieses Einzelrecht */
+  perm?: PermKey;
   props: Record<string, unknown>;
   required?: string[];
   run: (ctx: Ctx, a: Json) => Promise<unknown>;
@@ -224,7 +250,7 @@ const TOOLS: Tool[] = [
         call(ctx, 'GET', '/api/shopping').catch(() => []) as Promise<Json[]>,
         call(ctx, 'GET', `/api/waste?from=${t}&to=${addDays(t, 14)}`).catch(() => null) as Promise<{ types: Json[]; pickups: Json[] } | null>,
         call(ctx, 'GET', `/api/meals?from=${t}&to=${t}`).catch(() => []) as Promise<Json[]>,
-        call(ctx, 'GET', '/api/chat/unread').catch(() => null) as Promise<{ unread?: number } | null>,
+        (ctx.perms.chat ? call(ctx, 'GET', '/api/chat/unread').catch(() => null) : Promise.resolve(null)) as Promise<{ unread?: number } | null>,
         call(ctx, 'GET', '/api/dishes').catch(() => []) as Promise<Json[]>,
       ]);
       const open = tasks.filter((x) => x.status === 'open');
@@ -242,7 +268,7 @@ const TOOLS: Tool[] = [
         einkaufsliste: shop.filter((i) => i.status === 'open').map((i) => [i.qty, i.unit, i.name].filter(Boolean).join(' ')),
         muell: (waste?.pickups ?? []).slice(0, 4).map((p) => ({ datum: p.date, art: (waste?.types ?? []).find((x) => x.id === p.typeId)?.name })),
         essenHeute: meals.map((m) => m.title || dishes.find((d) => d.id === m.dishId)?.name || 'Essen'),
-        ungeleseneChatnachrichten: unread?.unread ?? 0,
+        ...(ctx.perms.chat ? { ungeleseneChatnachrichten: unread?.unread ?? 0 } : {}),
       };
     },
   },
@@ -571,6 +597,7 @@ const TOOLS: Tool[] = [
   // ------------------------------------------------ Finanzen
   {
     name: 'finanzen_auswertung',
+    perm: 'finance',
     title: 'Finanzen auswerten',
     description: 'Einnahmen, Ausgaben, Bilanz, Sparquote, Ausgaben nach Kategorie und Verlauf für einen Monat (JJJJ-MM) oder ein Jahr (JJJJ).',
     props: { zeitraum: S.str('JJJJ-MM für einen Monat oder JJJJ für ein Jahr (Standard: aktueller Monat)') },
@@ -581,6 +608,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'buchungen',
+    perm: 'finance',
     title: 'Buchungen suchen',
     description: 'Einnahmen und Ausgaben (Beträge in Cent) – optional im Zeitraum oder per Suchtext.',
     props: { von: S.date('Von'), bis: S.date('Bis'), suche: S.str('Text oder Händler') },
@@ -604,6 +632,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'buchung_anlegen',
+    perm: 'finance',
     title: 'Ausgabe oder Einnahme buchen',
     description: 'Bucht eine Ausgabe oder Einnahme (Betrag in Euro). Gemeinsame Ausgaben werden wie in der App eingestellt aufgeteilt.',
     write: true,
@@ -706,6 +735,7 @@ const TOOLS: Tool[] = [
   // ------------------------------------------------ Chat
   {
     name: 'chat_lesen',
+    perm: 'chat',
     title: 'Chat lesen',
     description: 'Die letzten Nachrichten im gemeinsamen Chat.',
     props: { anzahl: S.num('Wie viele (Standard 30, höchstens 200)') },
@@ -724,6 +754,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'chat_senden',
+    perm: 'chat',
     title: 'Nachricht in den Chat',
     description: 'Schreibt eine Nachricht in den gemeinsamen Chat (erscheint mit 🤖 als von der KI im Namen der Person). Optional als Ja/Nein-Umfrage oder mit Verweis auf einen Eintrag (Aufgabe, Termin, Einkauf, Buchung …).',
     write: true,
@@ -739,6 +770,26 @@ const TOOLS: Tool[] = [
       if (Array.isArray(a.umfrage) && a.umfrage.length >= 2) return call(ctx, 'POST', '/api/chat', { id: uuid(), kind: 'poll', poll: { question: text, options: a.umfrage } });
       if (a.verweisTyp && a.verweisId) return call(ctx, 'POST', '/api/chat', { id: uuid(), kind: 'ref', text, ref: { type: a.verweisTyp, id: a.verweisId } });
       return call(ctx, 'POST', '/api/chat', { id: uuid(), kind: 'text', text });
+    },
+  },
+
+  // ------------------------------------------------ Bilder & Dokumente (nur mit Freigabe)
+  {
+    name: 'bild_ansehen',
+    perm: 'media',
+    title: 'Bild ansehen',
+    description: 'Zeigt ein Bild aus der App (Datei-ID, z. B. Foto einer Aufgabe, Notiz oder eines Dokuments). Videos und andere Dateien nur als Angaben.',
+    props: { id: S.str('Datei-ID') },
+    required: ['id'],
+    async run(ctx, a) {
+      const id = String(a.id);
+      if (!/^[0-9a-f]{32}$/.test(id)) throw new ToolError('Ungültige Datei-ID');
+      const r = await ctx.app.inject({ method: 'GET', url: `/api/files/${id}`, headers: { 'x-zw-internal': INTERNAL, 'x-zw-user': ctx.uid } });
+      if (r.statusCode >= 400) throw new ToolError('Datei nicht gefunden');
+      const mime = String(r.headers['content-type'] ?? '').split(';')[0];
+      const size = r.rawPayload.length;
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(mime) || size > 4_000_000) return { id, art: mime || 'unbekannt', groesse: size, hinweis: 'Nur Bilder bis 4 MB lassen sich anzeigen' };
+      return { [IMAGE]: { data: r.rawPayload.toString('base64'), mimeType: mime } };
     },
   },
 
@@ -768,10 +819,20 @@ const TOOLS: Tool[] = [
       if (bare === '/api/me' && method !== 'GET') throw new ToolError('Dieser Bereich ist für die KI gesperrt');
       const data = a.daten && typeof a.daten === 'object' ? { ...(a.daten as Json) } : undefined;
       if (data && method === 'POST' && !('id' in data)) data.id = uuid();
-      return call(ctx, method, path, ['GET', 'DELETE'].includes(method) ? undefined : (data ?? {}));
+      const out = await call(ctx, method, path, ['GET', 'DELETE'].includes(method) ? undefined : (data ?? {}));
+      return method === 'GET' ? hideLocked(ctx, bare, out) : out;
     },
   },
 ];
+
+/** Hinweise/Verlauf: Gesperrtes (Chat, Finanzen) herausfiltern */
+function hideLocked(ctx: Ctx, path: string, out: unknown): unknown {
+  const lockedType = (type: unknown) => (!ctx.perms.chat && type === 'chat') || (!ctx.perms.finance && type === 'finance');
+  if (path === '/api/notifications' && out && typeof out === 'object' && Array.isArray((out as Json).items))
+    return { ...(out as Json), items: ((out as Json).items as Json[]).filter((n) => !lockedType(n.type)) };
+  if (path.startsWith('/api/activity/finance') && !ctx.perms.finance) throw new ToolError(`Kein Zugriff auf ${PERM_NAME.finance}`);
+  return out;
+}
 
 function taskLite(t: TaskLite) {
   return {
@@ -867,7 +928,7 @@ async function handle(ctx: Ctx, m: RpcMsg): Promise<unknown | null> {
         jsonrpc: '2.0',
         id: m.id,
         result: {
-          tools: TOOLS.filter((t) => ctx.write || !t.write).map((t) => ({
+          tools: TOOLS.filter((t) => (ctx.write || !t.write) && (!t.perm || ctx.perms[t.perm])).map((t) => ({
             name: t.name,
             title: t.title,
             description: t.description,
@@ -881,6 +942,7 @@ async function handle(ctx: Ctx, m: RpcMsg): Promise<unknown | null> {
       const tool = TOOLS.find((t) => t.name === name);
       if (!tool) return rpcError(m.id, -32602, `Unbekanntes Werkzeug: ${name}`);
       if (tool.write && !ctx.write) return toolResult(m.id, 'Dieser Zugang darf nur lesen.', true);
+      if (tool.perm && !ctx.perms[tool.perm]) return toolResult(m.id, `Kein Zugriff auf ${PERM_NAME[tool.perm]} – in der App unter Einstellungen → KI-Assistent freigeben`, true);
       const args = (p.arguments && typeof p.arguments === 'object' ? p.arguments : {}) as Json;
       for (const r of tool.required ?? []) if (args[r] === undefined || args[r] === '') return toolResult(m.id, `Angabe fehlt: ${r}`, true);
       try {
@@ -902,6 +964,10 @@ async function handle(ctx: Ctx, m: RpcMsg): Promise<unknown | null> {
 }
 
 function toolResult(id: RpcMsg['id'], out: unknown, isError = false) {
+  if (!isError && out && typeof out === 'object' && IMAGE in out) {
+    const img = (out as Record<symbol, { data: string; mimeType: string }>)[IMAGE];
+    return { jsonrpc: '2.0', id, result: { content: [{ type: 'image', data: img.data, mimeType: img.mimeType }], isError: false } };
+  }
   const text = typeof out === 'string' ? out : JSON.stringify(out, null, 1);
   const structured = !isError && out && typeof out === 'object' && !Array.isArray(out) ? { structuredContent: out } : {};
   return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], ...structured, isError } };
@@ -920,16 +986,36 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.post('/api/ai/tokens', async (req) => {
     const uid = requireUser(req);
     requireSensitive(req, 'settings');
-    const b = parse(z.object({ name: z.string().trim().min(1, 'Name fehlt').max(60), access: z.enum(['read', 'write']).default('write') }), req.body);
+    const b = parse(
+      z.object({ name: z.string().trim().min(1, 'Name fehlt').max(60), access: z.enum(['read', 'write']).default('write'), perms: zPerms.optional() }),
+      req.body,
+    );
     const n = (db().prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL').get(uid) as { n: number }).n;
     if (n >= 10) throw badRequest('Höchstens 10 Zugänge – bitte zuerst einen widerrufen');
     const token = PREFIX + randomToken(32);
     const id = uuid();
     db()
-      .prepare('INSERT INTO api_tokens (id, user_id, name, token_hash, access, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, uid, b.name, secretHash(token), b.access, nowIso());
+      .prepare('INSERT INTO api_tokens (id, user_id, name, token_hash, access, perms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, uid, b.name, secretHash(token), b.access, JSON.stringify({ chat: false, finance: false, media: false, ...b.perms }), nowIso());
     logActivity(req, 'settings', id, 'create', `KI-Zugang „${b.name}“ angelegt`);
     return { id, token, url: mcpUrl(token), name: b.name, access: b.access };
+  });
+
+  /** Rechte eines Zugangs ändern (geben/entziehen), wirkt sofort */
+  app.patch('/api/ai/tokens/:id', async (req) => {
+    const uid = requireUser(req);
+    requireSensitive(req, 'settings');
+    const { id } = parse(z.object({ id: z.string().max(64) }), req.params);
+    const b = parse(z.object({ access: z.enum(['read', 'write']).optional(), perms: zPerms.optional() }), req.body);
+    const cur = db().prepare('SELECT * FROM api_tokens WHERE id = ? AND user_id = ? AND revoked_at IS NULL').get(id, uid) as TokenRow | undefined;
+    if (!cur) throw notFound('Zugang nicht gefunden');
+    const perms = { ...permsOf(cur), ...b.perms };
+    tx(() => {
+      db().prepare('UPDATE api_tokens SET access = ?, perms = ? WHERE id = ?').run(b.access ?? cur.access, JSON.stringify(perms), id);
+      const on = PERM_KEYS.filter((k) => perms[k]).map((k) => PERM_NAME[k]);
+      logActivity(req, 'settings', id, 'update', `KI-Zugang „${cur.name}“: ${on.length ? `darf ${on.join(', ')}` : 'kein Chat, keine Finanzen, keine Bilder'}`);
+    })();
+    return tokenDto(db().prepare('SELECT * FROM api_tokens WHERE id = ?').get(id) as TokenRow);
   });
 
   app.delete('/api/ai/tokens/:id', async (req) => {
@@ -951,7 +1037,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
     if (limited(row.id)) return reply.code(429).send(rpcError(null, -32002, 'Zu viele Anfragen – bitte kurz warten'));
     if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 60_000) db().prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(nowIso(), row.id);
-    const ctx: Ctx = { app, uid: row.user_id, write: row.access === 'write' };
+    const ctx: Ctx = { app, uid: row.user_id, write: row.access === 'write', perms: permsOf(row) };
     const body = req.body as RpcMsg | RpcMsg[] | undefined;
     if (!body || typeof body !== 'object') return reply.code(400).send(rpcError(null, -32700, 'Parse error'));
     if (Array.isArray(body)) {

@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 176 Servertests
+npx vitest run                      # 179 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -221,6 +221,15 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    geladen: `applyFont` in lib/theme). Hinweise als Ordner je Bereich (`FOLDER_OF`, aufklappbar, Chat oben als eigene Zeile);
    Zahl ungelesener Hinweise nur an der Kachel „Hinweise“ im Mehr-Blatt, nie am Mehr-Knopf. Push: Chat brummt immer.
    `.segmented > button` füllt gestreckte Leisten gleichmäßig; Begrüßung zentriert.
+9zp. **Runde 12:** KI-Zugänge mit Einzelrechten `api_tokens.perms` (Migration 11, JSON `{chat,finance,media}`, ab Werk alle aus):
+   `permFor(url)` sperrt `/api/chat`, `/api/finance`, `/api/documents`+`/api/files` in `call()`; Werkzeuge mit `perm` fehlen in
+   tools/list; `hideLocked` filtert Hinweise/Verlauf; `bild_ansehen` (nur mit `media`) liefert Bilder als MCP-Bildinhalt.
+   Ändern per `PATCH /api/ai/tokens/:id {access?, perms?}`; UI: Zugang antippen → `EditSheet` (Schalter je Bereich).
+   Dateien: Office-Dokumente (docx/xlsx/pptx/odt/ods/odp/doc/xls/ppt/rtf/txt/csv) über Endung + Container (`sniffDoc`),
+   immer als Download ausgeliefert (`isOfficeMime`). Dokumentauswahl ohne `image/*` (`DOC_ACCEPT` in lib/accept – sonst
+   öffnet Android nur Fotos); Dokumente ablegen: `FileSource` (Kamera / Foto / Dokument). Aufräumen: Einstellungen in
+   Gruppen (`GROUPS`, `.settings-group`), Büro-Auswahl als kompakte Zeilen (`.pick-compact`, `.pick-list`), Abhaken:
+   Foto + Dokument in einer Zeile, Finanz-Assistent Ausgabe/Einnahme als Segment, engere Abstände in Popups.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

@@ -32,23 +32,30 @@ interface SectionDef {
   sub: string;
   user?: boolean;
   owner?: boolean;
+  group: 'me' | 'home' | 'devices' | 'data';
 }
+const GROUPS: { key: SectionDef['group']; title: string }[] = [
+  { key: 'me', title: 'Für mich' },
+  { key: 'home', title: 'Haushalt' },
+  { key: 'devices', title: 'Geräte & Verbindungen' },
+  { key: 'data', title: 'Daten' },
+];
 
 const SECTIONS: SectionDef[] = [
-  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, PIN', user: true },
-  { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' },
-  { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' },
-  { path: 'ausblenden', title: 'Ausblenden', icon: 'eye-off', sub: 'Was du nicht brauchst – nur für dich', user: true },
-  { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' },
-  { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Gute Nudel Board, Finanzen …' },
-  { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' },
-  { path: 'benachrichtigungen', title: 'Benachrichtigungen', icon: 'bell', sub: 'Push, WhatsApp, Ruhezeiten' },
-  { path: 'wandtablet', title: 'Wandtablet', icon: 'tablet', sub: 'Scanner, Privatsphäre, Nachtmodus' },
-  { path: 'sitzungen', title: 'Geräte & Anmeldungen', icon: 'smartphone', sub: 'Wo du angemeldet bist', user: true },
-  { path: 'verbindungen', title: 'Verbindungen', icon: 'plug', sub: 'Google, WhatsApp, Belegerkennung', user: true },
-  { path: 'ki', title: 'KI-Assistent', icon: 'bot', sub: 'Claude oder ChatGPT verbinden', user: true },
-  { path: 'papierkorb', title: 'Papierkorb', icon: 'trash-2', sub: 'Gelöschtes 30 Tage wiederherstellen', user: true },
-  { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Automatische Sicherung, Export, Löschen', user: true },
+  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, PIN', user: true , group: 'me' },
+  { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' , group: 'home' },
+  { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' , group: 'me' },
+  { path: 'ausblenden', title: 'Ausblenden', icon: 'eye-off', sub: 'Was du nicht brauchst – nur für dich', user: true , group: 'me' },
+  { path: 'haushalt', title: 'Haushalt', icon: 'home', sub: 'Name, Zeitzone, Ort, Menü' , group: 'home' },
+  { path: 'module', title: 'Module', icon: 'grid', sub: 'Einkauf, Müll, Essen, Gute Nudel Board, Finanzen …' , group: 'home' },
+  { path: 'kalender', title: 'Kalender', icon: 'calendar', sub: 'Google verbinden, Freigaben' , group: 'home' },
+  { path: 'benachrichtigungen', title: 'Benachrichtigungen', icon: 'bell', sub: 'Push, WhatsApp, Ruhezeiten' , group: 'me' },
+  { path: 'wandtablet', title: 'Wandtablet', icon: 'tablet', sub: 'Scanner, Privatsphäre, Nachtmodus' , group: 'devices' },
+  { path: 'sitzungen', title: 'Geräte & Anmeldungen', icon: 'smartphone', sub: 'Wo du angemeldet bist', user: true , group: 'devices' },
+  { path: 'verbindungen', title: 'Verbindungen', icon: 'plug', sub: 'Google, WhatsApp, Belegerkennung', user: true , group: 'devices' },
+  { path: 'ki', title: 'KI-Assistent', icon: 'bot', sub: 'Claude oder ChatGPT verbinden', user: true , group: 'devices' },
+  { path: 'papierkorb', title: 'Papierkorb', icon: 'trash-2', sub: 'Gelöschtes 30 Tage wiederherstellen', user: true , group: 'data' },
+  { path: 'daten', title: 'Daten & Sicherung', icon: 'database', sub: 'Automatische Sicherung, Export, Löschen', user: true , group: 'data' },
 ];
 
 export default function Settings() {
@@ -152,20 +159,29 @@ function Index() {
           <Icon name="chevron-right" size={18} className="muted" />
         </Link>
       )}
-      <div className="settings-list">
-        {list.map((s) => (
-          <Link key={s.path} to={s.path} className="settings-item">
-            <span className="settings-ico">
-              <Icon name={s.icon} size={20} />
-            </span>
-            <span className="grow">
-              <span className="strong">{s.title}</span>
-              <span className="small muted">{s.sub}</span>
-            </span>
-            <Icon name="chevron-right" size={18} className="muted" />
-          </Link>
-        ))}
-      </div>
+      {GROUPS.map((g) => {
+        const items = list.filter((s) => s.group === g.key);
+        if (!items.length) return null;
+        return (
+          <section key={g.key} className="settings-sec">
+            <h3 className="settings-sec-title">{g.title}</h3>
+            <div className="settings-group">
+              {items.map((s) => (
+                <Link key={s.path} to={s.path} className="settings-item">
+                  <span className="settings-ico">
+                    <Icon name={s.icon} size={18} />
+                  </span>
+                  <span className="grow">
+                    <span className="strong">{s.title}</span>
+                    <span className="small muted ellipsis">{s.sub}</span>
+                  </span>
+                  <Icon name="chevron-right" size={18} className="muted" />
+                </Link>
+              ))}
+            </div>
+          </section>
+        );
+      })}
       {me.user && (
         <Button variant="ghost" icon="log-out" block onClick={() => void logoutAndClear()} style={{ marginTop: 16 }}>
           Abmelden

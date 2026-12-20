@@ -649,4 +649,8 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tasks ADD COLUMN done_file TEXT;
   ALTER TABLE tasks ADD COLUMN done_parts TEXT;
   `,
+  // 11: KI-Zugänge mit Einzelrechten (Chat, Finanzen, Bilder & Dokumente) – ab Werk alle aus
+  `
+  ALTER TABLE api_tokens ADD COLUMN perms TEXT;
+  `,
 ];

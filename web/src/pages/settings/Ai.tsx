@@ -5,12 +5,22 @@ import { useApi } from '../../lib/query';
 import { ago } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
-import { Button, Empty, Field, Help, Segmented, Sheet, Skeleton, confirmDialog } from '../../ui/kit';
+import { Button, Empty, Field, Help, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
+
+type PermKey = 'chat' | 'finance' | 'media';
+type Perms = Record<PermKey, boolean>;
+const PERMS: { key: PermKey; label: string; icon: string }[] = [
+  { key: 'chat', label: 'Chat', icon: 'message-circle' },
+  { key: 'finance', label: 'Finanzen', icon: 'wallet' },
+  { key: 'media', label: 'Bilder & Dokumente', icon: 'image' },
+];
+const NO_PERMS: Perms = { chat: false, finance: false, media: false };
 
 interface Token {
   id: string;
   name: string;
   access: 'read' | 'write';
+  perms?: Perms;
   createdAt: string;
   lastUsedAt: string | null;
 }
@@ -23,10 +33,8 @@ export function AiSettings() {
   const q = useApi<{ tokens: Token[]; base: string }>(['ai', 'tokens'], '/api/ai/tokens');
   const [add, setAdd] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
-  const revoke = async (t: Token) => {
-    if (!(await confirmDialog({ title: `„${t.name}“ trennen?`, text: 'Die KI hat danach keinen Zugriff mehr.', ok: 'Trennen', danger: true }))) return;
-    await act('DELETE', `/api/ai/tokens/${t.id}`, undefined, { topics: ['ai'], label: 'Zugang widerrufen', ok: 'Getrennt' });
-  };
+  const [editId, setEditId] = useState<string | null>(null);
+  const editing = q.data?.tokens.find((t) => t.id === editId) ?? null;
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="card ai-hero">
@@ -35,11 +43,12 @@ export function AiSettings() {
         </span>
         <div className="grow">
           <div className="strong">Claude oder ChatGPT verbinden</div>
-          <div className="small muted">Termine, Aufgaben, Einkauf, Essen, Finanzen und Chat – per Sprache oder Text.</div>
+          <div className="small muted">Termine, Aufgaben, Einkauf und Essen – per Sprache oder Text.</div>
         </div>
         <Help>
           Die Verbindung nutzt das offene Model Context Protocol (MCP). Die KI handelt in deinem Namen und sieht, was du in der App siehst – private Einträge der anderen
-          Person nicht. Einstellungen, Sicherungen und Konten bleiben gesperrt. Jeder Zugang lässt sich hier jederzeit trennen.
+          Person nicht. Chat, Finanzen sowie Bilder & Dokumente bleiben gesperrt, bis du sie je Zugang freigibst. Einstellungen, Sicherungen und Konten sind immer gesperrt.
+          Jeder Zugang lässt sich hier jederzeit ändern oder trennen.
         </Help>
       </div>
 
@@ -49,22 +58,32 @@ export function AiSettings() {
         </div>
         {q.isLoading && <Skeleton rows={2} />}
         {q.data && q.data.tokens.length === 0 && <Empty icon="plug" title="Noch nichts verbunden" />}
-        {(q.data?.tokens ?? []).map((t) => (
-          <div key={t.id} className="card row">
-            <span className="settings-ico">
-              <Icon name={t.access === 'read' ? 'eye' : 'bot'} size={20} />
-            </span>
-            <div className="grow" style={{ minWidth: 0 }}>
-              <div className="strong ellipsis">{t.name}</div>
-              <div className="small muted">
-                {t.access === 'read' ? 'Nur lesen' : 'Lesen & ändern'} · {t.lastUsedAt ? `zuletzt ${ago(t.lastUsedAt)}` : 'noch nicht benutzt'}
+        {(q.data?.tokens ?? []).map((t) => {
+          const on = PERMS.filter((p) => t.perms?.[p.key]);
+          return (
+            <button key={t.id} type="button" className="card row ai-token" onClick={() => setEditId(t.id)}>
+              <span className="settings-ico">
+                <Icon name={t.access === 'read' ? 'eye' : 'bot'} size={20} />
+              </span>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="strong ellipsis">{t.name}</div>
+                <div className="small muted ellipsis">
+                  {t.access === 'read' ? 'Nur lesen' : 'Lesen & ändern'} · {t.lastUsedAt ? `zuletzt ${ago(t.lastUsedAt)}` : 'noch nicht benutzt'}
+                </div>
+                {on.length > 0 && (
+                  <div className="ai-perm-chips">
+                    {on.map((p) => (
+                      <span key={p.key} className="ai-perm">
+                        <Icon name={p.icon} size={12} /> {p.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-            <Button size="small" variant="ghost" onClick={() => void revoke(t)}>
-              Trennen
-            </Button>
-          </div>
-        ))}
+              <Icon name="chevron-right" size={18} className="muted" />
+            </button>
+          );
+        })}
         <Button variant="primary" icon="plus" onClick={() => setAdd(true)}>
           Assistent verbinden
         </Button>
@@ -79,6 +98,7 @@ export function AiSettings() {
         />
       )}
       {created && <CreatedSheet c={created} onClose={() => setCreated(null)} />}
+      {editing && <EditSheet t={editing} onClose={() => setEditId(null)} />}
     </div>
   );
 }
@@ -87,10 +107,11 @@ function AddSheet({ onClose, onCreated }: { onClose: () => void; onCreated: (c: 
   const [app, setApp] = useState<'Claude' | 'ChatGPT' | 'Andere'>('Claude');
   const [name, setName] = useState('Claude');
   const [access, setAccess] = useState<'write' | 'read'>('write');
+  const [perms, setPerms] = useState<Perms>(NO_PERMS);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await act<{ url: string; name: string }>('POST', '/api/ai/tokens', { name: name.trim() || app, access }, { topics: ['ai'], label: 'Zugang anlegen' });
+    const r = await act<{ url: string; name: string }>('POST', '/api/ai/tokens', { name: name.trim() || app, access, perms }, { topics: ['ai'], label: 'Zugang anlegen' });
     setBusy(false);
     if (r.ok) onCreated({ url: r.data.url, name: r.data.name });
   };
@@ -134,6 +155,54 @@ function AddSheet({ onClose, onCreated }: { onClose: () => void; onCreated: (c: 
           ]}
         />
       </Field>
+      <PermToggles perms={perms} onChange={(k, v) => setPerms({ ...perms, [k]: v })} />
+    </Sheet>
+  );
+}
+
+function PermToggles({ perms, onChange }: { perms: Perms; onChange: (k: PermKey, v: boolean) => void }) {
+  return (
+    <Field label="Zusätzlich freigeben">
+      <div>
+        {PERMS.map((p) => (
+          <ToggleRow key={p.key} icon={p.icon} label={p.label} checked={perms[p.key]} onChange={(v) => onChange(p.key, v)} />
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+function EditSheet({ t, onClose }: { t: Token; onClose: () => void }) {
+  const perms = t.perms ?? NO_PERMS;
+  const patch = (body: { access?: Token['access']; perms?: Partial<Perms> }, label: string) => act('PATCH', `/api/ai/tokens/${t.id}`, body, { topics: ['ai'], label });
+  const revoke = async () => {
+    if (!(await confirmDialog({ title: `„${t.name}“ trennen?`, text: 'Die KI hat danach keinen Zugriff mehr.', ok: 'Trennen', danger: true }))) return;
+    const r = await act('DELETE', `/api/ai/tokens/${t.id}`, undefined, { topics: ['ai'], label: 'Zugang widerrufen', ok: 'Getrennt' });
+    if (r.ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t.name}
+      footer={
+        <Button variant="danger" block icon="plug" onClick={() => void revoke()}>
+          Trennen
+        </Button>
+      }
+    >
+      <Field label="Darf">
+        <Segmented
+          full
+          value={t.access}
+          onChange={(access) => void patch({ access }, 'Zugang ändern')}
+          options={[
+            { value: 'write', label: 'Lesen & ändern' },
+            { value: 'read', label: 'Nur lesen' },
+          ]}
+        />
+      </Field>
+      <PermToggles perms={perms} onChange={(k, v) => void patch({ perms: { [k]: v } }, v ? 'Freigeben' : 'Entziehen')} />
     </Sheet>
   );
 }

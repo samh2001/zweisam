@@ -14,6 +14,7 @@ import { toast, toastError } from '../../lib/toast';
 import { Avatar, Button, Field, IconButton, Segmented, Sheet } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
 import { PhotoField } from '../../ui/PhotoField';
+import { DOC_ACCEPT } from '../../lib/accept';
 
 const KEY = ['tasks'];
 
@@ -205,11 +206,11 @@ function CompleteSheet({ req, onClose }: { req: Req; onClose: () => void }) {
             <Icon name="check" size={14} strokeWidth={3} />
           </div>
         )}
-        <Field label={task.needPhoto && mode === 'complete' ? 'Foto' : 'Foto (freiwillig)'}>
-          <PhotoField value={photo} onChange={setPhoto} capture privateFile={task.visibility === 'private'} />
-        </Field>
-        <Field label="Dokument (freiwillig)">
-          <DocPick value={file} onChange={setFile} privateFile={task.visibility === 'private'} />
+        <Field label={task.needPhoto && mode === 'complete' ? 'Foto' : 'Foto oder Dokument (freiwillig)'}>
+          <div className="attach-row">
+            <PhotoField value={photo} onChange={setPhoto} capture privateFile={task.visibility === 'private'} />
+            <DocPick value={file} onChange={setFile} privateFile={task.visibility === 'private'} />
+          </div>
         </Field>
         <Field label={task.needNote && mode === 'complete' ? 'Notiz' : 'Notiz (freiwillig)'}>
           <textarea className="textarea" rows={2} maxLength={500} value={note} placeholder="z. B. Alles erledigt, Filter gewechselt" onChange={(e) => setNote(e.target.value)} />
@@ -246,8 +247,8 @@ function DocPick({ value, onChange, privateFile }: { value: { id: string; name: 
     );
   return (
     <label className="btn small has-icon doc-pick" aria-disabled={busy}>
-      <input type="file" hidden accept="application/pdf,image/*,.doc,.docx,.odt,.txt,.xls,.xlsx" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
-      <Icon name="paperclip" size={16} /> {busy ? 'Lädt …' : 'Dokument wählen'}
+      <input type="file" hidden accept={DOC_ACCEPT} onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
+      <Icon name="paperclip" size={16} /> {busy ? 'Lädt …' : 'Dokument'}
     </label>
   );
 }

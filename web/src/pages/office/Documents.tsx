@@ -13,6 +13,7 @@ import { Icon } from '../../ui/icons';
 import { Button, Empty, Field, IconButton, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
 import { ShareButton } from '../chat/share';
 import { canCamera } from '../../ui/PhotoPick';
+import { DOC_ACCEPT } from '../../lib/accept';
 import { LinkedItems } from '../../ui/Links';
 import { Fab } from '../../ui/Fab';
 import { useNewParam, useOpenParam } from '../../lib/deeplink';
@@ -100,8 +101,6 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
   const [d, setD] = useState({ title: doc?.title ?? '', category: doc?.category ?? 'Allgemein', visibility: doc?.visibility ?? ('shared' as const), note: doc?.note ?? '', validUntil: doc?.validUntil ?? null });
   const [file, setFile] = useState<{ id: string; name: string } | null>(doc ? { id: doc.file, name: doc.title } : null);
   const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const camIn = useRef<HTMLInputElement>(null);
   const upload = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
@@ -156,31 +155,16 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
         </>
       }
     >
-      <input ref={input} type="file" hidden accept="application/pdf,image/*,.doc,.docx,.odt,.txt" onChange={(e) => void upload(e.target.files?.[0])} />
-      <input ref={camIn} type="file" hidden accept="image/*" capture="environment" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
       {file ? (
         <div className="row">
           <Icon name="file-text" />
           <a className="grow ellipsis" href={fileUrl(file.id)} target="_blank" rel="noreferrer">
             {file.name}
           </a>
-          {!doc && (
-            <Button size="small" onClick={() => input.current?.click()} loading={busy}>
-              Andere Datei
-            </Button>
-          )}
+          {!doc && <IconButton icon="x" label="Andere Datei" size="small" onClick={() => setFile(null)} />}
         </div>
       ) : (
-        <div className="row">
-          {canCamera() && (
-            <Button icon="camera" size="big" onClick={() => camIn.current?.click()} loading={busy}>
-              Fotografieren
-            </Button>
-          )}
-          <Button icon="upload" size="big" onClick={() => input.current?.click()} loading={busy && !canCamera()}>
-            Datei auswählen
-          </Button>
-        </div>
+        <FileSource onFile={(f) => void upload(f)} busy={busy} />
       )}
       <Field label="Titel">
         <input className="input" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} />
@@ -222,8 +206,6 @@ function DocWizard({ onClose }: { onClose: () => void }) {
   const [validUntil, setValidUntil] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [priv, setPriv] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const camIn = useRef<HTMLInputElement>(null);
   const cat = catOf(category);
 
   const upload = async (f: File | undefined) => {
@@ -268,8 +250,6 @@ function DocWizard({ onClose }: { onClose: () => void }) {
           valid: !!file && !busy,
           content: (
             <div className="col" style={{ gap: 12 }}>
-              <input ref={input} type="file" hidden accept="application/pdf,image/*,.doc,.docx,.odt,.txt,.xls,.xlsx" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
-              <input ref={camIn} type="file" hidden accept="image/*" capture="environment" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
               {file && (
                 <div className="doc-preview">
                   {file.mime.startsWith('image/') ? <img src={fileUrl(file.id)} alt="" /> : <Icon name="file-text" size={34} />}
@@ -277,16 +257,7 @@ function DocWizard({ onClose }: { onClose: () => void }) {
                   <IconButton icon="x" label="Andere Datei" size="small" onClick={() => setFile(null)} />
                 </div>
               )}
-              <div className="doc-src">
-                {canCamera() && (
-                  <Button icon="camera" size="big" variant={file ? undefined : 'primary'} onClick={() => camIn.current?.click()} loading={busy}>
-                    Fotografieren
-                  </Button>
-                )}
-                <Button icon="upload" size="big" onClick={() => input.current?.click()} loading={busy && !canCamera()}>
-                  {canCamera() ? 'Foto oder Datei' : 'Datei auswählen'}
-                </Button>
-              </div>
+              <FileSource onFile={(f) => void upload(f)} busy={busy} primary={!file} />
             </div>
           ),
         },
@@ -350,5 +321,38 @@ function DocWizard({ onClose }: { onClose: () => void }) {
         },
       ]}
     />
+  );
+}
+
+/** Quelle wählen: Kamera / Foto / Dokument (am Handy getrennt, damit Android Dokumente anbietet), am PC eine Auswahl für alles */
+function FileSource({ onFile, busy, primary }: { onFile: (f: File) => void; busy: boolean; primary?: boolean }) {
+  const cam = useRef<HTMLInputElement>(null);
+  const photo = useRef<HTMLInputElement>(null);
+  const docIn = useRef<HTMLInputElement>(null);
+  const phone = canCamera();
+  const take = (el: HTMLInputElement) => {
+    const f = el.files?.[0];
+    el.value = '';
+    if (f) onFile(f);
+  };
+  return (
+    <div className="doc-src">
+      <input ref={cam} type="file" hidden accept="image/*" capture="environment" onChange={(e) => take(e.currentTarget)} />
+      <input ref={photo} type="file" hidden accept="image/*" onChange={(e) => take(e.currentTarget)} />
+      <input ref={docIn} type="file" hidden accept={phone ? DOC_ACCEPT : `${DOC_ACCEPT},image/*`} onChange={(e) => take(e.currentTarget)} />
+      {phone && (
+        <>
+          <Button icon="camera" variant={primary ? 'primary' : undefined} onClick={() => cam.current?.click()} loading={busy}>
+            Kamera
+          </Button>
+          <Button icon="image" onClick={() => photo.current?.click()} disabled={busy}>
+            Foto
+          </Button>
+        </>
+      )}
+      <Button icon="file-text" variant={primary && !phone ? 'primary' : undefined} onClick={() => docIn.current?.click()} disabled={busy} loading={busy && !phone}>
+        {phone ? 'Dokument' : 'Datei auswählen'}
+      </Button>
+    </div>
   );
 }

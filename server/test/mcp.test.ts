@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 describe('KI-Anbindung (MCP)', () => {
   it('Zugang anlegen: Schlüssel nur einmal, Liste ohne Schlüssel; Wandtablet darf nicht', async () => {
-    const r = await h.a.post('/api/ai/tokens', { name: 'Claude', access: 'write' });
+    const r = await h.a.post('/api/ai/tokens', { name: 'Claude', access: 'write', perms: { chat: true, finance: true, media: true } });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.token).toMatch(/^zwk_/);
     expect(r.body.url).toContain('/mcp/zwk_');
@@ -157,6 +157,30 @@ describe('KI-Anbindung (MCP)', () => {
     expect((await tool(readUrl, 'aufgabe_anlegen', { titel: 'x' })).error).toBe(true);
     expect((await tool(readUrl, 'api_anfrage', { methode: 'POST', pfad: '/api/tasks', daten: { title: 'x' } })).error).toBe(true);
     expect((await tool(readUrl, 'aufgaben_liste')).error).toBe(false);
+  });
+
+  it('Einzelrechte: ab Werk kein Chat, keine Finanzen, keine Bilder – freigeben und entziehen', async () => {
+    const list = (await h.a.get('/api/ai/tokens')).body.tokens as Array<{ id: string; name: string; perms: Record<string, boolean> }>;
+    const ro = list.find((t) => t.name === 'Nur lesen')!;
+    expect(ro.perms).toEqual({ chat: false, finance: false, media: false });
+    const names = (await rpc(readUrl, 'tools/list')).body.result.tools.map((t: { name: string }) => t.name) as string[];
+    for (const n of ['chat_lesen', 'chat_senden', 'finanzen_auswertung', 'buchungen', 'bild_ansehen']) expect(names, n).not.toContain(n);
+    expect(names).toContain('aufgaben_liste');
+    expect((await tool(readUrl, 'chat_lesen')).error).toBe(true);
+    expect((await tool(readUrl, 'finanzen_auswertung')).error).toBe(true);
+    expect((await tool(readUrl, 'bild_ansehen', { id: 'a'.repeat(32) })).error).toBe(true);
+    for (const p of ['/api/chat', '/api/finance/categories', '/api/documents', `/api/files/${'a'.repeat(32)}`, '/api/activity/finance'])
+      expect((await tool(readUrl, 'api_anfrage', { methode: 'GET', pfad: p })).error, p).toBe(true);
+    expect((await tool(readUrl, 'uebersicht')).data).not.toHaveProperty('ungeleseneChatnachrichten');
+
+    expect((await h.b.patch(`/api/ai/tokens/${ro.id}`, { perms: { finance: true } })).status).toBe(404);
+    const on = await h.a.patch(`/api/ai/tokens/${ro.id}`, { perms: { finance: true } });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body.perms).toEqual({ chat: false, finance: true, media: false });
+    expect((await tool(readUrl, 'finanzen_auswertung')).error).toBe(false);
+    expect((await tool(readUrl, 'chat_lesen')).error).toBe(true);
+    await h.a.patch(`/api/ai/tokens/${ro.id}`, { perms: { finance: false } });
+    expect((await tool(readUrl, 'finanzen_auswertung')).error).toBe(true);
   });
 
   it('interner Zugang lässt sich von außen nicht nachmachen', async () => {

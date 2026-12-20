@@ -137,7 +137,7 @@ export default function Office() {
         </div>
       </div>
       <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="Was möchtest du eintragen?">
-        <div className="form-grid money-tiles">
+        <div className="form-grid money-tiles pick-compact">
           {(
             [
               ['expense', 'Ausgabe', 'banknote', '#d9468a'],
@@ -191,7 +191,7 @@ export default function Office() {
             </button>
           )}
         </div>
-        <div className="form-grid">
+        <div className="form-grid pick-list">
           {(forms.data ?? [])
             .filter((f) => f.active)
             .map((f) => (

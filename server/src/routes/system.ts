@@ -6,7 +6,7 @@ import { db } from '../db/db';
 import { addClient } from '../lib/bus';
 import { activityFor } from '../lib/activity';
 import { auth, canSeePrivate, forbidden, notFound, parse, unauthorized } from '../lib/http';
-import { fileInfo, filePath, storeFile } from '../lib/files';
+import { fileInfo, filePath, isOfficeMime, storeFile } from '../lib/files';
 import { geocode, weatherFor } from '../services/weather';
 import { getHousehold } from '../lib/settings';
 import { isSetUp } from './auth';
@@ -69,11 +69,11 @@ export async function systemRoutes(app: FastifyInstance) {
     const p = filePath(id);
     if (!fs.existsSync(p)) throw notFound();
     reply.header('Cache-Control', 'private, max-age=31536000, immutable');
-    reply.header('Content-Type', f.mime);
+    reply.header('Content-Type', f.mime.startsWith('text/') ? `${f.mime}; charset=utf-8` : f.mime);
     reply.header('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
     const q = req.query as { download?: string };
     const name = (f.name || `datei-${id.slice(0, 8)}`).replace(/[^\w.\- äöüÄÖÜß()]/g, '_');
-    reply.header('Content-Disposition', `${q.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+    reply.header('Content-Disposition', `${q.download || isOfficeMime(f.mime) ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
     reply.header('Accept-Ranges', 'bytes');
     // Videos (v. a. iPhone/Safari) laden nur in Teilen – Range-Anfragen bedienen
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
