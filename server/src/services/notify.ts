@@ -137,6 +137,7 @@ const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   chat: 'chat',
   location: 'location',
   partner: 'partner',
+  nudge: 'partner',
 };
 export function pushArea(type: string): { group: string; area: string; emoji: string; areaLink: string } {
   const a = PUSH_AREA[type] ?? 'system';

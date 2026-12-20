@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 179 Servertests
+npx vitest run                      # 182 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 70/70.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 71/71.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -230,6 +230,12 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    öffnet Android nur Fotos); Dokumente ablegen: `FileSource` (Kamera / Foto / Dokument). Aufräumen: Einstellungen in
    Gruppen (`GROUPS`, `.settings-group`), Büro-Auswahl als kompakte Zeilen (`.pick-compact`, `.pick-list`), Abhaken:
    Foto + Dokument in einer Zeile, Finanz-Assistent Ausgabe/Einnahme als Segment, engere Abstände in Popups.
+9zq. **Anstupsen & Anfragen** (`routes/nudges.ts`, Tabelle `nudges`, Migration 12; UI `ui/Nudge.tsx`): `openNudge(kind)` von
+   überall (Knopf oben rechts auf der Übersicht, Plus-Menü der Übersicht, Chat-Kopf) → Blatt mit Grund/Anfrage-Chips + Freitext.
+   Beim anderen: `NudgeHost` (im Shell) zeigt `.nudge-pop` (Live-Topic `nudges`, sonst 60-s-Abfrage) + `navigator.vibrate`
+   kräftig; Push mit `strong:true` → `sw.js` `showStrong` meldet die Mitteilung dreimal neu (mehrmals Brummen, bleibt stehen).
+   Anfrage: Antwort Ja/Später/Nein → Popup beim Absender bis `POST /:id/seen`. Hinweis-Typ `nudge` (abschaltbar, Ordner
+   „Neuigkeiten“), Push respektiert Stumm/Ruhezeit. 12 Stupser je 10 Min.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

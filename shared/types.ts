@@ -610,3 +610,18 @@ export interface NotificationItem {
 }
 
 export type { NotifyPrefs, WallSettings, HouseholdSettings };
+
+/** Anstupsen (mit Grund) oder Anfrage (Antwort Ja/Später/Nein) an die andere Person */
+export type NudgeKind = 'nudge' | 'request';
+export type NudgeAnswer = 'yes' | 'later' | 'no' | 'seen';
+export interface Nudge {
+  id: string;
+  from: string;
+  to: string;
+  kind: NudgeKind;
+  emoji: string | null;
+  text: string;
+  answer: NudgeAnswer | null;
+  createdAt: string;
+  answeredAt: string | null;
+}

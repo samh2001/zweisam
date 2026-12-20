@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v5';
+const SHELL = 'zweisam-shell-v6';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -77,8 +77,31 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { title: 'Zweisam', body: e.data ? e.data.text() : '' };
   }
-  e.waitUntil(showGrouped(d));
+  e.waitUntil(d.strong ? showStrong(d) : showGrouped(d));
 });
+
+/** Anstupsen/Anfrage: bleibt stehen und brummt mehrmals kräftig (Mitteilung wird dreimal neu gemeldet) */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function showStrong(d) {
+  const title = `${d.title || 'Zweisam'}`;
+  const opts = {
+    body: d.body || '',
+    tag: d.group || 'nudge',
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [500, 150, 500, 150, 800],
+    data: { link: d.link || '/', lines: [], count: 1, at: Date.now() },
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
+    lang: 'de',
+  };
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(1800);
+    // schon weggetippt → nicht erneut melden
+    if (i && !(await self.registration.getNotifications({ tag: opts.tag })).length) return;
+    await self.registration.showNotification(title, { ...opts, timestamp: Date.now() });
+  }
+}
 
 async function showGrouped(d) {
   const tag = d.group || d.tag || undefined;

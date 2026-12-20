@@ -5339,3 +5339,37 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
 .attach-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .attach-row > .photo-field { flex-wrap: wrap; }
 .attach-row > .doc-chip { flex: 1 1 100%; min-width: 0; }
+
+/* ---------------------------------------------------------------- Anstupsen & Anfragen */
+.dash-hello { position: relative; padding: 0 44px; }
+.dash-nudge {
+  position: absolute; right: 0; top: 0; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); background: var(--surface); color: var(--accent-text);
+  box-shadow: var(--shadow-1); cursor: pointer;
+}
+.dash-nudge:active { transform: scale(.92); }
+.nudge-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.nudge-pop {
+  position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 24px;
+  background: color-mix(in srgb, #000 38%, transparent); backdrop-filter: blur(3px); animation: nudge-fade .2s ease;
+}
+.nudge-card {
+  width: min(360px, 100%); background: var(--surface); border-radius: var(--r-xl); padding: 22px 20px 18px; box-shadow: var(--shadow-3, 0 20px 60px -20px rgba(0,0,0,.45));
+  display: grid; gap: 12px; justify-items: center; text-align: center; animation: nudge-shake .7s var(--ease, ease) both;
+}
+.nudge-emoji { font-size: 3.4rem; line-height: 1; animation: nudge-wiggle 1s ease-in-out .3s 2; }
+.nudge-who { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; font-size: 1.05rem; }
+.nudge-text { font-size: 1.12rem; line-height: 1.35; overflow-wrap: anywhere; }
+.nudge-card > .btn { width: 100%; }
+.nudge-answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+@keyframes nudge-fade { from { opacity: 0; } }
+@keyframes nudge-shake {
+  0% { transform: scale(.7); opacity: 0; }
+  40% { transform: scale(1.04); opacity: 1; }
+  55% { transform: translateX(-8px) rotate(-2deg); }
+  70% { transform: translateX(8px) rotate(2deg); }
+  85% { transform: translateX(-4px); }
+  100% { transform: none; }
+}
+@keyframes nudge-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
+@media (prefers-reduced-motion: reduce) { .nudge-card, .nudge-emoji { animation: none; } }

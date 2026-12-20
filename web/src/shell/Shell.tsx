@@ -17,6 +17,7 @@ import { Icon } from '../ui/icons';
 import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/kit';
 import { ScanHost } from './ScanHost';
 import { CompleteHost } from '../pages/tasks/Complete';
+import { NudgeHost } from '../ui/Nudge';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
@@ -85,6 +86,7 @@ export function Shell() {
       <Toasts />
       <ConfirmHost />
       <CompleteHost />
+      <NudgeHost />
       <ScanHost />
       <Celebrations />
       {isWall && <WallHost />}

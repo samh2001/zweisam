@@ -16,6 +16,7 @@ import { dateOf, dayLabel, timeOf } from '../../lib/format';
 import { toast, toastError } from '../../lib/toast';
 import { burst, buzz } from '../../lib/fx';
 import { PageHead } from '../../shell/Shell';
+import { openNudge } from '../../ui/Nudge';
 import { Icon } from '../../ui/icons';
 import { Avatar, Empty, IconButton, Popover, Skeleton, useLongPress } from '../../ui/kit';
 import { currentPosition } from '../../lib/geo';
@@ -482,6 +483,7 @@ export default function Chat() {
         sub={partnerTyping ? 'schreibt …' : partner ? 'Chat' : undefined}
         actions={
           <>
+            {partner && <IconButton icon="pointer" label="Anstupsen" onClick={() => openNudge('nudge')} />}
             <IconButton icon="search" label="Im Chat suchen" onClick={() => setSearch(true)} />
             {partner && <Avatar person={partner} />}
           </>

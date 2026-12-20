@@ -1263,6 +1263,39 @@ export async function runScenarios(c) {
     await shot(A, 'handy-hinweise-ordner');
   });
 
+  await check('Anstupsen & Anfrage: Begründung wählen, poppt beim anderen auf, Antwort kommt zurück', async () => {
+    await go(A, '/');
+    await A.locator('.dash').waitFor();
+    await A.getByRole('button', { name: 'Anstupsen' }).first().click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('button', { name: /Komm mal kurz her/ }).click();
+    await shot(A, 'handy-anstupsen');
+    await sh.getByRole('button', { name: 'Anstupsen', exact: true }).last().click();
+    await go(B, '/aufgaben');
+    const pop = B.locator('.nudge-pop');
+    await pop.waitFor({ timeout: 8000 });
+    assert((await pop.innerText()).includes('Komm mal kurz her'), 'Grund fehlt im Popup');
+    await shot(B, 'handy-angestupst');
+    await pop.getByRole('button', { name: /Okay/ }).click();
+    await pop.waitFor({ state: 'detached', timeout: 5000 });
+    // Anfrage über das Plus auf der Übersicht
+    await go(A, '/');
+    await A.getByRole('button', { name: 'Schnell hinzufügen' }).click();
+    await A.getByRole('menuitem', { name: 'Anfrage' }).click();
+    const rq = A.locator('.sheet').last();
+    await rq.getByRole('button', { name: /Eine rauchen gehen/ }).click();
+    await rq.getByRole('button', { name: 'Anfrage senden' }).click();
+    await pop.waitFor({ timeout: 8000 });
+    assert((await pop.innerText()).includes('Eine rauchen gehen?'), 'Anfrage fehlt im Popup');
+    await pop.getByRole('button', { name: /Ja/ }).click();
+    const back = A.locator('.nudge-pop');
+    await back.waitFor({ timeout: 8000 });
+    assert((await back.innerText()).includes('Ja'), 'Antwort fehlt');
+    await shot(A, 'handy-anfrage-antwort');
+    await back.getByRole('button', { name: 'Okay' }).click();
+    await back.waitFor({ state: 'detached', timeout: 5000 });
+  });
+
   console.log('\nRobustheit');
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');

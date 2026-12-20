@@ -28,6 +28,7 @@ const FOLDER_OF: Record<string, string> = {
   shopping: 'shopping',
   location: 'location',
   partner: 'partner',
+  nudge: 'partner',
   digest: 'digest',
 };
 const FOLDERS: Record<string, { name: string; icon: string }> = {

@@ -15,6 +15,7 @@ import { Button, ErrorBox, Field, IconButton, Segmented, Sheet, Skeleton, Toggle
 import { WIDGET_COMPONENTS, useNow, useWeather, weatherIcon } from './widgets';
 import { greeting, greetingEmoji } from '../../lib/format';
 import { useEmojiText } from '../../ui/Glyph';
+import { openNudge } from '../../ui/Nudge';
 
 /** Handy-Ansicht (schmal) – dort ersetzt die Begrüßung die Uhr */
 function useIsPhone() {
@@ -33,7 +34,7 @@ function useIsPhone() {
 /** Begrüßung ganz oben: „Guten Morgen/Mittag/Abend, Name“ (+ Wetter, falls eingerichtet) */
 function Hello() {
   useNow(60_000);
-  const { me } = useSession();
+  const { me, isWall } = useSession();
   const em = useEmojiText();
   const w = useWeather();
   const name = me.user?.name.split(' ')[0];
@@ -50,6 +51,11 @@ function Hello() {
           <Icon name={weatherIcon(w.data.current.code, w.data.current.isDay)} size={20} />
           {w.data.current.temp}°
         </span>
+      )}
+      {!isWall && me.user && me.members.length > 1 && (
+        <button type="button" className="dash-nudge" onClick={() => openNudge('nudge')} aria-label="Anstupsen">
+          <Icon name="pointer" size={18} />
+        </button>
       )}
     </header>
   );
@@ -106,6 +112,7 @@ export default function Dashboard() {
   const q = useApi<Layouts>(['layouts'], '/api/layouts');
   const modules = useModules();
   const nav = useNavigate();
+  const canNudge = !isWall && !!me.user && me.members.length > 1;
   const [editing, setEditing] = useState(false);
   const [scope, setScope] = useState<'shared' | 'personal'>('personal');
   const [draft, setDraft] = useState<WidgetConfig[] | null>(null);
@@ -387,6 +394,8 @@ export default function Dashboard() {
         <Fab
           label="Schnell hinzufügen"
           actions={[
+            { label: 'Anfrage', icon: 'help', onClick: () => openNudge('request'), hidden: !canNudge },
+            { label: 'Anstupsen', icon: 'pointer', onClick: () => openNudge('nudge'), hidden: !canNudge },
             { label: 'Notiz', icon: 'sticky-note', onClick: () => nav('/pinnwand?neu=1'), hidden: !modules.includes('board') },
             { label: 'Einkauf', icon: 'shopping-cart', onClick: () => nav('/einkauf?neu=1'), hidden: !modules.includes('shopping') },
             { label: 'Termin', icon: 'calendar', onClick: () => nav('/kalender?neu=1'), hidden: !modules.includes('calendar') },

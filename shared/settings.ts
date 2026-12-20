@@ -365,7 +365,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -382,6 +382,7 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   chat: { label: 'Chat', hint: 'Neue Nachrichten (nicht, wenn der Chat gerade offen ist)' },
   partner: { label: 'Was der andere macht', hint: 'Erledigt, eingekauft, Essen geplant, Ausgaben, Müll (kurz gesammelt)' },
   location: { label: 'Standort', hint: 'Wenn der andere wissen möchte, wo du bist' },
+  nudge: { label: 'Anstupsen & Anfragen', hint: 'Wenn der andere dich anstupst oder etwas fragt – vibriert mehrmals' },
 };
 
 export interface ChannelSet {
@@ -437,6 +438,7 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       chat: { enabled: true, channels: ch(false, true) },
       partner: { enabled: true, channels: ch(true, true) },
       location: { enabled: true, channels: ch(true, true) },
+      nudge: { enabled: true, channels: ch(true, true) },
     },
     // Ruhezeit ab Werk aus: Push soll immer sofort kommen (einschaltbar)
     quiet: { enabled: false, from: '22:00', to: '07:00' },

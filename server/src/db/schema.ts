@@ -653,4 +653,21 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE api_tokens ADD COLUMN perms TEXT;
   `,
+  // 12: Anstupsen & Anfragen an die andere Person (poppt dort auf, Antwort Ja/Später/Nein)
+  `
+  CREATE TABLE nudges (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    emoji TEXT,
+    text TEXT NOT NULL,
+    answer TEXT,
+    created_at TEXT NOT NULL,
+    answered_at TEXT,
+    seen_by_sender INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX nudges_to ON nudges(to_user, created_at);
+  CREATE INDEX nudges_from ON nudges(from_user, created_at);
+  `,
 ];
