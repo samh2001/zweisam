@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Zweisam – Haushalts- und Paardashboard. Bauen: docker build -t zweisam .   (bzw. über deploy/docker-compose.yml)
+# Zweisam – Haushalts- und Paardashboard. Bauen: docker build -t zweisam .   (bzw. über deploy/server/docker-compose.yml)
 
 # ---------- Build: Oberfläche + Server bündeln
 FROM node:22-bookworm-slim AS build

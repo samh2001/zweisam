@@ -1,6 +1,6 @@
 # CLAUDE.md – Zweisam (eigenes Repository)
 
-Eigenständiges Repository (`samh2001/Zweisam`), **nichts** mit FluentStoring/der Lager-App gemeinsam. Nur der optionale Hetzner-Betrieb (`deploy/`) nutzt dessen Caddy.
+Eigenständiges Repository (`samh2001/Zweisam`), **nichts** mit FluentStoring/FluentLine gemeinsam – weder Code noch Betrieb.
 Privates Haushalts- und Paardashboard für **genau zwei Personen**: Wandtablet (Surface quer, „Haushaltsmodus“ mit
 Personenwahl + PIN) und Handy-PWA, live synchron. Auftrag: „Entwicklungsauftrag – Digitales Haushalts- und Paardashboard“
 (§19 = Abnahmekriterien). Betrieb/Installation für Menschen: `docs/BETRIEB.md`.
@@ -18,8 +18,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
 e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 65 Prüfungen
-deploy/   Hetzner (neben FluentStoring): docker-compose.yml, install.sh, update.sh, backup-offsite.sh, zweisam.caddy.template
-          deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
+deploy/   deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
           auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
 Dockerfile (Kontext = Repo-Wurzel)
@@ -215,10 +214,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
   ziehen und taggen; npm/Netz nur mit `--network host`, Proxy-CA und `BUILD_TOOLS=0` (siehe CHANGELOG 2026-12-07).
 
 ## Betrieb (Server)
-Eigener Checkout `/opt/zweisam` (Branch `main`), Container `zweisam` im Netz `fluentline-apps`,
-Caddy-Eintrag `deploy/hetzner/caddy/apps.d/zweisam.caddy` der FluentStoring-Installation (von `install.sh` erzeugt).
+Eigener Hetzner-Cloud-Server, Checkout `/opt/zweisam` (Branch `main`), `deploy/server/` mit eigenem Caddy (Let's Encrypt).
+Firewall: Hetzner Cloud Firewall (ein: 22/80/443 TCP, 443 UDP; aus: 80/443 TCP, 53, 123 UDP), SSH nur per Schlüssel.
 Update für den Nutzer:
 ```bash
-cd /opt/zweisam/deploy && ./update.sh
+cd /opt/zweisam/deploy/server && ./update.sh
 ```
-Eigener Server (`deploy/server/`, derzeit im Einsatz): `cd /opt/zweisam/deploy/server && ./update.sh`.

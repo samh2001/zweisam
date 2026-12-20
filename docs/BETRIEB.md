@@ -7,28 +7,24 @@ Personen, live synchron. Diese Anleitung beschreibt Installation, Updates, die o
 > **Warum kein Vercel?** Zweisam braucht einen dauerhaft laufenden Server: Datenbank (SQLite) mit Dateien,
 > Live-Aktualisierung zwischen Wand und Handys, nächtliche Sicherung und Erinnerungen zur richtigen Uhrzeit.
 > Serverlose Anbieter wie Vercel beenden Prozesse nach jeder Anfrage und haben kein dauerhaftes Dateisystem.
-> Zweisam läuft deshalb als Container auf dem vorhandenen Hetzner-Server neben FluentStoring – getrennt
-> (eigener Container, eigene Daten, eigene Adresse), Caddy davor kümmert sich um HTTPS.
+> Zweisam läuft deshalb auf einem eigenen Server (z. B. Hetzner Cloud) mit eigenem Caddy für HTTPS.
 
 > **Zu Hause auf dem Raspberry Pi?** Dafür gibt es eine eigene Variante mit eigenem HTTPS-Zertifikat im Heimnetz:
 > `docs/RASPBERRY-PI.md`. Der Rest dieser Anleitung (Server mit eigener Domain) gilt für den Hetzner-Betrieb.
 
-## 1. Installation auf dem Hetzner-Server (einmalig, ca. 10 Minuten)
+## 1. Installation auf dem Server (einmalig, ca. 10 Minuten)
 
-Voraussetzung: FluentStoring läuft im FluentLine-Modus (Caddy mit `Caddyfile.suite`), und der DNS-Eintrag der
-gewünschten Adresse zeigt auf den Server. Mit dem Platzhalter-Eintrag `*.fluentline.de → Server` ist das für
-jede `….fluentline.de`-Adresse schon erledigt. Vorschlag: `zuhause.fluentline.de`.
-
-Zweisam bekommt einen eigenen Checkout unter `/opt/zweisam` (eigenes Repository, FluentStoring bleibt unberührt; das Repository ist privat, ggf. vorher `gh auth login`):
+Eigener Server (z. B. Hetzner Cloud, Ubuntu 24.04), Anleitung mit Firewall und Adresse: `docs/EIGENER-SERVER.md`.
 
 ```bash
-git clone https://github.com/samh2001/Zweisam.git /opt/zweisam
-cd /opt/zweisam/deploy && ./install.sh
+apt-get update && apt-get install -y git
+git clone https://github.com/samh2001/zweisam.git /opt/zweisam
+cd /opt/zweisam/deploy/server && ./install.sh
 ```
 
-Das Skript fragt nach der Adresse, erzeugt `.env` (Rechte 600, mit zufälligem Hauptschlüssel und
-Einrichtungscode), baut das Image, startet den Container, trägt Zweisam bei Caddy ein und zeigt am Ende
-die Adresse und den **Einrichtungscode**. Den Code nicht weitergeben – er gilt nur bis zur Einrichtung.
+Das Skript installiert Docker, fragt nach der Adresse, erzeugt `.env` (Rechte 600, mit zufälligem Hauptschlüssel und
+Einrichtungscode), baut und startet Zweisam samt Caddy und zeigt am Ende die Adresse und den **Einrichtungscode**.
+Den Code nicht weitergeben – er gilt nur bis zur Einrichtung.
 
 ### Erster Start
 1. Adresse am Handy öffnen → Einrichtungscode, Name des Haushalts, eigene Person, Anmeldename, Passwort.
@@ -56,12 +52,12 @@ installierten App (ab iOS 16.4).
 ## 2. Update
 
 ```bash
-cd /opt/zweisam/deploy && ./update.sh
+cd /opt/zweisam/deploy/server && ./update.sh
 ```
 Legt vorher eine Sicherung an, holt den neuen Stand, baut neu (3–8 Min. auf CAX11), startet und prüft.
 Datenbank-Änderungen laufen beim Start automatisch.
 
-Nützliche Befehle (im Ordner `/opt/zweisam/deploy`):
+Nützliche Befehle (im Ordner `/opt/zweisam/deploy/server`):
 
 ```bash
 docker compose logs --tail=100 zweisam                               # Protokoll (nur Warnungen/Fehler)
@@ -85,7 +81,7 @@ einmalig einen eigenen Google-Zugang (kostenlos):
    Google-Verbindungen nach 7 Tagen. Eine Überprüfung durch Google ist für private Nutzung nicht nötig; beim
    Verbinden zeigt Google dann „Google hat diese App nicht überprüft“ → *Erweitert → Weiter zu Zweisam*.
 5. *Clients → Client erstellen* → Typ **Webanwendung**, autorisierte Weiterleitungs-URI:
-   `https://zuhause.fluentline.de/api/google/callback` (eigene Adresse einsetzen).
+   `https://<deine-adresse>/api/google/callback`.
 6. Client-ID und Clientschlüssel in Zweisam unter *Einstellungen → Verbindungen* eintragen
    (oder in `.env` als `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, dann `docker compose up -d`).
 
@@ -151,12 +147,6 @@ Erkannte Werte werden immer erst zur Prüfung angezeigt und nie automatisch gebu
   Das Passwort wird verschlüsselt gespeichert. Ältere Kopien dort bei Bedarf selbst löschen.
 - **Herunterladen (mit Fotos)**, **Export** (JSON/CSV) und **Wiederherstellen** (mit Passwortbestätigung) ebenfalls unter
   *Einstellungen → Daten & Sicherung*.
-- **Außer Haus** (empfohlen): Wenn für FluentStoring die restic-Sicherung eingerichtet ist, nutzt Zweisam sie mit:
-  ```bash
-  cd /opt/zweisam/deploy && ./backup-offsite.sh
-  ```
-  Täglich per `crontab -e`:
-  `45 3 * * * /opt/zweisam/deploy/backup-offsite.sh >> /var/log/zweisam-offsite.log 2>&1`
 
 **Wichtig:** Sicherungen enthalten die Daten **beider** Personen (auch private Termine und Finanzen).
 `.env` enthält den Hauptschlüssel – ohne ihn sind gespeicherte Zugänge (Google, WhatsApp) nach einer
