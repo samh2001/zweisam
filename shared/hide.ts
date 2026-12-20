@@ -22,8 +22,7 @@ export const HIDE_AREAS: HideArea[] = [
   {
     module: 'calendar',
     features: [
-      { key: 'calendar.day', label: 'Tagesansicht', icon: 'calendar' },
-      { key: 'calendar.month', label: 'Monatsansicht', icon: 'calendar' },
+      { key: 'calendar.week', label: 'Wochenansicht', icon: 'calendar' },
       { key: 'calendar.agenda', label: 'Listenansicht', icon: 'list' },
     ],
   },

@@ -48,3 +48,18 @@ describe('Anstupsen & Anfragen', () => {
     expect(last).toBe(400);
   });
 });
+
+describe('Bereichs-Punkte', () => {
+  it('ungelesene Hinweise je Bereich; Bereich öffnen setzt nur diesen zurück', async () => {
+    await h.b.post('/api/tasks', { title: 'Punkt-Probe', assignee: 'both' });
+    const u = (await h.a.get('/api/notifications/unread')).body;
+    expect(u.byModule.tasks).toBeGreaterThan(0);
+    expect(u.byModule.partner).toBeUndefined();
+    expect((await h.a.post('/api/notifications/read-module', { module: 'nix' })).body.changed).toBe(0);
+    const before = u.unread;
+    expect((await h.a.post('/api/notifications/read-module', { module: 'tasks' })).status).toBe(200);
+    const v = (await h.a.get('/api/notifications/unread')).body;
+    expect(v.byModule.tasks).toBeUndefined();
+    expect(v.unread).toBe(before - u.byModule.tasks);
+  });
+});

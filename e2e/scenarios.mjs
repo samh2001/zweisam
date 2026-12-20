@@ -767,12 +767,16 @@ export async function runScenarios(c) {
   });
 
   await check('Hinweise: keine Zahl, beim Öffnen gleich gelesen, Chat stapelt sich nicht', async () => {
+    await api(B, 'POST', '/api/notifications/read-all', {});
     await api(B, 'POST', '/api/notify/test', { channel: 'app' });
     const chatBefore = (await api(B, 'GET', '/api/notifications')).json.items.filter((n) => n.type === 'chat').length;
     await api(A, 'POST', '/api/chat', { id: 'r8-e2e-chat', kind: 'text', text: 'Nur Push, nicht in die Liste' });
     assert((await api(B, 'GET', '/api/notifications/unread')).json.unread > 0, 'nichts ungelesen');
     await go(B, '/');
-    assert((await B.locator('.bottom-nav button', { hasText: 'Mehr' }).locator('.count-dot').count()) === 0, 'Zahl an „Mehr“');
+    await waitFor(async () => (await B.locator('.bottom-nav button', { hasText: 'Mehr' }).locator('.count-dot').count()) === 0, { timeout: 6000 }).catch(async () => {
+      const open = (await api(B, 'GET', '/api/notifications')).json.items.filter((n) => !n.readAt).map((n) => n.type);
+      throw new Error(`Zahl an „Mehr“: ${JSON.stringify(open)} · Chat ${(await api(B, 'GET', '/api/chat/unread')).json?.unread}`);
+    });
     await go(B, '/benachrichtigungen');
     await waitFor(async () => (await api(B, 'GET', '/api/notifications/unread')).json.unread === 0, { timeout: 6000, msg: 'beim Öffnen nicht gelesen' });
     const chatAfter = (await api(B, 'GET', '/api/notifications')).json.items.filter((n) => n.type === 'chat').length;
@@ -1266,7 +1270,8 @@ export async function runScenarios(c) {
   await check('Anstupsen & Anfrage: Begründung wählen, poppt beim anderen auf, Antwort kommt zurück', async () => {
     await go(A, '/');
     await A.locator('.dash').waitFor();
-    await A.getByRole('button', { name: 'Anstupsen' }).first().click();
+    await A.getByRole('button', { name: 'Schnell hinzufügen' }).click();
+    await A.getByRole('menuitem', { name: 'Anstupsen' }).click();
     const sh = A.locator('.sheet').last();
     await sh.getByRole('button', { name: /Komm mal kurz her/ }).click();
     await shot(A, 'handy-anstupsen');
@@ -1294,6 +1299,48 @@ export async function runScenarios(c) {
     await shot(A, 'handy-anfrage-antwort');
     await back.getByRole('button', { name: 'Okay' }).click();
     await back.waitFor({ state: 'detached', timeout: 5000 });
+  });
+
+  console.log('\nKalender neu');
+  await check('Monat: mehrtägiger Termin als durchgehender Balken, Tag antippen → Liste darunter, Termin → Details', async () => {
+    const t = isoToday();
+    const dow = (new Date(`${t}T12:00:00Z`).getUTCDay() + 6) % 7; // 0 = Montag
+    const mon = isoToday(-dow);
+    const wed = isoToday(2 - dow);
+    await api(A, 'POST', '/api/calendar/events', { title: 'Seminar Ostsee', allDay: true, startDate: mon, endDate: wed });
+    await go(A, '/kalender');
+    await A.getByRole('button', { name: 'Monat', exact: true }).click();
+    const bar = A.locator('.cm-bar', { hasText: 'Seminar Ostsee' });
+    await bar.first().waitFor({ timeout: 6000 });
+    assert((await bar.count()) === 1, `Balken ${await bar.count()}× statt 1×`);
+    const cell = await A.locator(`.cm-cell[data-date="${mon}"]`).boundingBox();
+    const bb = await bar.first().boundingBox();
+    assert(cell && bb && bb.width > cell.width * 2.5, `Balken zu kurz: ${bb?.width} bei Zelle ${cell?.width}`);
+    await A.locator(`.cm-cell[data-date="${wed}"]`).click();
+    assert((await A.locator('.sheet').count()) === 0, 'Tippen öffnet direkt ein Blatt');
+    const card = A.locator('.cm-daylist').getByText('Seminar Ostsee');
+    await card.waitFor({ timeout: 4000 });
+    await shot(A, 'handy-kalender-monat');
+    await card.click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Bearbeiten' }).waitFor({ timeout: 4000 });
+    await A.keyboard.press('Escape');
+    await A.locator('.sheet').first().waitFor({ state: 'detached', timeout: 4000 }).catch(() => undefined);
+    // Woche: Balken oben, Tippen zeigt den Tag
+    await A.getByRole('button', { name: 'Woche', exact: true }).click();
+    await A.locator('.tl-topbars .cm-bar', { hasText: 'Seminar Ostsee' }).click();
+    const ds = A.locator('.sheet').last();
+    await ds.getByText('Seminar Ostsee').waitFor({ timeout: 4000 });
+    await ds.getByRole('button', { name: 'Termin an diesem Tag' }).waitFor();
+    await A.keyboard.press('Escape');
+    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+  });
+
+  await check('Bereichs-Punkte: neue Aufgabe zeigt Punkt an Aufgaben, Öffnen setzt ihn zurück', async () => {
+    await go(A, '/');
+    await api(B, 'POST', '/api/tasks', { title: 'Punkt-Probe', assignee: 'both' });
+    await waitFor(async () => ((await api(A, 'GET', '/api/notifications/unread')).json?.byModule?.tasks ?? 0) > 0, { timeout: 8000, msg: 'kein Hinweis für Aufgaben' });
+    await go(A, '/aufgaben');
+    await waitFor(async () => ((await api(A, 'GET', '/api/notifications/unread')).json?.byModule?.tasks ?? 0) === 0, { timeout: 8000, msg: 'Aufgaben-Hinweis nicht gelesen' });
   });
 
   console.log('\nRobustheit');

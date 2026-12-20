@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 182 Servertests
+npx vitest run                      # 183 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 71/71.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 73/73.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -231,11 +231,19 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Gruppen (`GROUPS`, `.settings-group`), Büro-Auswahl als kompakte Zeilen (`.pick-compact`, `.pick-list`), Abhaken:
    Foto + Dokument in einer Zeile, Finanz-Assistent Ausgabe/Einnahme als Segment, engere Abstände in Popups.
 9zq. **Anstupsen & Anfragen** (`routes/nudges.ts`, Tabelle `nudges`, Migration 12; UI `ui/Nudge.tsx`): `openNudge(kind)` von
-   überall (Knopf oben rechts auf der Übersicht, Plus-Menü der Übersicht, Chat-Kopf) → Blatt mit Grund/Anfrage-Chips + Freitext.
+   überall (Plus-Menü der Übersicht, Chat-Kopf) → Blatt mit Grund/Anfrage-Chips + Freitext.
    Beim anderen: `NudgeHost` (im Shell) zeigt `.nudge-pop` (Live-Topic `nudges`, sonst 60-s-Abfrage) + `navigator.vibrate`
    kräftig; Push mit `strong:true` → `sw.js` `showStrong` meldet die Mitteilung dreimal neu (mehrmals Brummen, bleibt stehen).
    Anfrage: Antwort Ja/Später/Nein → Popup beim Absender bis `POST /:id/seen`. Hinweis-Typ `nudge` (abschaltbar, Ordner
    „Neuigkeiten“), Push respektiert Stumm/Ruhezeit. 12 Stupser je 10 Min.
+9zr. **Kalender neu:** Ansichten Monat (Standard) / Woche / Liste (`zw.calview.v2`; Tagesansicht entfällt, Ausblenden-Schlüssel
+   `calendar.week`, `calendar.agenda`). Monat `MonthGrid`: große Zellen (Höhe aus Platz gemessen), Termine als Balken je Woche
+   (`weekBars` → Spuren, mehrtägig durchgehend + farbig, Überlauf „+n“), Antippen wählt nur den Tag → Liste darunter (`.cm-daylist`),
+   erst dort öffnet ein Termin. Woche: Stunden 32 px (`HOUR`), mehrtägige/ganztägige als Balken oben (`.tl-topbars`), Antippen →
+   `DaySheet` mit den Terminen des Tages. Zellen tragen `data-date`.
+   **Bereichs-Punkte:** `GET /api/notifications/unread` liefert `byModule` (ohne Neuigkeiten/System/Chat) → Punkte an Leiste/Mehr;
+   Bereich öffnen → `POST /api/notifications/read-module`; Hinweise-Seite verlassen → alles gelesen. App sichtbar →
+   `clearAllPush()` (alle Mitteilungen + App-Punkt weg). Android-Kopfzeile: erste `.page-head` mit negativem Rand (kein Absacken).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

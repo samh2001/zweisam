@@ -34,7 +34,7 @@ function useIsPhone() {
 /** Begrüßung ganz oben: „Guten Morgen/Mittag/Abend, Name“ (+ Wetter, falls eingerichtet) */
 function Hello() {
   useNow(60_000);
-  const { me, isWall } = useSession();
+  const { me } = useSession();
   const em = useEmojiText();
   const w = useWeather();
   const name = me.user?.name.split(' ')[0];
@@ -51,11 +51,6 @@ function Hello() {
           <Icon name={weatherIcon(w.data.current.code, w.data.current.isDay)} size={20} />
           {w.data.current.temp}°
         </span>
-      )}
-      {!isWall && me.user && me.members.length > 1 && (
-        <button type="button" className="dash-nudge" onClick={() => openNudge('nudge')} aria-label="Anstupsen">
-          <Icon name="pointer" size={18} />
-        </button>
       )}
     </header>
   );

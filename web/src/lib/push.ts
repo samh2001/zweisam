@@ -51,3 +51,17 @@ export function clearPushFor(path: string) {
     else await nav.setAppBadge?.(left.length).catch(() => undefined);
   }).catch(() => undefined);
 }
+
+/** App geöffnet → alle Mitteilungen am Handy wegräumen und den Punkt am App-Symbol löschen (ist ja gesehen) */
+export function clearAllPush() {
+  const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+  void nav.clearAppBadge?.().catch(() => undefined);
+  if (!('serviceWorker' in navigator)) return;
+  void navigator.serviceWorker
+    .getRegistration()
+    .then(async (r) => {
+      if (!r) return;
+      for (const n of await r.getNotifications()) n.close();
+    })
+    .catch(() => undefined);
+}

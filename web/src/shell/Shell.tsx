@@ -21,7 +21,7 @@ import { NudgeHost } from '../ui/Nudge';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
-import { clearPushFor, isStandalone, subscribePush } from '../lib/push';
+import { clearAllPush, isStandalone, subscribePush } from '../lib/push';
 import { api, errorText } from '../lib/api';
 import { toast, toastError } from '../lib/toast';
 
@@ -53,20 +53,45 @@ export function useModulePath(): (k: ModuleKey) => string {
   return (k) => (k === 'office' && hidden('office.cases') ? '/finanzen' : MODULES[k].path);
 }
 
+/** Bereich zur Seite (für „gesehen“) */
+function moduleOfPath(path: string): ModuleKey | null {
+  if (path.startsWith('/finanzen')) return 'finance';
+  return (MODULE_ORDER.find((k) => MODULES[k].path !== '/' && (path === MODULES[k].path || path.startsWith(`${MODULES[k].path}/`))) ?? null) as ModuleKey | null;
+}
+
 export function Shell() {
   const { isWall, me } = useSession();
   const modules = useModules();
   const loc = useLocation();
   useEffect(() => unlockAudio(), []);
-  // Bereich geöffnet → seine Push-Mitteilungen am Handy wegräumen
+  // App sichtbar → alle Push-Mitteilungen und den Punkt am App-Symbol wegräumen (man ist ja drin)
   useEffect(() => {
-    if (!isWall && document.visibilityState === 'visible') clearPushFor(loc.pathname);
-    const onVis = () => document.visibilityState === 'visible' && !isWall && clearPushFor(location.pathname);
+    if (isWall) return;
+    if (document.visibilityState === 'visible') clearAllPush();
+    const onVis = () => document.visibilityState === 'visible' && clearAllPush();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [loc.pathname, isWall]);
+  }, [isWall]);
   const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall || !me.user ? null : '/api/chat/unread', { refetchInterval: 120_000 });
+  const hints = useApi<{ unread: number; byModule?: Record<string, number> }>(['notifications', 'unread'], me.kind === 'user' ? '/api/notifications/unread' : null, {
+    refetchInterval: 300_000,
+  });
+  const byModule = hints.data?.byModule ?? {};
   const badges: Partial<Record<ModuleKey, number>> = { chat: chatUnread.data?.unread || 0 };
+  for (const [m, n] of Object.entries(byModule)) {
+    // Finanzen gehören in der Leiste zum Büro
+    const k = (m === 'finance' && !modules.includes('finance') ? 'office' : m) as ModuleKey;
+    badges[k] = (badges[k] ?? 0) + n;
+  }
+  // Bereich geöffnet → seine Hinweise sind gesehen (Bubble weg)
+  const here = moduleOfPath(loc.pathname);
+  const hereKeys = here === 'office' ? ['office', 'finance'] : here === 'finance' ? ['finance'] : here ? [here] : [];
+  const hereUnread = hereKeys.reduce((n, k) => n + (byModule[k] ?? 0), 0);
+  useEffect(() => {
+    if (isWall || !hereUnread) return;
+    for (const k of hereKeys) if (byModule[k]) void api('POST', '/api/notifications/read-module', { module: k }).then(() => void hints.refetch()).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.pathname, hereUnread, isWall]);
 
   return (
     <div className="shell">

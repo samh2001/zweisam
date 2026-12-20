@@ -5,7 +5,7 @@ import { emitTo } from '../lib/bus';
 import { auth, badRequest, forbidden, idParam, parse, requireSensitive, requireUser, zTime } from '../lib/http';
 import { notifyPrefs, setUserSetting, integrations } from '../lib/settings';
 import { logActivity } from '../lib/activity';
-import { notify, applyWhatsAppStatus, processDeliveries } from '../services/notify';
+import { notify, applyWhatsAppStatus, processDeliveries, PUSH_AREA, typesOfModule } from '../services/notify';
 import { removeSubscription, saveSubscription, subscriptionCount, vapidPublicKey } from '../services/push';
 import { normalizePhone, verifySignature, whatsappConfigured } from '../services/whatsapp';
 import { NOTIF_TYPES, defaultNotifyPrefs, mergeDefaults, type NotifType, type NotifyPrefs } from '@shared/settings';
@@ -88,8 +88,32 @@ export async function notificationRoutes(app: FastifyInstance) {
   app.get('/api/notifications/unread', async (req) => {
     const a = auth(req);
     const uid = a.kind === 'user' ? a.userId : a.acting;
-    if (!uid) return { unread: 0 };
-    return db().prepare('SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND in_app = 1 AND read_at IS NULL').get(uid);
+    if (!uid) return { unread: 0, byModule: {} };
+    const rows = db()
+      .prepare('SELECT type, COUNT(*) AS n FROM notifications WHERE user_id = ? AND in_app = 1 AND read_at IS NULL GROUP BY type')
+      .all(uid) as Array<{ type: string; n: number }>;
+    // je Bereich (Bubble an Leiste/Mehr); Neuigkeiten, Anstupsen, System nur unter „Hinweise“
+    const byModule: Record<string, number> = {};
+    let unread = 0;
+    for (const r of rows) {
+      unread += r.n;
+      const m = PUSH_AREA[r.type];
+      if (m && m !== 'partner' && m !== 'system' && m !== 'chat') byModule[m] = (byModule[m] ?? 0) + r.n;
+    }
+    return { unread, byModule };
+  });
+
+  /** Bereich geöffnet → seine Hinweise sind gesehen */
+  app.post('/api/notifications/read-module', async (req) => {
+    const uid = whose(req);
+    const b = parse(z.object({ module: z.string().max(30) }), req.body ?? {});
+    const types = typesOfModule(b.module);
+    if (!types.length) return { ok: true, changed: 0 };
+    const r = db()
+      .prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND type IN (${types.map(() => '?').join(',')})`)
+      .run(nowIso(), uid, ...types);
+    if (r.changes) emitTo(uid, ['notifications']);
+    return { ok: true, changed: r.changes };
   });
 
   app.post('/api/notifications/:id/read', async (req) => {

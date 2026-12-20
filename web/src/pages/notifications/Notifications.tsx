@@ -100,6 +100,15 @@ export default function Notifications() {
     ids.forEach((id) => fresh.current.add(id));
     void act('POST', '/api/notifications/read-all', { ids }, { topics: ['notifications'], label: 'Gelesen', silent: true });
   }, [unreadKey]);
+  // Beim Verlassen: wirklich alles gelesen (auch was währenddessen kam) – alle Bubbles weg
+  useEffect(
+    () => () => {
+      if (isWall && !acting) return;
+      void act('POST', '/api/notifications/read-all', {}, { topics: ['notifications'], label: 'Gelesen', silent: true });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const open = (n: NotificationItem) => {
     if (n.link) nav(n.link);

@@ -106,10 +106,9 @@ export function eventTime(e: CalEvent, d?: DateStr): string {
   return e.start === e.end ? s.time : `${s.time}–${en.time}`;
 }
 
-type View = 'day' | 'week' | 'month' | 'agenda';
+type View = 'week' | 'month' | 'agenda';
 
 function rangeFor(view: View, anchor: DateStr): { from: DateStr; to: DateStr } {
-  if (view === 'day') return { from: anchor, to: anchor };
   if (view === 'week') {
     const s = startOfWeek(anchor);
     return { from: s, to: addDays(s, 6) };
@@ -126,12 +125,15 @@ function rangeFor(view: View, anchor: DateStr): { from: DateStr; to: DateStr } {
 export default function Calendar() {
   const { isWall, person, members, me } = useSession();
   const nav = useNavigate();
-  const [chosen, setViewRaw] = useState<View>(() => (localStorage.getItem('zw.calview') as View) || 'week');
+  const [chosen, setViewRaw] = useState<View>(() => {
+    const v = localStorage.getItem('zw.calview.v2') as View | null;
+    return v === 'week' || v === 'agenda' ? v : 'month';
+  });
   const hidden = useHidden();
-  const viewOn = (v: View) => v === 'week' || !hidden(`calendar.${v}`);
-  const view: View = viewOn(chosen) ? chosen : 'week';
+  const viewOn = (v: View) => v === 'month' || !hidden(`calendar.${v}`);
+  const view: View = viewOn(chosen) ? chosen : 'month';
   const setView = (v: View) => {
-    localStorage.setItem('zw.calview', v);
+    localStorage.setItem('zw.calview.v2', v);
     setViewRaw(v);
   };
   const [anchor, setAnchor] = useState(today());
@@ -168,6 +170,7 @@ export default function Calendar() {
   }, [deep]);
   const [create, setCreate] = useState<{ date: DateStr; time?: string } | null>(null);
   const [selDay, setSelDay] = useState<DateStr>(today());
+  const [daySheet, setDaySheet] = useState<DateStr | null>(null);
   const info = useCalendarInfo();
   const { from, to } = rangeFor(view, anchor);
   const q = useEvents(from, to);
@@ -188,8 +191,7 @@ export default function Calendar() {
   }, [q.data, cats, cat]);
 
   const step = (n: number) => {
-    if (view === 'day') setAnchor(addDays(anchor, n));
-    else if (view === 'week') setAnchor(addDays(anchor, 7 * n));
+    if (view === 'week') setAnchor(addDays(anchor, 7 * n));
     else if (view === 'month') setAnchor(addMonths(startOfMonth(anchor), n));
     else setAnchor(addDays(anchor, 14 * n));
   };
@@ -199,9 +201,7 @@ export default function Calendar() {
       ? `${MONTHS_LONG[p.m - 1]} ${p.y}`
       : view === 'week'
         ? `KW ${isoWeek(anchor)} · ${fmtDate(from, { short: true })} – ${fmtDate(to, { short: true })}`
-        : view === 'day'
-          ? fmtDate(anchor, { weekday: true })
-          : `ab ${dayLabel(anchor)}`;
+        : `ab ${dayLabel(anchor)}`;
 
   const myAccount = info.data?.accounts.find((a) => a.userId === me.user?.id);
   const reauth = info.data?.accounts.filter((a) => a.status !== 'ok') ?? [];
@@ -226,16 +226,15 @@ export default function Calendar() {
           </>
         }
         tabs={
-          (['day', 'month', 'agenda'] as View[]).some(viewOn) && (
+          (['week', 'agenda'] as View[]).some(viewOn) && (
             <Segmented<View>
               value={view}
               onChange={setView}
               label="Ansicht"
               options={(
                 [
-                  { value: 'day', label: 'Tag' },
-                  { value: 'week', label: 'Woche' },
                   { value: 'month', label: 'Monat' },
+                  { value: 'week', label: 'Woche' },
                   { value: 'agenda', label: 'Liste' },
                 ] as Array<{ value: View; label: string }>
               ).filter((o) => viewOn(o.value))}
@@ -310,31 +309,41 @@ export default function Calendar() {
             selDay={selDay}
             colorOf={colorOf}
             onDay={(d) => {
-              if (d === selDay && !isWall) setCreate({ date: d });
               setSelDay(d);
+              // anderer Monat angetippt (graue Tage) → dorthin blättern
+              if (startOfMonth(d) !== startOfMonth(anchor)) setAnchor(d);
             }}
-            onEvent={setOpen}
+            onSwipe={(dir) => step(dir)}
           />
-          <div style={{ marginTop: 16 }}>
+          <div className="cm-daylist">
             <DayList date={selDay} events={events.filter((e) => onDay(e, selDay, tz))} colorOf={colorOf} onOpen={setOpen} onAdd={() => setCreate({ date: selDay })} />
           </div>
         </>
       )}
-      {q.data && (view === 'week' || view === 'day') && (
+      {q.data && view === 'week' && (
         <Timeline
-          days={view === 'day' ? [anchor] : Array.from({ length: 7 }, (_, i) => addDays(from, i))}
+          days={Array.from({ length: 7 }, (_, i) => addDays(from, i))}
           events={events}
           colorOf={colorOf}
-          onEvent={setOpen}
+          onDay={(d) => (setSelDay(d), setDaySheet(d))}
           onSlot={(date, time) => setCreate({ date, time })}
-          onDayHead={(d) => (setAnchor(d), setView('day'))}
+        />
+      )}
+      {daySheet && (
+        <DaySheet
+          date={daySheet}
+          events={events.filter((e) => onDay(e, daySheet, tz))}
+          colorOf={colorOf}
+          onOpen={(e) => (setDaySheet(null), setOpen(e))}
+          onAdd={() => (setDaySheet(null), setCreate({ date: daySheet }))}
+          onClose={() => setDaySheet(null)}
         />
       )}
       {q.data && view === 'agenda' && <Agenda from={from} to={to} events={events} colorOf={colorOf} onOpen={setOpen} onMore={() => step(1)} />}
 
       {open && <EventDetail ev={open} info={info.data} onClose={() => setOpen(null)} />}
       {create && <EventSheet info={info.data} preset={create} onClose={() => setCreate(null)} />}
-      <Fab label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : view === 'day' ? anchor : from <= today() && today() <= to ? today() : from })} />
+      <Fab label="Neuer Termin" onClick={() => setCreate({ date: view === 'month' ? selDay : from <= today() && today() <= to ? today() : from })} />
     </>
   );
 }
@@ -350,6 +359,52 @@ export async function connectGoogle() {
 
 // ---------------------------------------------------------------- Monat
 
+interface Bar {
+  e: CalEvent;
+  /** Spalten 0–6 innerhalb der Woche */
+  s: number;
+  n: number;
+  lane: number;
+  /** läuft aus der Vorwoche herein / in die nächste Woche weiter */
+  cutL: boolean;
+  cutR: boolean;
+  multi: boolean;
+}
+
+/** Termine einer Woche als Balken auf Bahnen verteilen (mehrtägige durchgehend, längere zuerst) */
+function weekBars(week: DateStr[], events: CalEvent[], tz: string): Bar[] {
+  const ws = week[0];
+  const we = week[6];
+  const items = events
+    .map((e) => ({ e, ...eventDays(e, tz) }))
+    .filter((x) => x.first <= we && x.last >= ws)
+    .map((x) => {
+      const s = x.first < ws ? 0 : diffDays(ws, x.first);
+      const end = x.last > we ? 6 : diffDays(ws, x.last);
+      return { e: x.e, s, n: end - s + 1, cutL: x.first < ws, cutR: x.last > we, multi: x.e.allDay || x.first !== x.last, lane: 0 };
+    })
+    .sort((a, b) => Number(b.multi) - Number(a.multi) || a.s - b.s || b.n - a.n || sortEvents(a.e, b.e));
+  const lanes: boolean[][] = [];
+  for (const it of items) {
+    let l = 0;
+    for (;;) {
+      const row = (lanes[l] ??= []);
+      let free = true;
+      for (let c = it.s; c < it.s + it.n; c++) if (row[c]) free = false;
+      if (free) {
+        for (let c = it.s; c < it.s + it.n; c++) row[c] = true;
+        it.lane = l;
+        break;
+      }
+      l++;
+    }
+  }
+  return items;
+}
+
+const LANE = 17;
+const DAYNUM = 25;
+
 function MonthGrid({
   anchor,
   from,
@@ -357,7 +412,7 @@ function MonthGrid({
   selDay,
   colorOf,
   onDay: pickDay,
-  onEvent,
+  onSwipe,
 }: {
   anchor: DateStr;
   from: DateStr;
@@ -365,66 +420,118 @@ function MonthGrid({
   selDay: DateStr;
   colorOf: (e: CalEvent) => string;
   onDay: (d: DateStr) => void;
-  onEvent: (e: CalEvent) => void;
+  onSwipe: (dir: 1 | -1) => void;
 }) {
   const tz = householdTz();
   const month = parseDate(startOfMonth(anchor)).m;
   const t = today();
-  const days = Array.from({ length: 42 }, (_, i) => addDays(from, i));
+  const all = Array.from({ length: 42 }, (_, i) => addDays(from, i));
   // letzte Woche weglassen, wenn sie ganz im Folgemonat liegt
-  const shown = parseDate(days[35]).m !== month ? days.slice(0, 35) : days;
-  const byDay = useMemo(() => {
-    const m = new Map<DateStr, CalEvent[]>();
-    for (const e of events) {
-      const { first, last } = eventDays(e, tz);
-      for (let d = first < from ? from : first; d <= last && diffDays(from, d) < 42; d = addDays(d, 1)) {
-        const l = m.get(d) ?? [];
-        l.push(e);
-        m.set(d, l);
-      }
-    }
-    return m;
-  }, [events, from, tz]);
+  const days = parseDate(all[35]).m !== month ? all.slice(0, 35) : all;
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  const box = useRef<HTMLDivElement>(null);
+  // Monat nutzt den Platz: Höhe bis kurz über die untere Leiste, Rest für die Tagesliste darunter
+  const [rowH, setRowH] = useState(92);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = box.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const nav = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
+      const avail = window.innerHeight - top - nav - 24;
+      const wide = window.innerWidth >= 760;
+      const h = (wide ? avail : avail * 0.86) - 26;
+      setRowH(Math.max(wide ? 96 : 74, Math.floor(h / weeks.length)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [weeks.length]);
+  const maxLanes = Math.max(1, Math.floor((rowH - DAYNUM - 4) / LANE));
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   return (
-    <div className="cal-month">
-      {WEEKDAYS_SHORT.map((w) => (
-        <div key={w} className="dow">
-          {w}
-        </div>
-      ))}
-      {shown.map((d) => {
-        const list = byDay.get(d) ?? [];
-        const other = parseDate(d).m !== month;
+    <div
+      ref={box}
+      className="cm"
+      onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchEnd={(e) => {
+        const s0 = swipe.current;
+        swipe.current = null;
+        if (!s0) return;
+        const dx = e.changedTouches[0].clientX - s0.x;
+        const dy = e.changedTouches[0].clientY - s0.y;
+        if (Math.abs(dx) > 60 && Math.abs(dy) < 40) onSwipe(dx < 0 ? 1 : -1);
+      }}
+    >
+      <div className="cm-dows">
+        {WEEKDAYS_SHORT.map((w, i) => (
+          <div key={w} className={`cm-dow${i >= 5 ? ' we' : ''}`}>
+            {w}
+          </div>
+        ))}
+      </div>
+      {weeks.map((week) => {
+        const bars = weekBars(week, events, tz);
+        // je Tag: wie viele Termine, und passen sie alle?
+        const count = week.map((_, c) => bars.filter((b) => b.s <= c && b.s + b.n > c).length);
+        const over = count.map((n) => n > maxLanes);
+        const visible = bars.filter((b) => {
+          let limit = maxLanes;
+          for (let c = b.s; c < b.s + b.n; c++) if (over[c]) limit = maxLanes - 1;
+          return b.lane < limit;
+        });
+        const hidden = week.map((_, c) => count[c] - visible.filter((b) => b.s <= c && b.s + b.n > c).length);
         return (
-          <div
-            key={d}
-            role="button"
-            tabIndex={0}
-            className={`cal-day${other ? ' other' : ''}${d === t ? ' today' : ''}${d === selDay ? ' sel' : ''}`}
-            onClick={() => pickDay(d)}
-            onKeyDown={(e) => e.key === 'Enter' && pickDay(d)}
-            aria-label={fmtDate(d, { weekday: true })}
-          >
-            <span className="dnum">{parseDate(d).d}</span>
-            {list.slice(0, 3).map((e) => (
-              <span
-                key={e.key}
-                className={`ev-pill${e.busyOnly ? ' busy' : ''}`}
-                style={{ '--pc': colorOf(e) } as CSSProperties}
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onEvent(e);
-                }}
-              >
-                {!e.allDay && onDayStart(e, d, tz) ? `${timeOf(e.start)} ` : ''}
-                {e.title}
-              </span>
-            ))}
-            {list.length > 3 && <span className="tiny muted">+{list.length - 3}</span>}
+          <div key={week[0]} className="cm-week" style={{ height: rowH, '--lane': `${LANE}px`, '--daynum': `${DAYNUM}px` } as CSSProperties}>
+            <div className="cm-cells">
+              {week.map((d, i) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={`cm-cell${parseDate(d).m !== month ? ' other' : ''}${d === t ? ' today' : ''}${d === selDay ? ' sel' : ''}${i >= 5 ? ' we' : ''}`}
+                  onClick={() => pickDay(d)}
+                  data-date={d}
+                  aria-label={`${fmtDate(d, { weekday: true })}${count[i] ? `, ${count[i]} Termin${count[i] > 1 ? 'e' : ''}` : ''}`}
+                  aria-pressed={d === selDay}
+                >
+                  <span className="cm-num">{parseDate(d).d}</span>
+                </button>
+              ))}
+            </div>
+            <div className="cm-bars" aria-hidden="true">
+              {visible.map((b) => (
+                <span
+                  key={b.e.key}
+                  className={`cm-bar${b.multi ? ' multi' : ''}${b.cutL ? ' cut-l' : ''}${b.cutR ? ' cut-r' : ''}${b.e.busyOnly ? ' busy' : ''}`}
+                  style={{ gridColumn: `${b.s + 1} / span ${b.n}`, gridRow: b.lane + 1, '--pc': colorOf(b.e) } as CSSProperties}
+                >
+                  {b.e.title}
+                </span>
+              ))}
+              {hidden.map((n, c) =>
+                n > 0 ? (
+                  <span key={`more-${c}`} className="cm-more" style={{ gridColumn: c + 1, gridRow: maxLanes }}>
+                    +{n}
+                  </span>
+                ) : null,
+              )}
+            </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** Tagesübersicht als Blatt (Woche): Termine des Tages, antippen öffnet den Termin */
+function DaySheet({ date, events, colorOf, onOpen, onAdd, onClose }: { date: DateStr; events: CalEvent[]; colorOf: (e: CalEvent) => string; onOpen: (e: CalEvent) => void; onAdd: () => void; onClose: () => void }) {
+  return (
+    <Sheet open onClose={onClose} title={fmtDate(date, { weekday: true })}>
+      {events.length === 0 ? <div className="muted">Keine Termine</div> : events.map((e) => <EventCard key={e.key} e={e} colorOf={colorOf} onOpen={onOpen} day={date} />)}
+      <Button icon="plus" variant="soft" onClick={onAdd}>
+        Termin an diesem Tag
+      </Button>
+    </Sheet>
   );
 }
 
@@ -434,22 +541,21 @@ function onDayStart(e: CalEvent, d: DateStr, tz: string) {
 
 // ---------------------------------------------------------------- Woche / Tag
 
-const HOUR = 48;
+/** Höhe einer Stunde in der Woche – klein, damit fast der ganze Tag ohne Scrollen sichtbar ist */
+const HOUR = 32;
 
 function Timeline({
   days,
   events,
   colorOf,
-  onEvent,
+  onDay: pickDay,
   onSlot,
-  onDayHead,
 }: {
   days: DateStr[];
   events: CalEvent[];
   colorOf: (e: CalEvent) => string;
-  onEvent: (e: CalEvent) => void;
+  onDay: (d: DateStr) => void;
   onSlot: (d: DateStr, time: string) => void;
-  onDayHead: (d: DateStr) => void;
 }) {
   const tz = householdTz();
   const t = today();
@@ -474,15 +580,22 @@ function Timeline({
   }, [days.length]);
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = Math.max(0, (Math.min(now.hh, 17) - 1.5) * HOUR);
+    if (el) el.scrollTop = Math.max(0, (Math.min(now.hh, 14) - 2) * HOUR);
     // nur beim ersten Anzeigen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ganztägige und mehrtägige Termine: durchgehende Balken oben
+  const multi = (e: CalEvent) => {
+    if (e.allDay) return true;
+    const { first, last } = eventDays(e, tz);
+    return first !== last;
+  };
+  const topBars = days.length === 7 ? weekBars(days, events.filter(multi), tz) : [];
+  const topLanes = topBars.reduce((n, b) => Math.max(n, b.lane + 1), 0);
   const cols = days.map((d) => {
-    const allDay = events.filter((e) => onDay(e, d, tz) && (e.allDay || eventTime(e, d) === 'ganztägig'));
     const timed = events
-      .filter((e) => !e.allDay && onDay(e, d, tz) && eventTime(e, d) !== 'ganztägig')
+      .filter((e) => !multi(e) && onDay(e, d, tz))
       .map((e) => {
         const s = zonedParts(e.start, tz);
         const en = zonedParts(e.end, tz);
@@ -512,34 +625,35 @@ function Timeline({
       groupEnd = Math.max(groupEnd, item.bottom);
     }
     flush();
-    return { d, allDay, timed };
+    return { d, timed };
   });
-  const anyAllDay = cols.some((c) => c.allDay.length > 0);
 
   return (
     <div ref={scroller} className="tl-scroll" style={{ overflow: 'auto', borderRadius: 'var(--r-l)' }}>
       <div className={`timeline${days.length > 3 ? ' narrow' : ''}`} style={{ '--days': days.length } as CSSProperties}>
         <div className="tl-head" />
         {days.map((d) => (
-          <button key={d} type="button" className={`tl-head${d === t ? ' today' : ''}`} onClick={() => onDayHead(d)} aria-label={dayLabel(d, { weekday: true })}>
+          <button key={d} type="button" className={`tl-head${d === t ? ' today' : ''}`} onClick={() => pickDay(d)} aria-label={dayLabel(d, { weekday: true })}>
             <span className="tl-wd">{WEEKDAYS_SHORT[isoWeekday(d) - 1]}</span>
             <span className="tl-dn">{parseDate(d).d}</span>
           </button>
         ))}
-        {anyAllDay && (
+        {topLanes > 0 && (
           <>
-            <div className="tl-allday tiny muted" style={{ alignContent: 'center', textAlign: 'right', paddingRight: 6 }}>
-              ganzt.
+            <div className="tl-allday-label tiny muted">ganzt.</div>
+            <div className="tl-topbars" style={{ gridTemplateRows: `repeat(${topLanes}, var(--lane, 19px))` } as CSSProperties}>
+              {topBars.map((b) => (
+                <button
+                  key={b.e.key}
+                  type="button"
+                  className={`cm-bar multi${b.cutL ? ' cut-l' : ''}${b.cutR ? ' cut-r' : ''}${b.e.busyOnly ? ' busy' : ''}`}
+                  style={{ gridColumn: `${b.s + 1} / span ${b.n}`, gridRow: b.lane + 1, '--pc': colorOf(b.e) } as CSSProperties}
+                  onClick={() => pickDay(days[b.s])}
+                >
+                  {b.e.title}
+                </button>
+              ))}
             </div>
-            {cols.map((c) => (
-              <div key={c.d} className="tl-allday" style={{ borderLeft: '1px solid var(--line)' }}>
-                {c.allDay.map((e) => (
-                  <span key={e.key} className={`ev-pill${e.busyOnly ? ' busy' : ''}`} style={{ '--pc': colorOf(e), cursor: 'pointer' } as CSSProperties} onClick={() => onEvent(e)}>
-                    {e.title}
-                  </span>
-                ))}
-              </div>
-            ))}
           </>
         )}
         <div className="tl-hours">
@@ -566,24 +680,24 @@ function Timeline({
                 className={`tl-ev${e.busyOnly ? ' busy' : ''}`}
                 role="button"
                 tabIndex={0}
-                onClick={() => onEvent(e)}
-                onKeyDown={(k) => k.key === 'Enter' && onEvent(e)}
+                onClick={() => pickDay(c.d)}
+                onKeyDown={(k) => k.key === 'Enter' && pickDay(c.d)}
                 style={
                   {
                     '--pc': colorOf(e),
                     top: (top / 60) * HOUR,
-                    height: Math.max(20, ((bottom - top) / 60) * HOUR - 2),
+                    height: Math.max(16, ((bottom - top) / 60) * HOUR - 2),
                     left: `calc(${(lane / lanes) * 100}% + 2px)`,
                     width: `calc(${100 / lanes}% - 4px)`,
                     right: 'auto',
                   } as CSSProperties
                 }
               >
-                <div className="tl-ev-time">{eventTime(e, c.d)}</div>
+                {bottom - top >= 50 && <div className="tl-ev-time">{eventTime(e, c.d)}</div>}
                 <div>
                   {e.private && <Icon name="lock" size={11} />} {e.title}
                 </div>
-                {e.location && bottom - top >= 75 && <div className="tiny muted">{e.location}</div>}
+                {e.location && bottom - top >= 110 && <div className="tiny muted">{e.location}</div>}
               </div>
             ))}
             {c.d === t && <div className="tl-now" style={{ top: (now.minutes / 60) * HOUR }} />}

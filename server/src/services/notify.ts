@@ -122,7 +122,7 @@ export function cancelPending(dedupePrefix: string) {
  * Push je Bereich bündeln: gleicher Bereich = gleiche Mitteilung am Handy (aktualisiert sich statt sich zu stapeln).
  * Das Handy (sw.js) sammelt die letzten Zeilen und brummt kurz hintereinander nicht erneut.
  */
-const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
+export const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   calendar: 'calendar',
   partner_event: 'calendar',
   waste: 'waste',
@@ -139,6 +139,13 @@ const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   partner: 'partner',
   nudge: 'partner',
 };
+/** Hinweis-Arten je Bereich (für „Bereich geöffnet → gelesen“) */
+export function typesOfModule(m: string): string[] {
+  return Object.entries(PUSH_AREA)
+    .filter(([, a]) => a === m)
+    .map(([t]) => t);
+}
+
 export function pushArea(type: string): { group: string; area: string; emoji: string; areaLink: string } {
   const a = PUSH_AREA[type] ?? 'system';
   if (a === 'partner') return { group: 'partner', area: 'Neuigkeiten', emoji: '💞', areaLink: '/' };
