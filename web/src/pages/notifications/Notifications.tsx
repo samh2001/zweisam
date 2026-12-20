@@ -1,5 +1,5 @@
 /** Benachrichtigungs-Center: alle Hinweise mit ehrlichem Zustellstatus je Kanal. */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { NotificationItem } from '@shared/types';
 import type { NotifyPrefs } from '@shared/settings';
@@ -13,23 +13,36 @@ import { Button, Empty, ErrorBox, Menu, Skeleton, confirmDialog } from '../../ui
 import { addDays, zonedToUtc } from '@shared/dates';
 import { householdTz } from '../../lib/format';
 
-const TYPE_ICON: Record<string, string> = {
+/** Ordner: Hinweise je Bereich gebündelt (Chat steht immer einzeln oben) */
+const FOLDER_OF: Record<string, string> = {
   calendar: 'calendar',
-  waste: 'trash-2',
-  task: 'check-circle',
-  case: 'stamp',
-  case_reminder: 'bell',
-  star: 'star',
-  finance: 'wallet',
-  board: 'sticky-note',
-  digest: 'sun',
-  system: 'bell',
-  shopping: 'shopping-cart',
-  assigned: 'check-circle',
   partner_event: 'calendar',
-  partner: 'heart',
-  location: 'map-pin',
-  chat: 'message-circle',
+  waste: 'waste',
+  task: 'tasks',
+  assigned: 'tasks',
+  case: 'office',
+  case_reminder: 'office',
+  star: 'stars',
+  finance: 'finance',
+  board: 'board',
+  shopping: 'shopping',
+  location: 'location',
+  partner: 'partner',
+  digest: 'digest',
+};
+const FOLDERS: Record<string, { name: string; icon: string }> = {
+  calendar: { name: 'Kalender', icon: 'calendar' },
+  tasks: { name: 'Aufgaben', icon: 'check-circle' },
+  waste: { name: 'Müll', icon: 'trash-2' },
+  office: { name: 'Büro', icon: 'stamp' },
+  stars: { name: 'Sterne', icon: 'star' },
+  finance: { name: 'Finanzen', icon: 'wallet' },
+  board: { name: 'Pinnwand', icon: 'sticky-note' },
+  shopping: { name: 'Einkauf', icon: 'shopping-cart' },
+  location: { name: 'Standort', icon: 'map-pin' },
+  partner: { name: 'Neuigkeiten', icon: 'heart' },
+  digest: { name: 'Tagesüberblick', icon: 'sun' },
+  system: { name: 'Zweisam', icon: 'bell' },
 };
 
 const STATUS_DE: Record<string, string> = {
@@ -63,14 +76,17 @@ export default function Notifications() {
   const prefs = useApi<NotifyPrefs>(['notify', 'prefs'], isWall && !acting ? null : '/api/notify/prefs');
   const muted = prefs.data?.muteUntil && Date.parse(prefs.data.muteUntil) > Date.now() ? prefs.data.muteUntil : null;
 
-  const groups = useMemo(() => {
+  const folders = useMemo(() => {
     const m = new Map<string, NotificationItem[]>();
     for (const n of q.data?.items ?? []) {
-      const d = dateOf(n.createdAt);
-      m.set(d, [...(m.get(d) ?? []), n]);
+      const f = FOLDER_OF[n.type] ?? 'system';
+      m.set(f, [...(m.get(f) ?? []), n]);
     }
-    return [...m.entries()];
+    // neuester Hinweis zuerst
+    return [...m.entries()].sort((x, y) => y[1][0].createdAt.localeCompare(x[1][0].createdAt));
   }, [q.data]);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const chatUnread = useApi<{ unread: number }>(['chat', 'unread'], isWall ? null : '/api/chat/unread');
 
   // Wer die Liste sieht, hat gelesen: sofort alles Ungelesene als gelesen markieren.
   // Was bei diesem Besuch neu war, bleibt bis zum Verlassen hervorgehoben.
@@ -137,29 +153,62 @@ export default function Notifications() {
       {q.isLoading && <Skeleton rows={5} />}
       {q.error && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
       {q.data && q.data.items.length === 0 && <Empty icon="bell" title="Keine Benachrichtigungen" />}
-      {groups.map(([d, list]) => (
-        <section key={d}>
-          <h3 className="section-title">{dayLabel(d, { weekday: true })}</h3>
-          <div className="card" style={{ padding: 6 }}>
-            {list.map((n) => (
-              <div key={n.id} className={`notif-row${!n.readAt || fresh.current.has(n.id) ? ' unread' : ''}`} role="button" tabIndex={0} onClick={() => open(n)} onKeyDown={(e) => e.key === 'Enter' && open(n)}>
-                <span className="notif-ico">
-                  <Icon name={TYPE_ICON[n.type] ?? 'bell'} size={18} />
-                </span>
-                <div className="grow" style={{ minWidth: 0 }}>
-                  <div className="row" style={{ gap: 6 }}>
-                    <span className="strong grow ellipsis">{n.title}</span>
-                    <span className="tiny muted">{ago(n.createdAt)}</span>
-                  </div>
-                  {n.body && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>}
-                  <DeliveryChips n={n} failedOnly />
-                </div>
-                {(!n.readAt || fresh.current.has(n.id)) && <span className="unread-dot" aria-label="neu" />}
-              </div>
-            ))}
+      {!!chatUnread.data?.unread && (
+        <div className="card notif-folder chat" role="button" tabIndex={0} onClick={() => nav('/chat')} onKeyDown={(e) => e.key === 'Enter' && nav('/chat')}>
+          <span className="notif-ico">
+            <Icon name="message-circle" size={18} />
+          </span>
+          <div className="grow">
+            <div className="strong">Chat</div>
+            <div className="small muted">{chatUnread.data.unread === 1 ? '1 neue Nachricht' : `${chatUnread.data.unread} neue Nachrichten`}</div>
           </div>
-        </section>
-      ))}
+          <Icon name="chevron-right" size={18} />
+        </div>
+      )}
+      <div className="col" style={{ gap: 10 }}>
+        {folders.map(([f, list]) => {
+          const meta = FOLDERS[f] ?? FOLDERS.system;
+          const fresh_ = list.filter((n) => !n.readAt || fresh.current.has(n.id)).length;
+          const isOpen = openFolder === f;
+          return (
+            <section key={f} className={`card notif-folder-card${isOpen ? ' open' : ''}`}>
+              <button type="button" className="notif-folder" aria-expanded={isOpen} onClick={() => setOpenFolder(isOpen ? null : f)}>
+                <span className="notif-ico">
+                  <Icon name={meta.icon} size={18} />
+                </span>
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <span className="row" style={{ gap: 6 }}>
+                    <span className="strong grow ellipsis">{meta.name}</span>
+                    <span className="tiny muted">{ago(list[0].createdAt)}</span>
+                  </span>
+                  <span className="small muted ellipsis" style={{ display: 'block' }}>
+                    {list.length === 1 ? list[0].title : `${list.length} Hinweise · zuletzt: ${list[0].title}`}
+                  </span>
+                </span>
+                {fresh_ > 0 && <span className="count-dot">{fresh_ > 9 ? '9+' : fresh_}</span>}
+                <Icon name="chevron-down" size={18} className="notif-chev" />
+              </button>
+              {isOpen && (
+                <div className="notif-folder-list">
+                  {list.map((n) => (
+                    <div key={n.id} className={`notif-row${!n.readAt || fresh.current.has(n.id) ? ' unread' : ''}`} role="button" tabIndex={0} onClick={() => open(n)} onKeyDown={(e) => e.key === 'Enter' && open(n)}>
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="row" style={{ gap: 6 }}>
+                          <span className="strong grow ellipsis">{n.title}</span>
+                          <span className="tiny muted">{dayLabel(dateOf(n.createdAt))} · {ago(n.createdAt)}</span>
+                        </div>
+                        {n.body && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>}
+                        <DeliveryChips n={n} failedOnly />
+                      </div>
+                      {(!n.readAt || fresh.current.has(n.id)) && <span className="unread-dot" aria-label="neu" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </>
   );
 }

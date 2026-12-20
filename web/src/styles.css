@@ -111,6 +111,128 @@ body {
     var(--bg);
   background-attachment: fixed;
 }
+/* weitere Hintergründe (auch als Vorschau in den Einstellungen: .bg-prev) */
+.bg-prev {
+  background: var(--bg);
+}
+.bg-prev[data-bg='soft'] {
+  background:
+    radial-gradient(120% 80% at 100% 0, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    var(--bg);
+}
+.bg-prev[data-bg='dots'] {
+  background: radial-gradient(color-mix(in srgb, var(--text) 14%, transparent) 1px, transparent 1.4px) 0 0 / 10px 10px, var(--bg);
+}
+.bg-prev[data-bg='paper'] {
+  background: repeating-linear-gradient(0deg, transparent 0 11px, color-mix(in srgb, var(--accent) 14%, transparent) 11px 12px), var(--bg);
+}
+:root[data-bg='grid'] body,
+.bg-prev[data-bg='grid'] {
+  background:
+    linear-gradient(color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px) 0 0 / 26px 26px,
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px) 0 0 / 26px 26px,
+    var(--bg);
+}
+:root[data-bg='waves'] body,
+.bg-prev[data-bg='waves'] {
+  background:
+    radial-gradient(circle at 50% 100%, transparent 13px, color-mix(in srgb, var(--accent) 10%, transparent) 14px 15.5px, transparent 16.5px) 0 0 / 40px 22px,
+    var(--bg);
+}
+:root[data-bg='aurora'] body,
+.bg-prev[data-bg='aurora'] {
+  background:
+    radial-gradient(60% 45% at 10% 0%, color-mix(in srgb, #5fd3b6 26%, transparent), transparent 70%),
+    radial-gradient(55% 40% at 95% 15%, color-mix(in srgb, #8b6fe0 22%, transparent), transparent 70%),
+    radial-gradient(70% 45% at 50% 105%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
+    var(--bg);
+}
+:root[data-bg='sunset'] body,
+.bg-prev[data-bg='sunset'] {
+  background:
+    radial-gradient(90% 55% at 50% -10%, color-mix(in srgb, #ff9a6b 26%, transparent), transparent 70%),
+    radial-gradient(60% 40% at 100% 100%, color-mix(in srgb, #e8608a 16%, transparent), transparent 70%),
+    var(--bg);
+}
+:root[data-bg='stars'] body,
+.bg-prev[data-bg='stars'] {
+  background:
+    radial-gradient(circle, color-mix(in srgb, #f6c343 70%, transparent) 1.8px, transparent 2.6px) 0 0 / 70px 70px,
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 50%, transparent) 1.4px, transparent 2.2px) 35px 20px / 90px 90px,
+    radial-gradient(circle, color-mix(in srgb, var(--text) 26%, transparent) 1px, transparent 1.7px) 12px 48px / 55px 55px,
+    var(--bg);
+}
+:root[data-bg='hearts'] body,
+.bg-prev[data-bg='hearts'] {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='%23e8608a' fill-opacity='0.13'%3E%3Cpath d='M16 22c-3-5-11-4-11 3 0 5 6 9 11 13 5-4 11-8 11-13 0-7-8-8-11-3z'/%3E%3Cpath d='M48 50c-2-3.4-7.5-2.7-7.5 2 0 3.4 4 6 7.5 8.8 3.5-2.8 7.5-5.4 7.5-8.8 0-4.7-5.5-5.4-7.5-2z'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 64px 64px, var(--bg);
+}
+:root[data-bg='leaves'] body,
+.bg-prev[data-bg='leaves'] {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90' viewBox='0 0 90 90'%3E%3Cg fill='%233f9a6a' fill-opacity='0.12'%3E%3Cpath d='M14 40C14 22 28 12 44 12c0 18-12 30-30 28z'/%3E%3Cpath d='M60 84c-2-13 6-23 20-24 1 14-8 24-20 24z'/%3E%3C/g%3E%3Cg stroke='%233f9a6a' stroke-opacity='0.16' fill='none' stroke-width='1.4'%3E%3Cpath d='M16 38 40 16'/%3E%3Cpath d='M62 82 78 62'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 90px 90px, var(--bg);
+}
+:root[data-bg='confetti'] body,
+.bg-prev[data-bg='confetti'] {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill-opacity='0.32'%3E%3Crect x='10' y='14' width='9' height='4' rx='2' fill='%23f6c343' transform='rotate(25 14 16)'/%3E%3Crect x='70' y='8' width='9' height='4' rx='2' fill='%233d74c5' transform='rotate(-30 74 10)'/%3E%3Crect x='40' y='52' width='9' height='4' rx='2' fill='%23e8684a' transform='rotate(60 44 54)'/%3E%3Crect x='96' y='60' width='9' height='4' rx='2' fill='%232f9e6b' transform='rotate(10 100 62)'/%3E%3Crect x='20' y='92' width='9' height='4' rx='2' fill='%238b6fe0' transform='rotate(-50 24 94)'/%3E%3Ccircle cx='86' cy='100' r='2.6' fill='%23d9468a'/%3E%3Ccircle cx='54' cy='22' r='2.2' fill='%232f9e6b'/%3E%3Ccircle cx='8' cy='60' r='2.2' fill='%233d74c5'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 120px 120px, var(--bg);
+}
+:root[data-bg='grid'] body,
+:root[data-bg='waves'] body,
+:root[data-bg='aurora'] body,
+:root[data-bg='sunset'] body,
+:root[data-bg='stars'] body,
+:root[data-bg='hearts'] body,
+:root[data-bg='leaves'] body,
+:root[data-bg='confetti'] body {
+  background-attachment: fixed;
+}
+.bg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(92px, 100%), 1fr));
+  gap: 8px;
+}
+.bg-pick {
+  display: grid;
+  gap: 5px;
+  padding: 5px 5px 7px;
+  border-radius: var(--r-l);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.bg-pick .bg-prev {
+  height: 54px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.bg-pick[aria-pressed='true'],
+.font-pick[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.font-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+.font-pick {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r-l);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.font-pick .font-sample {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
 #root {
   min-height: 100dvh;
 }
@@ -544,6 +666,7 @@ p {
 /* Segmente */
 .segmented {
   display: inline-flex;
+  justify-content: center;
   background: var(--surface-3);
   border-radius: 999px;
   padding: 3px;
@@ -565,7 +688,9 @@ p {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  flex: 1 1 auto;
 }
 .segmented button[aria-pressed='true'] {
   background: var(--surface);
@@ -2731,6 +2856,8 @@ nav.segmented a {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
   text-decoration: none;
 }
 nav.segmented a.seg-on {
@@ -4043,7 +4170,7 @@ nav.segmented.scroll {
 .segmented { overflow: visible; min-width: 0; flex-shrink: 1; }
 .segmented > button {
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   white-space: normal;
   text-align: center;
   justify-content: center;
@@ -4176,8 +4303,8 @@ body { overflow-x: clip; }
 .more-edit { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; text-decoration: none; }
 
 /* Übersicht: Begrüßung oben, Anpassen-Knopf ganz unten */
-.dash-hello { display: flex; align-items: center; gap: 12px; margin: 10px 2px 28px; }
-.dash-hello h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.55rem; line-height: 1.2; letter-spacing: -0.02em; }
+.dash-hello { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin: 10px 2px 28px; text-align: center; }
+.dash-hello h1 { min-width: 0; margin: 0; font-size: 1.55rem; line-height: 1.2; letter-spacing: -0.02em; text-align: center; text-wrap: balance; }
 .dash-hello-em { font-size: 1.3rem; }
 .dash-hello-weather { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--text-2); flex: none; }
 .dash-bottom { display: flex; justify-content: center; margin: 18px 0 6px; }
@@ -5143,4 +5270,41 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
   border-color: var(--fc, var(--accent));
   background: color-mix(in srgb, var(--fc, var(--accent)) 10%, var(--surface));
   box-shadow: 0 0 0 1px var(--fc, var(--accent));
+}
+
+/* ---------------------------------------------------------------- Hinweise als Ordner */
+.notif-folder-card {
+  padding: 0;
+  overflow: hidden;
+}
+.notif-folder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.card.notif-folder {
+  margin-bottom: 10px;
+}
+.notif-folder.chat .notif-ico {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.notif-chev {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+.notif-folder[aria-expanded='true'] .notif-chev {
+  transform: rotate(180deg);
+}
+.notif-folder-list {
+  padding: 0 6px 6px;
+  border-top: 1px solid var(--line);
 }

@@ -1,8 +1,9 @@
 /** Einstellungen: übersichtlich gruppiert, Details erst beim Öffnen eines Bereichs. */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { preloadFont } from '../../lib/theme';
 import type { DesignSettings, HouseholdSettings, ModuleKey, StarMilestone } from '@shared/settings';
-import { BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, fullOrder, sortMilestones } from '@shared/settings';
+import { BACKGROUNDS, BACKGROUND_NAMES, FONTS, FONT_KEYS, BAR_MAX, MODULES, MODULE_LOOK, MODULE_ORDER, PALETTES, PASTEL_PALETTES, bottomBar, SHOPPING_CATEGORIES, TASK_CATEGORIES, fullOrder, sortMilestones } from '@shared/settings';
 import { STATES } from '@shared/holidays';
 import { HIDE_AREAS } from '@shared/hide';
 import { act } from '../../lib/actions';
@@ -440,6 +441,7 @@ function Design() {
   const current = (own && me.design) || me.household.design;
   const [d, setD] = useState<DesignSettings>(current);
   useEffect(() => setD(current), [current]);
+  useEffect(() => FONT_KEYS.forEach(preloadFont), []);
   const set = (patch: Partial<DesignSettings>) => {
     const next = { ...d, ...patch };
     setD(next);
@@ -501,16 +503,14 @@ function Design() {
           </div>
         </Field>
         <Field label="Hintergrund">
-          <Segmented<DesignSettings['background']>
-            value={d.background}
-            onChange={(background) => set({ background })}
-            options={[
-              { value: 'plain', label: 'Schlicht' },
-              { value: 'soft', label: 'Weich' },
-              { value: 'dots', label: 'Punkte' },
-              { value: 'paper', label: 'Papier' },
-            ]}
-          />
+          <div className="bg-grid">
+            {BACKGROUNDS.map((k) => (
+              <button key={k} type="button" className="bg-pick" aria-pressed={d.background === k} onClick={() => set({ background: k })}>
+                <span className="bg-prev" data-bg={k} />
+                {BACKGROUND_NAMES[k]}
+              </button>
+            ))}
+          </div>
         </Field>
         <Field label="Karten">
           <Segmented<DesignSettings['cardStyle']>
@@ -525,6 +525,18 @@ function Design() {
         </Field>
       </div>
       <div className="card col" style={{ gap: 12 }}>
+        <Field label="Schriftart">
+          <div className="font-grid">
+            {FONT_KEYS.map((k) => (
+              <button key={k} type="button" className="font-pick" aria-pressed={(d.font ?? 'standard') === k} onClick={() => set({ font: k })}>
+                <span className="font-sample" style={{ fontFamily: `${FONTS[k].family}, system-ui, sans-serif` }}>
+                  Aa Zweisam
+                </span>
+                <span className="tiny muted">{FONTS[k].name}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
         <Field label={`Schriftgröße ${Math.round(d.fontScale * 100)} %`}>
           <input type="range" min={0.85} max={1.4} step={0.05} value={d.fontScale} onChange={(e) => setD({ ...d, fontScale: Number(e.target.value) })} onPointerUp={() => set({ fontScale: d.fontScale })} onKeyUp={() => set({ fontScale: d.fontScale })} />
         </Field>

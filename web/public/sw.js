@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v4';
+const SHELL = 'zweisam-shell-v5';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -36,6 +36,11 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+  // Manifest immer frisch (sonst behält das installierte Android-App-Symbol alte Farben, z. B. die Leiste unten)
+  if (url.pathname === '/manifest.webmanifest') {
+    e.respondWith(fetch(req).catch(() => caches.match(req).then((r) => r || new Response('{}', { status: 503 }))));
+    return;
+  }
   // Seitenaufrufe: zuerst Netz (neueste Version), offline die gespeicherte Hülle
   if (req.mode === 'navigate') {
     e.respondWith(
@@ -53,7 +58,7 @@ self.addEventListener('fetch', (e) => {
       (hit) =>
         hit ||
         fetch(req).then((res) => {
-          if (res.ok && /\.(png|svg|webmanifest|woff2?)$/.test(url.pathname)) caches.open(SHELL).then((c) => c.put(req, res.clone()));
+          if (res.ok && /\.(png|svg|woff2?)$/.test(url.pathname)) caches.open(SHELL).then((c) => c.put(req, res.clone()));
           return res;
         }),
     ),
@@ -88,7 +93,8 @@ async function showGrouped(d) {
     if (od && Array.isArray(od.lines)) {
       lines = [line, ...od.lines].slice(0, 5);
       count = (od.count || od.lines.length) + 1;
-      if (Date.now() - (od.at || 0) < QUIET_MS) buzz = false;
+      // Chat meldet sich immer, alles andere ergänzt kurz hintereinander still
+      if (tag !== 'chat' && Date.now() - (od.at || 0) < QUIET_MS) buzz = false;
     }
   }
   const many = count > 1;

@@ -179,7 +179,10 @@ function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<
   const path = useModulePath();
   const main = bottomBar(modules, me.user?.navBar, me.household.nav.highlight);
   const others = modules.filter((k) => !main.includes(k));
+  // Zahl am „Mehr“-Knopf nur für Bereiche (Chat) – Hinweise zeigen ihre Zahl erst im Blatt an der Kachel
   const moreBadge = others.reduce((n, k) => n + (badges[k] ?? 0), 0);
+  const hints = useApi<{ unread: number }>(['notifications', 'unread'], me.kind === 'user' ? '/api/notifications/unread' : null, { refetchInterval: 300_000 });
+  const hintCount = hints.data?.unread ?? 0;
   const moreActive = others.some((k) => navOn(k, loc.pathname.startsWith(MODULES[k].path), loc.pathname)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
   return (
@@ -217,6 +220,11 @@ function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<
                 <Glyph emoji="🔔" icon="bell" size={22} level="nav" />
               </span>
               Hinweise
+              {hintCount > 0 && (
+                <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
+                  {hintCount > 9 ? '9+' : hintCount}
+                </span>
+              )}
             </NavLink>
           )}
         </div>

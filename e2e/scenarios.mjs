@@ -1205,6 +1205,52 @@ export async function runScenarios(c) {
     await shot(A, 'handy-buero-dokumente');
   });
 
+  console.log('\nRunde 11');
+  await check('Übersicht: Aufgabe antippen → Details, Kreis → Abhak-Fenster', async () => {
+    const t = (await api(A, 'POST', '/api/tasks', { title: 'Widget-Detail-Test', dueDate: isoToday() })).json;
+    await go(A, '/');
+    const row = A.locator('.mini-row', { hasText: 'Widget-Detail-Test' });
+    await row.waitFor({ timeout: 6000 });
+    await row.getByRole('checkbox').click();
+    const sh = A.locator('.sheet', { hasText: 'Erledigt?' });
+    await sh.waitFor({ timeout: 5000 });
+    await sh.getByRole('button', { name: 'Schließen' }).first().click();
+    await sh.waitFor({ state: 'detached', timeout: 5000 });
+    await row.locator('.grow').click();
+    await A.waitForURL(/\/aufgaben/, { timeout: 5000 });
+    await A.locator('.sheet').last().getByRole('group', { name: 'Aufschieben' }).waitFor({ timeout: 6000 });
+    await waitFor(async () => (await A.locator('.sheet').last().locator('input').evaluateAll((els) => els.map((e) => e.value))).includes('Widget-Detail-Test'), { timeout: 4000, msg: 'falsche Aufgabe offen' });
+    assert((await api(A, 'GET', `/api/tasks/${t.id}`)).json.task.status === 'open', 'Aufgabe wurde erledigt');
+    await A.keyboard.press('Escape');
+  });
+
+  await check('Aussehen: Hintergrund „Sterne“ und Schrift „Rund“ wählbar', async () => {
+    await go(A, '/einstellungen/design');
+    await A.locator('.bg-pick', { hasText: 'Sterne' }).click();
+    await A.locator('.font-pick', { hasText: 'Rund' }).click();
+    await waitFor(async () => (await A.evaluate(() => document.documentElement.dataset.font + '|' + document.documentElement.dataset.bg)) === 'rund|stars', { timeout: 5000, msg: 'nicht übernommen' });
+    await waitFor(() => A.evaluate(() => document.fonts.check('16px "Nunito Variable"')), { timeout: 6000, msg: 'Schrift lädt nicht' });
+    await shot(A, 'handy-aussehen-hintergrund-schrift');
+    await go(A, '/');
+    await shot(A, 'handy-dashboard-sterne-rund');
+    await go(A, '/einstellungen/design');
+    await A.locator('.bg-pick', { hasText: 'Weich' }).click();
+    await A.locator('.font-pick', { hasText: 'Standard' }).click();
+    await waitFor(async () => (await A.evaluate(() => document.documentElement.dataset.font)) === 'standard', { timeout: 5000, msg: 'nicht zurück' });
+  });
+
+  await check('Hinweise in Ordnern je Bereich, aufklappbar', async () => {
+    await api(B, 'POST', '/api/tasks', { title: 'Ordner-Test', assignee: ids.a });
+    await waitFor(async () => (await api(A, 'GET', '/api/notifications')).json.items.some((n) => n.type === 'assigned'), { timeout: 6000, msg: 'kein Hinweis' });
+    await go(A, '/benachrichtigungen');
+    const f = A.locator('.notif-folder-card', { hasText: 'Aufgaben' });
+    await f.waitFor({ timeout: 5000 });
+    assert((await f.locator('.notif-row').count()) === 0, 'Ordner schon offen');
+    await f.locator('.notif-folder').click();
+    await f.locator('.notif-row', { hasText: 'Ordner-Test' }).waitFor({ timeout: 5000 });
+    await shot(A, 'handy-hinweise-ordner');
+  });
+
   console.log('\nRobustheit');
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');

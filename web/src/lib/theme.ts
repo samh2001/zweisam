@@ -1,5 +1,5 @@
 /** Farbwelt, Hell/Dunkel (auch nach Uhrzeit), Dichte und Bewegung als Attribute/Variablen am <html>. */
-import { PALETTES, type DesignSettings } from '@shared/settings';
+import { FONTS, PALETTES, type DesignSettings, type FontKey } from '@shared/settings';
 import { inWindow, nowIn, parseTime } from '@shared/dates';
 
 function hexToRgb(h: string): [number, number, number] {
@@ -49,6 +49,25 @@ export function isDarkNow(d: DesignSettings, tz: string): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
+/** Schriften erst laden, wenn sie gewählt sind (eigene Dateien, kein fremder Server) */
+const FONT_LOAD: Partial<Record<FontKey, () => Promise<unknown>>> = {
+  rund: () => import('@fontsource-variable/nunito'),
+  verspielt: () => import('@fontsource-variable/quicksand'),
+  klassisch: () => import('@fontsource-variable/lora'),
+  lesbar: () => Promise.all([import('@fontsource/atkinson-hyperlegible/400.css'), import('@fontsource/atkinson-hyperlegible/700.css')]),
+  neutral: () => import('@fontsource-variable/inter'),
+};
+/** Schrift-Dateien bereitstellen (z. B. für die Vorschau in den Einstellungen) */
+export function preloadFont(k: FontKey) {
+  void FONT_LOAD[k]?.().catch(() => undefined);
+}
+export function applyFont(key: FontKey | undefined) {
+  const k = key && FONTS[key] ? key : 'standard';
+  void FONT_LOAD[k]?.().catch(() => undefined);
+  document.documentElement.style.setProperty('--font', `${FONTS[k].family}, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`);
+  document.documentElement.dataset.font = k;
+}
+
 export function applyTheme(d: DesignSettings, tz: string, opts: { wall: boolean }) {
   const root = document.documentElement;
   const dark = isDarkNow(d, tz);
@@ -61,6 +80,7 @@ export function applyTheme(d: DesignSettings, tz: string, opts: { wall: boolean 
   root.style.setProperty('--bg', dark ? pal.tintDark : pal.tint);
   root.style.setProperty('--fs', String(Math.min(1.4, Math.max(0.85, d.fontScale || 1))));
   root.dataset.bg = d.background;
+  applyFont(d.font);
   root.dataset.cards = d.cardStyle;
   root.dataset.density = d.density;
   // „volle Bewegung“ respektiert trotzdem die Systemeinstellung „Bewegung reduzieren“

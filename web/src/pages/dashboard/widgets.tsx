@@ -237,6 +237,7 @@ export function AgendaWidget({ cfg, rows }: WidgetProps) {
 
 export function TasksWidget({ cfg, rows }: WidgetProps) {
   const q = useApi<Task[]>(['tasks'], '/api/tasks');
+  const nav = useNavigate();
   const { acting, person, members } = useSession();
   const pending = useOutbox();
   const t0 = today();
@@ -266,14 +267,14 @@ export function TasksWidget({ cfg, rows }: WidgetProps) {
           const a = t.assignee === 'both' ? null : t.assignee ? person(t.assignee) : null;
           const isPending = pending.some((p) => p.url.includes(t.id));
           return (
-            <div key={t.id} className="mini-row">
+            <div key={t.id} className="mini-row click" onClick={() => nav(`/aufgaben?t=${t.id}`)}>
               <button
                 type="button"
                 className={`check round small${t.doneParts?.length ? ' half' : ''}`}
                 role="checkbox"
                 aria-checked={false}
                 aria-label={`„${t.title}“ erledigen`}
-                onClick={() => void completeTask(t, acting)}
+                onClick={(e) => (e.stopPropagation(), void completeTask(t, acting))}
               >
                 <Icon name="check" size={14} strokeWidth={3} />
               </button>
@@ -343,6 +344,7 @@ export function WasteWidget({ cfg, rows, wide }: WidgetProps) {
 
 export function ShoppingWidget({ cfg, rows }: WidgetProps) {
   const q = useApi<ShoppingItem[]>(['shopping'], '/api/shopping');
+  const nav = useNavigate();
   const open = (q.data ?? []).filter((i) => i.status === 'open');
   const [text, setText] = useState('');
   const limit = rows === 1 ? 0 : rows * 3 - 1;
@@ -375,14 +377,14 @@ export function ShoppingWidget({ cfg, rows }: WidgetProps) {
           <div className="mini-list">
             {q.data && open.length === 0 && <div className="small muted">Liste ist leer</div>}
             {open.slice(0, limit).map((i) => (
-              <div key={i.id} className="mini-row">
+              <div key={i.id} className="mini-row click" onClick={() => nav('/einkauf')}>
                 <button
                   type="button"
                   className="check small"
                   role="checkbox"
                   aria-checked={false}
                   aria-label={`„${i.name}“ abhaken`}
-                  onClick={() => void act('POST', `/api/shopping/${i.id}/check`, { done: true }, { topics: ['shopping', 'products'], label: `„${i.name}“ abhaken`, queue: true })}
+                  onClick={(e) => (e.stopPropagation(), void act('POST', `/api/shopping/${i.id}/check`, { done: true }, { topics: ['shopping', 'products'], label: `„${i.name}“ abhaken`, queue: true }))}
                 >
                   <Icon name="check" size={14} strokeWidth={3} />
                 </button>
@@ -411,13 +413,22 @@ export function MealsWidget({ cfg, rows, wide }: WidgetProps) {
   const t0 = today();
   const days = wide ? (rows > 1 ? 5 : 3) : rows > 1 ? 3 : 1;
   const q = useMeals(t0, addDays(t0, days - 1));
+  const nav = useNavigate();
   const byDay = Array.from({ length: days }, (_, i) => addDays(t0, i)).map((d) => ({ d, meals: (q.data ?? []).filter((m) => m.date === d).sort((a, b) => a.sort - b.sort) }));
   return (
     <>
       <Head cfg={cfg} to="/essen" />
       <div className={wide ? 'meal-strip' : 'mini-list'}>
         {byDay.map(({ d, meals }) => (
-          <div key={d} className={wide ? 'meal-strip-day' : 'mini-row'} style={wide ? undefined : { alignItems: 'flex-start' }}>
+          <div
+            key={d}
+            className={`${wide ? 'meal-strip-day' : 'mini-row'} click`}
+            style={wide ? undefined : { alignItems: 'flex-start' }}
+            onClick={() => {
+              const dish = meals.find((m) => m.dishId)?.dishId;
+              nav(dish ? `/essen?rezept=${dish}` : '/essen');
+            }}
+          >
             <span className={wide ? 'tiny muted strong' : 'time-col'}>{d === t0 ? 'Heute' : WEEKDAYS_SHORT[isoWeekday(d) - 1]}</span>
             <span className={wide ? 'small' : 'grow small'}>
               {meals.length === 0 ? <span className="muted">–</span> : meals.map((m) => (SLOT_LABEL[m.slot] && meals.length > 1 ? `${SLOT_LABEL[m.slot]}: ${m.title}` : m.title)).join(' · ')}
@@ -515,7 +526,7 @@ export function PinsWidget({ cfg, rows, wide }: WidgetProps) {
       {q.data && list.length === 0 && <div className="small muted">Keine Notizen</div>}
       <div className="pins-w">
         {list.map((p, i) => (
-          <div key={p.id} className="pin-mini" style={{ background: PIN_HEX[p.color] ?? PIN_HEX.yellow, '--rot': `${(i % 3) - 1}deg` } as CSSProperties} onClick={() => nav('/pinnwand')}>
+          <div key={p.id} className="pin-mini" style={{ background: PIN_HEX[p.color] ?? PIN_HEX.yellow, '--rot': `${(i % 3) - 1}deg` } as CSSProperties} onClick={() => nav(`/pinnwand?n=${p.id}`)}>
             {p.pinned && <Icon name="pin" size={12} />}
             {p.photo && <img src={`/api/files/${p.photo}`} alt="" />}
             <span>{p.text}</span>
@@ -530,6 +541,7 @@ export function PinsWidget({ cfg, rows, wide }: WidgetProps) {
 
 export function CountdownsWidget({ cfg, rows }: WidgetProps) {
   const q = useCountdowns();
+  const nav = useNavigate();
   const list = (q.data ?? [])
     .map((c) => ({ c, n: nextDate(c) }))
     .filter((x) => x.n.days >= 0)
@@ -541,7 +553,7 @@ export function CountdownsWidget({ cfg, rows }: WidgetProps) {
       {q.data && list.length === 0 && <div className="small muted">Keine Countdowns</div>}
       <div className="mini-list">
         {list.map(({ c, n }, i) => (
-          <div key={c.id} className="mini-row">
+          <div key={c.id} className="mini-row click" onClick={() => nav(`/pinnwand/countdowns?c=${c.id}`)}>
             <Icon name={c.icon} size={i === 0 ? 22 : 16} style={{ color: c.color }} />
             <span className={`grow ellipsis${i === 0 ? ' strong' : ' small'}`}>
               {c.title}

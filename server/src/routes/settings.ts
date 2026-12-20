@@ -16,7 +16,7 @@ import { localOcrAvailable } from '../services/ocr';
 import { redirectUri } from '../services/google';
 import { whatsappConfigured } from '../services/whatsapp';
 import { config } from '../config';
-import { MODULES, MODULE_ORDER, PALETTES, defaultHousehold, mergeDefaults, type HouseholdSettings, type ModuleKey } from '@shared/settings';
+import { BACKGROUNDS, FONT_KEYS, MODULES, MODULE_ORDER, PALETTES, defaultHousehold, mergeDefaults, type HouseholdSettings, type ModuleKey } from '@shared/settings';
 import { WIDGETS, defaultLayout, normalizeLayout, type DashboardLayout } from '@shared/widgets';
 import { HIDE_KEYS, cleanHidden } from '@shared/hide';
 import { STATES } from '@shared/holidays';
@@ -33,9 +33,10 @@ export const zDesign = z.object({
   darkTo: zTime,
   palette: z.enum(Object.keys(PALETTES) as [string, ...string[]]),
   accent: zColor.nullable(),
-  background: z.enum(['plain', 'soft', 'dots', 'paper']),
+  background: z.enum(BACKGROUNDS),
   cardStyle: z.enum(['soft', 'flat', 'outline']),
   fontScale: z.number().min(0.8).max(1.4),
+  font: z.enum(FONT_KEYS).optional(),
   density: z.enum(['compact', 'normal', 'comfy']),
   animations: z.enum(['full', 'reduced', 'off']),
   sounds: z.boolean(),

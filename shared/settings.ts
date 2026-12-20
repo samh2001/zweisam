@@ -112,6 +112,35 @@ export const PALETTES: Record<Palette, { name: string; accent: string; accentDar
   sand: { name: 'Sand', accent: '#e3d3a8', accentDark: '#e6d8b2', tint: '#f8f6f0', tintDark: '#181713' },
 };
 
+export const BACKGROUNDS = ['plain', 'soft', 'dots', 'paper', 'grid', 'waves', 'aurora', 'sunset', 'stars', 'hearts', 'leaves', 'confetti'] as const;
+export type Background = (typeof BACKGROUNDS)[number];
+export const BACKGROUND_NAMES: Record<Background, string> = {
+  plain: 'Schlicht',
+  soft: 'Weich',
+  dots: 'Punkte',
+  paper: 'Papier',
+  grid: 'Karo',
+  waves: 'Wellen',
+  aurora: 'Polarlicht',
+  sunset: 'Abendrot',
+  stars: 'Sterne',
+  hearts: 'Herzen',
+  leaves: 'Blätter',
+  confetti: 'Konfetti',
+};
+
+export const FONT_KEYS = ['standard', 'rund', 'verspielt', 'klassisch', 'lesbar', 'neutral', 'geraet'] as const;
+export type FontKey = (typeof FONT_KEYS)[number];
+export const FONTS: Record<FontKey, { name: string; family: string }> = {
+  standard: { name: 'Standard', family: "'Plus Jakarta Sans Variable'" },
+  rund: { name: 'Rund', family: "'Nunito Variable'" },
+  verspielt: { name: 'Verspielt', family: "'Quicksand Variable'" },
+  klassisch: { name: 'Klassisch', family: "'Lora Variable', Georgia, serif" },
+  lesbar: { name: 'Gut lesbar', family: "'Atkinson Hyperlegible'" },
+  neutral: { name: 'Neutral', family: "'Inter Variable'" },
+  geraet: { name: 'Wie am Gerät', family: 'system-ui' },
+};
+
 export interface DesignSettings {
   /** light, dark, system (Gerät) oder time (nach Uhrzeit) */
   theme: 'light' | 'dark' | 'system' | 'time';
@@ -120,9 +149,11 @@ export interface DesignSettings {
   palette: Palette;
   /** eigene Akzentfarbe statt Farbwelt */
   accent: string | null;
-  background: 'plain' | 'soft' | 'dots' | 'paper';
+  background: Background;
   cardStyle: 'soft' | 'flat' | 'outline';
   fontScale: number;
+  /** Schriftart (fehlt bei älteren Einstellungen → Standard) */
+  font?: FontKey;
   density: 'compact' | 'normal' | 'comfy';
   animations: 'full' | 'reduced' | 'off';
   sounds: boolean;
@@ -227,6 +258,7 @@ export function defaultDesign(): DesignSettings {
     background: 'soft',
     cardStyle: 'soft',
     fontScale: 1,
+    font: 'standard',
     density: 'normal',
     animations: 'full',
     sounds: true,

@@ -17,7 +17,7 @@ server/   Fastify 5 + better-sqlite3 + zod; src/routes/<modul>.ts, src/services/
           scheduler, ocr, backup, products, weather, ics), src/db/schema.ts (MIGRATIONS), src/cli.ts
 web/      React 19 + Vite 6 + TanStack Query (persistiert) + react-router 7; src/pages/<modul>, src/shell (Shell, Rail,
           WallHost, ScanHost, StatusStrip), src/lib (api, actions/act, outbox, sync/SSE, session, scanner), src/ui/kit.tsx
-e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 67 Prüfungen
+e2e/      acceptance.mjs (+ scenarios.mjs, tour.mjs, mock.mjs): Browser-Abnahme, 70 Prüfungen
 deploy/   deploy/server/: eigener Server (z. B. Hetzner Cloud) – eigener Caddy mit Let's Encrypt, Anleitung docs/EIGENER-SERVER.md
           deploy/heimnetz/: Raspberry Pi im Heimnetz – eigener Caddy (`local_certs`, `default_sni` = IP), Hilfeseite + Zertifikat
           auf http://<IP>/, install.sh/update.sh; Anleitung `docs/RASPBERRY-PI.md`
@@ -32,7 +32,7 @@ npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 67/67.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 70/70.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -214,6 +214,13 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Neu über `DocWizard`: Datei (Kamera oder Foto/Datei) → Art (`DOC_CATS` mit Symbol/Farbe oder eigene) + Name →
    Details (Ablaufdatum mit passender Beschriftung je Art, Notiz, Privat). Bearbeiten weiter über `DocSheet`.
    Chat-Verweis und Meldungen zeigen jetzt auf das Büro (`chatRefs`, Bereich `office`).
+9zo. **Runde 11:** Übersicht-Widgets: Zeile antippen → Details (`/aufgaben?t=`, `/pinnwand?n=` (useOpenParam in Pins),
+   `/pinnwand/countdowns?c=`, `/essen?rezept=`), Kreis = Abhak-Blatt (stopPropagation). Android-Leiste: `sw.js` holt das
+   Manifest immer frisch (vorher Cache → alte Türkis-`theme_color` blieb), `SHELL` v5. Hintergründe `BACKGROUNDS` (12,
+   CSS `:root[data-bg]` + Vorschau `.bg-prev`), Schriftart `design.font` (`FONTS`, Dateien per @fontsource, erst bei Wahl
+   geladen: `applyFont` in lib/theme). Hinweise als Ordner je Bereich (`FOLDER_OF`, aufklappbar, Chat oben als eigene Zeile);
+   Zahl ungelesener Hinweise nur an der Kachel „Hinweise“ im Mehr-Blatt, nie am Mehr-Knopf. Push: Chat brummt immer.
+   `.segmented > button` füllt gestreckte Leisten gleichmäßig; Begrüßung zentriert.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

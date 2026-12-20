@@ -90,6 +90,7 @@ function Pins() {
   const q = usePins();
   const { person } = useSession();
   const [edit, setEdit] = useState<Pin | 'new' | null>(null);
+  useOpenParam('n', q.data, setEdit);
   const list = useMemo(() => [...(q.data ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [q.data]);
   return (
     <div className="col" style={{ gap: 14 }}>
