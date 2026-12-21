@@ -238,7 +238,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    „Neuigkeiten“), Push respektiert Stumm/Ruhezeit. 12 Stupser je 10 Min.
 9zr. **Kalender neu:** Ansichten Monat (Standard) / Woche / Liste im Drei-Punkte-Menü (`zw.calview.v2`; Tagesansicht entfällt, Ausblenden-Schlüssel
    `calendar.week`, `calendar.agenda`). Monat `MonthGrid`: große Zellen (Höhe aus Platz gemessen), Termine als Balken je Woche
-   (`weekBars` → Spuren, mehrtägig durchgehend + farbig, Überlauf „+n“), Antippen wählt nur den Tag → Liste darunter (`.cm-daylist`),
+   (`weekBars` → Spuren, mehrtägig durchgehend im gleichen Stil wie andere, max. 3 je Tag `MAX_LANES`, Rest „+n“ neben der Tageszahl), Antippen wählt nur den Tag → Liste darunter (`.cm-daylist`),
    erst dort öffnet ein Termin. Woche: Stunden 32 px (`HOUR`), mehrtägige/ganztägige als Balken oben (`.tl-topbars`), Antippen →
    `DaySheet` mit den Terminen des Tages. Zellen tragen `data-date`.
    **Bereichs-Punkte:** `GET /api/notifications/unread` liefert `byModule` (ohne Neuigkeiten/System/Chat) → Punkte an Leiste/Mehr;

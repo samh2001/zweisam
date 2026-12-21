@@ -5393,11 +5393,11 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
   background: color-mix(in srgb, var(--pc, var(--accent)) 20%, var(--surface)); color: var(--text);
   box-shadow: inset 2px 0 0 var(--pc, var(--accent));
 }
-.cm-bar.multi { background: var(--pc, var(--accent)); color: #fff; box-shadow: none; text-shadow: 0 1px 1px rgb(0 0 0 / .18); }
-.cm-bar.cut-l { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.cm-bar.cut-l { box-shadow: none; margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .cm-bar.cut-r { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .cm-bar.busy { background: repeating-linear-gradient(135deg, var(--surface-3) 0 5px, var(--surface-2) 5px 10px); color: var(--muted); text-shadow: none; }
-.cm-more { font-size: .66rem; font-weight: 750; color: var(--text-2); text-align: center; line-height: calc(var(--lane, 19px) - 2px); }
+.cm-cell { position: relative; }
+.cm-more { position: absolute; top: 4px; right: 2px; font-size: .62rem; font-weight: 750; color: var(--text-2); line-height: 1; padding: 2px 3px; border-radius: 6px; background: var(--surface-3); }
 .cm-daylist { margin-top: 14px; }
 @media (min-width: 760px) {
   .cm { margin: 0; }

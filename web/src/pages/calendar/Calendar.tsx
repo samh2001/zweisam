@@ -400,6 +400,8 @@ function weekBars(week: DateStr[], events: CalEvent[], tz: string): Bar[] {
 
 const LANE = 17;
 const DAYNUM = 25;
+/** höchstens so viele Termine je Tag im Monat, der Rest als „+n“ neben der Tageszahl */
+const MAX_LANES = 3;
 
 function MonthGrid({
   anchor,
@@ -436,14 +438,16 @@ function MonthGrid({
       const nav = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
       const avail = window.innerHeight - top - nav - 24;
       const wide = window.innerWidth >= 760;
-      const h = (wide ? avail : avail * 0.86) - 26;
-      setRowH(Math.max(wide ? 96 : 74, Math.floor(h / weeks.length)));
+      // Platz für Tageszahl + 3 Termine; am Handy nicht höher als nötig, aber der ganze Monat bleibt auf einem Bildschirm
+      const need = DAYNUM + MAX_LANES * LANE + 6;
+      const fit = Math.floor((avail - 26) / weeks.length);
+      setRowH(wide ? Math.max(96, fit) : Math.max(64, Math.min(fit, need + 6)));
     };
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, [weeks.length]);
-  const maxLanes = Math.max(1, Math.floor((rowH - DAYNUM - 4) / LANE));
+  const maxLanes = Math.max(1, Math.min(MAX_LANES, Math.floor((rowH - DAYNUM - 4) / LANE)));
   const swipe = useRef<{ x: number; y: number } | null>(null);
   return (
     <div
@@ -470,12 +474,7 @@ function MonthGrid({
         const bars = weekBars(week, events, tz);
         // je Tag: wie viele Termine, und passen sie alle?
         const count = week.map((_, c) => bars.filter((b) => b.s <= c && b.s + b.n > c).length);
-        const over = count.map((n) => n > maxLanes);
-        const visible = bars.filter((b) => {
-          let limit = maxLanes;
-          for (let c = b.s; c < b.s + b.n; c++) if (over[c]) limit = maxLanes - 1;
-          return b.lane < limit;
-        });
+        const visible = bars.filter((b) => b.lane < maxLanes);
         const hidden = week.map((_, c) => count[c] - visible.filter((b) => b.s <= c && b.s + b.n > c).length);
         return (
           <div key={week[0]} className="cm-week" style={{ height: rowH, '--lane': `${LANE}px`, '--daynum': `${DAYNUM}px` } as CSSProperties}>
@@ -491,6 +490,7 @@ function MonthGrid({
                   aria-pressed={d === selDay}
                 >
                   <span className="cm-num">{parseDate(d).d}</span>
+                  {hidden[i] > 0 && <span className="cm-more">+{hidden[i]}</span>}
                 </button>
               ))}
             </div>
@@ -498,19 +498,12 @@ function MonthGrid({
               {visible.map((b) => (
                 <span
                   key={b.e.key}
-                  className={`cm-bar${b.multi ? ' multi' : ''}${b.cutL ? ' cut-l' : ''}${b.cutR ? ' cut-r' : ''}${b.e.busyOnly ? ' busy' : ''}`}
+                  className={`cm-bar${b.cutL ? ' cut-l' : ''}${b.cutR ? ' cut-r' : ''}${b.e.busyOnly ? ' busy' : ''}`}
                   style={{ gridColumn: `${b.s + 1} / span ${b.n}`, gridRow: b.lane + 1, '--pc': colorOf(b.e) } as CSSProperties}
                 >
                   {b.e.title}
                 </span>
               ))}
-              {hidden.map((n, c) =>
-                n > 0 ? (
-                  <span key={`more-${c}`} className="cm-more" style={{ gridColumn: c + 1, gridRow: maxLanes }}>
-                    +{n}
-                  </span>
-                ) : null,
-              )}
             </div>
           </div>
         );
