@@ -2,11 +2,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { check, assert, shot, waitFor, api } from './lib.mjs';
+import { check, assert, shot, waitFor, api, calView } from './lib.mjs';
 import { PRODUCTS, UNKNOWN_CODE } from './mock.mjs';
 
 const KNOWN = Object.keys(PRODUCTS)[0]; // Hafermilch (Produktdatenbank)
 const CAMERA = Object.keys(PRODUCTS)[1]; // Spaghetti (vor die Handykamera gehalten)
+
+/** kurz warten, bis Abhaken übertragen ist */
+async function calmTrip(p) {
+  await p.waitForTimeout(600);
+}
 
 function isoToday(offset = 0) {
   const d = new Date(Date.now() + offset * 86400000);
@@ -120,13 +125,18 @@ export async function runScenarios(c) {
   await check('Handy-Kamera scannt dauerhaft – Produkt genau einmal', async () => {
     await go(B, '/einkauf');
     await B.getByRole('button', { name: 'Scannen' }).click();
-    await B.locator('.scan-flash-card', { hasText: 'Spaghetti' }).waitFor({ timeout: 20000 });
+    const res = B.locator('.scan-screen .ss-result', { hasText: 'Spaghetti' });
+    await res.waitFor({ timeout: 20000 });
     await B.waitForTimeout(4000); // Code bleibt sichtbar → darf nicht erneut zählen
     await shot(B, 'handy-kamera-scan');
     const items = (await shoppingItems(B)).filter((i) => i.name.includes('Spaghetti') && i.status === 'open');
     assert(items.length === 1 && (items[0].qty ?? 1) === 1, `Spaghetti: ${JSON.stringify(items.map((i) => i.qty))}`);
-    await B.keyboard.press('Escape');
-    await B.locator('.sheet').first().waitFor({ state: 'detached', timeout: 4000 }).catch(() => undefined);
+    // Menge direkt im Ergebnisfeld erhöhen
+    await res.getByRole('button', { name: 'Mehr' }).click();
+    await waitFor(async () => (await shoppingItems(B)).find((i) => i.name.includes('Spaghetti') && i.status === 'open')?.qty === 2, { timeout: 5000, msg: 'Menge nicht 2' });
+    await B.getByRole('button', { name: /^Fertig/ }).click();
+    await B.locator('.scan-screen').waitFor({ state: 'detached', timeout: 4000 });
+    assert(B.url().endsWith('/einkauf'), `Fertig hat die Seite verlassen: ${B.url()}`);
   });
 
   await check('Handy hakt ab → verschwindet zeitgleich aus offener Liste am Tablet', async () => {
@@ -618,7 +628,7 @@ export async function runScenarios(c) {
     }
     await shot(A, 'handy-kalender-verbunden');
     await go(W, '/kalender');
-    await W.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(W, 'Liste');
     await W.getByText('Kicker-Abend').first().waitFor({ timeout: 10000 });
     await W.getByText('Zahnarzt').first().waitFor();
     const n = await W.getByText('Hochzeit Lisa').count();
@@ -645,7 +655,7 @@ export async function runScenarios(c) {
     await waitFor(() => mock.state.writes.some((w) => w.startsWith('POST alex@zweisam.example Elternabend')), { msg: 'nicht in Google angelegt' });
     // ändern
     await go(A, '/kalender');
-    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(A, 'Liste');
     await A.getByText('Elternabend').first().click();
     await A.locator('.sheet').last().getByRole('button', { name: 'Bearbeiten' }).click();
     const ed = A.locator('.sheet').last();
@@ -660,11 +670,11 @@ export async function runScenarios(c) {
     ext.end = { dateTime: `${isoToday(5)}T21:00:00+01:00` };
     await api(B, 'POST', '/api/google/sync', {});
     await go(W, '/kalender');
-    await W.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(W, 'Liste');
     await W.getByText('Kicker-Abend (verschoben)').first().waitFor({ timeout: 8000 });
     // löschen
     await go(A, '/kalender');
-    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(A, 'Liste');
     await A.getByText('Elternabend Klasse 3').first().click();
     await A.locator('.sheet').last().getByRole('button', { name: 'Löschen' }).click();
     await A.locator('.sheet', { hasText: 'Termin löschen?' }).getByRole('button', { name: 'Löschen' }).click();
@@ -1309,7 +1319,7 @@ export async function runScenarios(c) {
     const wed = isoToday(2 - dow);
     await api(A, 'POST', '/api/calendar/events', { title: 'Seminar Ostsee', allDay: true, startDate: mon, endDate: wed });
     await go(A, '/kalender');
-    await A.getByRole('button', { name: 'Monat', exact: true }).click();
+    await calView(A, 'Monat');
     const bar = A.locator('.cm-bar', { hasText: 'Seminar Ostsee' });
     await bar.first().waitFor({ timeout: 6000 });
     assert((await bar.count()) === 1, `Balken ${await bar.count()}× statt 1×`);
@@ -1326,13 +1336,13 @@ export async function runScenarios(c) {
     await A.keyboard.press('Escape');
     await A.locator('.sheet').first().waitFor({ state: 'detached', timeout: 4000 }).catch(() => undefined);
     // Woche: Balken oben, Tippen zeigt den Tag
-    await A.getByRole('button', { name: 'Woche', exact: true }).click();
+    await calView(A, 'Woche');
     await A.locator('.tl-topbars .cm-bar', { hasText: 'Seminar Ostsee' }).click();
     const ds = A.locator('.sheet').last();
     await ds.getByText('Seminar Ostsee').waitFor({ timeout: 4000 });
     await ds.getByRole('button', { name: 'Termin an diesem Tag' }).waitFor();
     await A.keyboard.press('Escape');
-    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(A, 'Liste');
   });
 
   await check('Bereichs-Punkte: neue Aufgabe zeigt Punkt an Aufgaben, Öffnen setzt ihn zurück', async () => {
@@ -1341,6 +1351,34 @@ export async function runScenarios(c) {
     await waitFor(async () => ((await api(A, 'GET', '/api/notifications/unread')).json?.byModule?.tasks ?? 0) > 0, { timeout: 8000, msg: 'kein Hinweis für Aufgaben' });
     await go(A, '/aufgaben');
     await waitFor(async () => ((await api(A, 'GET', '/api/notifications/unread')).json?.byModule?.tasks ?? 0) === 0, { timeout: 8000, msg: 'Aufgaben-Hinweis nicht gelesen' });
+  });
+
+  console.log('\nEinkaufsmodus');
+  await check('Einkauf aufteilen: Kategorien verteilen, jede Person sieht ihren Teil, beenden', async () => {
+    for (const [name, category] of [['Bananen', 'Obst & Gemüse'], ['Mineralwasser', 'Getränke']]) await api(A, 'POST', '/api/shopping', { name, category });
+    await go(A, '/einkauf');
+    await A.getByRole('button', { name: 'Einkaufen', exact: true }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('button', { name: /Aufteilen/ }).click();
+    await sh.getByRole('button', { name: /^Getränke: Sam/ }).click();
+    await sh.getByRole('button', { name: /^Obst & Gemüse: Alex/ }).click();
+    await shot(A, 'handy-einkauf-aufteilen');
+    await sh.getByRole('button', { name: 'Los geht’s' }).click();
+    await A.locator('.trip-bar').waitFor({ timeout: 5000 });
+    await go(B, '/einkauf');
+    await B.locator('.trip-bar').waitFor({ timeout: 6000 });
+    await B.locator('.shop-cat', { hasText: 'Getränke' }).waitFor({ timeout: 4000 });
+    assert((await B.locator('.shop-cat', { hasText: 'Obst & Gemüse' }).count()) === 0, 'Sam sieht Alex’ Kategorie');
+    assert((await A.locator('.shop-cat', { hasText: 'Getränke' }).count()) === 0, 'Alex sieht Sams Kategorie');
+    await shot(B, 'handy-einkauf-meins');
+    await B.locator('.list-item', { hasText: 'Mineralwasser' }).getByRole('checkbox').click();
+    await calmTrip(B);
+    await A.getByRole('button', { name: 'Alles', exact: true }).click();
+    await A.locator('.shop-cat', { hasText: 'Getränke' }).waitFor({ timeout: 4000 }).catch(() => undefined);
+    await A.locator('.trip-bar').getByRole('button', { name: 'Beenden' }).click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Nur beenden' }).click();
+    await A.locator('.trip-bar').waitFor({ state: 'detached', timeout: 5000 });
+    await B.locator('.trip-bar').waitFor({ state: 'detached', timeout: 6000 });
   });
 
   console.log('\nRobustheit');

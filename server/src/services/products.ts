@@ -6,6 +6,7 @@
 import { config } from '../config';
 import { db, json, nowIso } from '../db/db';
 import { uuid } from '../lib/crypto';
+import { emit } from '../lib/bus';
 import { storeFile } from '../lib/files';
 import { getHousehold } from '../lib/settings';
 import { guessCategory, isValidGtin, normalizeName } from '@shared/shopping';
@@ -112,7 +113,9 @@ function parseQuantity(q: string | undefined): { qty: number | null; unit: strin
   return { qty: n, unit: u === 'l' ? 'l' : u };
 }
 
-async function fetchOff(code: string): Promise<OffHit | null> {
+/** `sure` = alle Quellen haben geantwortet (nicht nur Zeitüberschreitung/Netzfehler) */
+async function fetchOff(code: string): Promise<{ hit: OffHit | null; sure: boolean }> {
+  let sure = true;
   for (const base of config.productDb.bases) {
     try {
       const r = await fetch(
@@ -120,7 +123,10 @@ async function fetchOff(code: string): Promise<OffHit | null> {
         { headers: { 'User-Agent': 'Zweisam/1.0 (private Haushalts-App)' }, signal: AbortSignal.timeout(6000) },
       );
       if (r.status === 404) continue;
-      if (!r.ok) continue;
+      if (!r.ok) {
+        sure = false;
+        continue;
+      }
       const j = (await r.json()) as {
         status?: number;
         product?: {
@@ -140,12 +146,12 @@ async function fetchOff(code: string): Promise<OffHit | null> {
       const tags = (p.categories_tags || []).join(' ');
       const cat = OFF_CATEGORY_MAP.find(([re]) => re.test(tags))?.[1] ?? guessCategory(name) ?? 'Sonstiges';
       const brand = p.brands?.split(',')[0]?.trim() || null;
-      return { name, brand, category: cat, ...parseQuantity(p.quantity), imageUrl: p.image_front_small_url || null, source: new URL(base).hostname };
+      return { hit: { name, brand, category: cat, ...parseQuantity(p.quantity), imageUrl: p.image_front_small_url || null, source: new URL(base).hostname }, sure: true };
     } catch {
-      /* nächste Quelle */
+      sure = false; // nächste Quelle
     }
   }
-  return null;
+  return { hit: null, sure };
 }
 
 async function fetchImage(url: string | null): Promise<string | null> {
@@ -177,22 +183,37 @@ export async function resolveBarcode(code: string): Promise<{ product: ProductRo
     if (!cached.found) return { product: null };
     hit = json<OffHit | null>(cached.data, null);
   } else {
-    hit = await fetchOff(code);
-    db()
-      .prepare('INSERT INTO barcode_cache (barcode, found, data, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(barcode) DO UPDATE SET found = excluded.found, data = excluded.data, checked_at = excluded.checked_at')
-      .run(code, hit ? 1 : 0, hit ? JSON.stringify(hit) : null, nowIso());
+    const r = await fetchOff(code);
+    hit = r.hit;
+    // nur sichere Ergebnisse merken – bei Netzproblemen beim nächsten Scan erneut fragen
+    if (hit || r.sure)
+      db()
+        .prepare('INSERT INTO barcode_cache (barcode, found, data, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(barcode) DO UPDATE SET found = excluded.found, data = excluded.data, checked_at = excluded.checked_at')
+        .run(code, hit ? 1 : 0, hit ? JSON.stringify(hit) : null, nowIso());
   }
   if (!hit) return { product: null };
   const again = productByBarcode(code); // parallel angelegt?
   if (again) return { product: again };
-  const image = await fetchImage(hit.imageUrl);
   const id = uuid();
   const now = nowIso();
   db()
     .prepare(
       `INSERT OR IGNORE INTO products (id, barcode, name, brand, category, unit, qty, image_file, source, times_bought, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'off', 0, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'off', 0, ?, ?)`,
     )
-    .run(id, code, hit.name, hit.brand, hit.category, hit.unit, hit.qty, image, now, now);
+    .run(id, code, hit.name, hit.brand, hit.category, hit.unit, hit.qty, now, now);
+  // Produktbild im Hintergrund – die Antwort auf den Scan wartet nicht darauf
+  const imageUrl = hit.imageUrl;
+  if (imageUrl)
+    void fetchImage(imageUrl)
+      .then((image) => {
+        if (!image) return;
+        const p = productByBarcode(code);
+        if (!p || p.image_file) return;
+        db().prepare('UPDATE products SET image_file = ? WHERE id = ?').run(image, p.id);
+        db().prepare('UPDATE shopping_items SET image_file = ? WHERE product_id = ? AND image_file IS NULL AND deleted_at IS NULL').run(image, p.id);
+        emit(['shopping', 'products']);
+      })
+      .catch(() => undefined);
   return { product: productByBarcode(code) ?? null, source: hit.source };
 }

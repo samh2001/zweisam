@@ -124,3 +124,26 @@ export function formatQty(qty: number | null, unit: string | null): string {
   if (!unit || unit === 'Stk') return unit === 'Stk' || qty !== 1 ? `${q}×` : '';
   return `${q} ${unit}`;
 }
+
+/**
+ * Einkauf aufteilen: Kategorien bleiben in Laden-Reihenfolge, die erste Person bekommt den vorderen Block,
+ * die zweite den Rest – so, dass beide ungefähr gleich viele Artikel haben (kurze Wege im Laden).
+ */
+export function autoSplit(groups: Array<[string, number]>, a: string, b: string): Record<string, string> {
+  const total = groups.reduce((n, [, c]) => n + c, 0);
+  const out: Record<string, string> = {};
+  let acc = 0;
+  let best = 0;
+  let bestDiff = Infinity;
+  // Schnittstelle suchen, an der beide Hälften am gleichsten sind
+  for (let i = 0; i <= groups.length; i++) {
+    const diff = Math.abs(total - 2 * acc);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = i;
+    }
+    if (i < groups.length) acc += groups[i][1];
+  }
+  groups.forEach(([cat], i) => (out[cat] = i < best ? a : b));
+  return out;
+}

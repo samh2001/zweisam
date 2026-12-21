@@ -1,5 +1,5 @@
 // Rundgang durch alle Bereiche auf Handy, Wandtablet (quer + hoch) und PC: Layout-Prüfung + Bildschirmfotos.
-import { check, assert, shot, layoutProblems, PC } from './lib.mjs';
+import { check, assert, shot, layoutProblems, PC, calView } from './lib.mjs';
 
 const PAGES = [
   ['/', 'uebersicht'],
@@ -63,7 +63,7 @@ export async function runTour(c) {
   });
   await check('Kalender-Woche am Handy: Tage bleiben beim Scrollen oben stehen', async () => {
     await A.goto(A.url().replace(/^(https?:\/\/[^/]+).*$/, '$1') + '/kalender');
-    await A.getByRole('button', { name: 'Woche', exact: true }).click();
+    await calView(A, 'Woche');
     const sc = A.locator('.tl-scroll');
     await sc.waitFor({ timeout: 5000 });
     await sc.evaluate((el) => (el.scrollTop = 0));
@@ -76,7 +76,7 @@ export async function runTour(c) {
     assert(head0 && head1 && Math.abs(head0.y - head1.y) < 2, `Tageszeile verschoben: ${head0?.y} → ${head1?.y}`);
     assert(box && box.y + box.height <= 844 - 60, `Woche zu lang: endet bei ${box && box.y + box.height}`);
     await shot(A, 'handy-kalender-woche');
-    await A.getByRole('button', { name: 'Liste', exact: true }).click();
+    await calView(A, 'Liste');
   });
   await check('Wandtablet quer 1280×800: alle Bereiche ohne Überlappung/Überlauf', async () => {
     const pr = await tour(

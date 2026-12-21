@@ -670,4 +670,16 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX nudges_to ON nudges(to_user, created_at);
   CREATE INDEX nudges_from ON nudges(from_user, created_at);
   `,
+  // 13: Einkaufsmodus – gemeinsam oder nach Kategorien aufgeteilt (höchstens einer läuft)
+  `
+  CREATE TABLE shopping_trips (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    split TEXT,
+    started_by TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  CREATE INDEX shopping_trips_open ON shopping_trips(ended_at);
+  `,
 ];

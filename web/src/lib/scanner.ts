@@ -160,6 +160,10 @@ export interface CameraScanner {
   /** Taschenlampe (falls das Handy sie anbietet) */
   torch(on: boolean): Promise<boolean>;
   hasTorch: boolean;
+  /** Zoomstufen, die die Kamera kann (leer = kein Zoom) */
+  zooms: number[];
+  zoom(level: number): Promise<boolean>;
+  zoomLevel: number;
 }
 
 export interface CameraOptions {
@@ -235,7 +239,9 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
   let stream: MediaStream | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const lastSeen = new Map<string, number>();
-  const candidate = { code: '', n: 0 };
+  /** Lesungen je Code: erst die zweite übereinstimmende Lesung zählt (gegen Fehllesungen) */
+  const reads = new Map<string, { n: number; t: number }>();
+  let lastLong = 0;
   let frame = 0;
 
   const stop = () => {
@@ -244,7 +250,7 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
     stream?.getTracks().forEach((t) => t.stop());
     o.video.srcObject = null;
   };
-  const dead: CameraScanner = { stop, snap: async () => [], torch: async () => false, hasTorch: false };
+  const dead: CameraScanner = { stop, snap: async () => [], torch: async () => false, hasTorch: false, zooms: [], zoom: async () => false, zoomLevel: 1 };
 
   // Erkennung parallel zur Kamera laden – spart beim ersten Öffnen spürbar Zeit
   const detP = getDetector();
@@ -276,7 +282,13 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
   const caps = (track.getCapabilities?.() ?? {}) as Record<string, unknown> & { focusMode?: string[]; zoom?: { min: number; max: number }; torch?: boolean };
   const adv: Record<string, unknown> = {};
   if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
-  if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5));
+  const zooms = caps.zoom && caps.zoom.max >= 1.5 ? [1, 1.5, 2, 3].filter((z) => z >= caps.zoom!.min && z <= caps.zoom!.max) : [];
+  const savedZoom = Number(localStorage.getItem('zw.camzoom')) || 1.5;
+  let zoomLevel = 1;
+  if (zooms.length) {
+    zoomLevel = zooms.includes(savedZoom) ? savedZoom : zooms.reduce((a, b) => (Math.abs(b - 1.5) < Math.abs(a - 1.5) ? b : a));
+    adv.zoom = zoomLevel;
+  }
   if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] } as MediaTrackConstraints).catch(() => undefined);
 
   o.video.srcObject = stream;
@@ -293,32 +305,32 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
   }
 
   const cooldownMs = (o.cooldown ?? 3) * 1000;
-  const handle = (codes: string[]) => {
+  const handle = (codes: string[], sure = false) => {
     const now = performance.now();
+    if (codes.some((c) => c.length >= 12)) lastLong = now;
     for (const code of codes) {
+      // kurzer Code direkt neben einem langen = meist nur ein Teil davon gelesen
+      if (code.length === 8 && now - lastLong < 1500 && !codes.every((c) => c.length === 8)) continue;
       o.onSeen?.(code);
+      const r = reads.get(code);
+      const n = r && now - r.t < 1500 ? r.n + 1 : 1;
+      reads.set(code, { n, t: now });
+      // jeder Code muss zweimal kurz hintereinander gleich gelesen werden (Foto/Auslöser: einmal reicht)
+      if (n < 2 && !sure) continue;
       const prev = lastSeen.get(code);
       lastSeen.set(code, now);
-      // Nicht-EAN-Codes zur Sicherheit zweimal hintereinander lesen
-      const strict = !/^\d{8}$|^\d{12,14}$/.test(code);
-      if (strict) {
-        if (candidate.code === code) candidate.n++;
-        else Object.assign(candidate, { code, n: 1 });
-        if (candidate.n < 2) {
-          lastSeen.delete(code);
-          continue;
-        }
-      }
       if (prev === undefined || now - prev > cooldownMs) o.onScan(code);
     }
+    if (reads.size > 40) for (const [k, v] of reads) if (now - v.t > 3000) reads.delete(k);
   };
   const v = o.video as VideoWithFrames;
   const tick = async () => {
     if (stopped) return;
     try {
       if (v.readyState >= 2 && !document.hidden && v.videoWidth) {
-        // abwechselnd ganzes Bild und vergrößerte Mitte – findet auch kleine/entfernte Codes
-        const src = frame++ % 2 ? crop(v, v.videoWidth, v.videoHeight, { w: 0.7, h: 0.45 }, 960) : v;
+        // abwechselnd ganzes Bild, Mitte in voller Auflösung und breiter Streifen – findet auch kleine/entfernte Codes
+        const k = frame++ % 3;
+        const src = k === 0 ? v : k === 1 ? crop(v, v.videoWidth, v.videoHeight, { w: 0.6, h: 0.4 }, 1280) : crop(v, v.videoWidth, v.videoHeight, { w: 0.92, h: 0.3 }, 1600);
         const res = await detector.detect(src);
         handle([...new Set(res.map((r) => r.rawValue.trim()).filter(plausible))]);
       }
@@ -354,10 +366,19 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
     }
     if (codes.length) {
       lastSeen.clear();
-      Object.assign(candidate, { code: codes[0], n: 1 });
-      handle(codes);
+      handle(codes, true);
     }
     return codes;
+  };
+  const zoom = async (level: number) => {
+    try {
+      await track.applyConstraints({ advanced: [{ zoom: level } as unknown as MediaTrackConstraintSet] });
+      localStorage.setItem('zw.camzoom', String(level));
+      scanner.zoomLevel = level;
+      return true;
+    } catch {
+      return false;
+    }
   };
   const torch = async (on: boolean) => {
     try {
@@ -367,5 +388,6 @@ export async function startCamera(o: CameraOptions): Promise<CameraScanner> {
       return false;
     }
   };
-  return { stop, snap, torch, hasTorch: !!caps.torch };
+  const scanner: CameraScanner = { stop, snap, torch, hasTorch: !!caps.torch, zooms, zoom, zoomLevel };
+  return scanner;
 }

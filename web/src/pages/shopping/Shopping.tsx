@@ -1,8 +1,8 @@
 /** Einkaufsliste: Schnelleingabe mit Vorschlägen, Kategorien, Abhaken, Scannen (Kamera dauerhaft), unbekannte Barcodes. */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Product, ScanResult, ShoppingItem, UnknownScan } from '@shared/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Person, Product, ShoppingItem, ShoppingTrip, UnknownScan } from '@shared/types';
 import { SHOPPING_CATEGORIES } from '@shared/settings';
-import { formatQty, guessCategory, parseQuickInput, UNITS } from '@shared/shopping';
+import { autoSplit, formatQty, guessCategory, parseQuickInput, UNITS } from '@shared/shopping';
 import { act } from '../../lib/actions';
 import { fileUrl, get, uuid } from '../../lib/api';
 import { addToList, patchInList, removeFromList, useApi } from '../../lib/query';
@@ -10,12 +10,13 @@ import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { ago } from '../../lib/format';
 import { buzz, burst, confetti, sfx } from '../../lib/fx';
-import { decodeImage, startCamera, startHidScanner, listCameras, type CameraScanner } from '../../lib/scanner';
+import { startHidScanner } from '../../lib/scanner';
 import { PageHead, useModules, useOutbox } from '../../shell/Shell';
 import { LIST_ID, ShareButton, ShareSheet, type RefTarget } from '../chat/share';
-import { AssignSheet, onScanResult, submitScan, useInlineScanResults } from '../../shell/ScanHost';
+import { AssignSheet, submitScan } from '../../shell/ScanHost';
+import { ScanScreen } from './ScanScreen';
 import { Icon } from '../../ui/icons';
-import { Button, Empty, Field, IconButton, Menu, Popover, Sheet, Skeleton, confirmDialog, useLongPress, NumInput } from '../../ui/kit';
+import { Avatar, Button, Empty, Field, IconButton, Menu, Popover, Segmented, Sheet, Skeleton, chooseDialog, confirmDialog, useLongPress, NumInput } from '../../ui/kit';
 import { PhotoField } from '../../ui/PhotoField';
 import { Fab } from '../../ui/Fab';
 import { useNewParam } from '../../lib/deeplink';
@@ -37,6 +38,11 @@ export default function Shopping() {
   const [edit, setEdit] = useState<ShoppingItem | null>(null);
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const closeScan = useCallback(() => setScanOpen(false), []);
+  const tripQ = useApi<{ trip: ShoppingTrip | null }>(['shopping', 'trip'], '/api/shopping/trip');
+  const trip = tripQ.data?.trip ?? null;
+  const [tripSetup, setTripSetup] = useState<'start' | 'edit' | null>(null);
+  const [tripView, setTripView] = useState<'mine' | 'all'>('mine');
   const [assign, setAssign] = useState<{ scanId: string; barcode: string } | null>(null);
   const [productsOpen, setProductsOpen] = useState(false);
   const [share, setShare] = useState<RefTarget | null>(null);
@@ -66,12 +72,41 @@ export default function Shopping() {
     return [...m.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
   }, [open, cats]);
 
+  // Einkaufsmodus: wer hat welche Kategorie, Fortschritt seit Start
+  const myId = me.user?.id ?? null;
+  const split = trip?.mode === 'split';
+  const ownerOf = (cat: string) => (split ? (trip!.split[cat] ?? null) : null);
+  const mineOnly = split && tripView === 'mine' && !!myId;
+  const shownGroups = mineOnly ? grouped.filter(([c]) => !ownerOf(c) || ownerOf(c) === myId) : grouped;
+  const tripDone = trip ? done.filter((i) => (i.doneAt ?? '') >= trip.startedAt) : [];
+  const countFor = (list: ShoppingItem[]) => (mineOnly ? list.filter((i) => { const o = ownerOf(cats.includes(i.category) ? i.category : 'Sonstiges'); return !o || o === myId; }).length : list.length);
+  const tripOpenN = countFor(open);
+  const tripDoneN = countFor(tripDone);
+  useWakeLock(!!trip && !isWall);
+
+  const endTrip = async () => {
+    const v = await chooseDialog({
+      title: 'Einkauf beenden?',
+      choices: [
+        ...(done.length ? [{ value: 'clear', label: 'Beenden + Abgehakte entfernen', variant: 'primary' as const }] : []),
+        { value: 'end', label: 'Nur beenden', variant: done.length ? undefined : ('primary' as const) },
+      ],
+    });
+    if (!v) return;
+    await act('POST', '/api/shopping/trip/end', {}, { topics: ['shopping'], label: 'Einkauf beenden', silent: true });
+    if (v === 'clear') await clearDone();
+  };
+
   const check = async (i: ShoppingItem, doneNow: boolean) => {
     buzz(10);
     if (doneNow) {
       burst('sparkle', null, 8);
       sfx.pop();
       if (open.length === 1 && open[0].id === i.id) setTimeout(() => confetti({ count: 120 }), 200);
+      else if (mineOnly && tripOpenN === 1 && countFor([i]) === 1) {
+        setTimeout(() => confetti({ count: 90 }), 200);
+        toast('Dein Teil ist geschafft');
+      }
     }
     patchInList<ShoppingItem>(KEY, i.id, { status: doneNow ? 'done' : 'open', doneAt: doneNow ? new Date().toISOString() : null, doneBy: acting });
     const r = await act('POST', `/api/shopping/${i.id}/check`, { done: doneNow }, { topics: ['shopping', 'products'], label: `„${i.name}“ ${doneNow ? 'abhaken' : 'zurück'}`, queue: true });
@@ -95,8 +130,15 @@ export default function Shopping() {
         sub={open.length ? `${open.length} offen` : undefined}
         actions={
           <>
+            {!trip && open.length > 0 && !hidden('shopping.trip') && (
+              <Button size="small" variant="soft" icon="shopping-basket" onClick={() => setTripSetup('start')}>
+                Einkaufen
+              </Button>
+            )}
             <Menu
               items={[
+                { label: 'Einkauf aufteilen', icon: 'shuffle', onClick: () => setTripSetup('edit'), hidden: !trip || me.members.length < 2 },
+                { label: 'Einkauf beenden', icon: 'x-circle', onClick: () => void endTrip(), hidden: !trip },
                 { label: 'Im Chat teilen', icon: 'share-chat', onClick: () => setShare({ type: 'list', id: LIST_ID }), hidden: !canShare },
                 { label: 'Erledigte entfernen', icon: 'trash-2', onClick: () => void clearDone(), hidden: !done.length },
                 { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true), hidden: hidden('shopping.products') },
@@ -105,7 +147,18 @@ export default function Shopping() {
           </>
         }
       />
-      <div className="col" style={{ gap: 12 }}>
+      <div className={`col${trip ? ' shop-trip' : ''}`} style={{ gap: 12 }}>
+        {trip && (
+          <TripBar
+            trip={trip}
+            members={me.members}
+            openN={tripOpenN}
+            doneN={tripDoneN}
+            view={tripView}
+            onView={setTripView}
+            onEnd={() => void endTrip()}
+          />
+        )}
         <QuickAdd categories={cats} onScan={hidden('shopping.scan') ? undefined : () => setScanOpen(true)} />
         {(unknown.data?.length ?? 0) > 0 && (
           <div className="card tinted">
@@ -155,9 +208,17 @@ export default function Shopping() {
             Oben eintippen oder einen Barcode scannen.
           </Empty>
         )}
-        {grouped.map(([cat, items]) => (
+        {mineOnly && grouped.length > 0 && !shownGroups.length && (
+          <Empty icon="party-popper" title="Dein Teil ist geschafft">
+            {open.length} Artikel hat noch die andere Person.
+          </Empty>
+        )}
+        {shownGroups.map(([cat, items]) => (
           <div key={cat} className="shop-cat">
-            <h3>{cat}</h3>
+            <h3>
+              {split && ownerOf(cat) && <Avatar person={me.members.find((m) => m.id === ownerOf(cat))} size="small" />}
+              {cat}
+            </h3>
             <div className="card" style={{ padding: '2px 12px' }}>
               <div className="list">
                 {items.map((i) => (
@@ -195,8 +256,17 @@ export default function Shopping() {
         />
       )}
       {share && <ShareSheet target={share} onClose={() => setShare(null)} />}
-      {scanOpen && <CameraSheet onClose={() => setScanOpen(false)} />}
+      {scanOpen && <ScanScreen onClose={closeScan} />}
       {assign && <AssignSheet scan={assign} onClose={() => setAssign(null)} />}
+      {tripSetup && (
+        <TripSheet
+          edit={tripSetup === 'edit' ? trip : null}
+          members={me.members}
+          me={myId}
+          groups={grouped.map(([c, l]) => [c, l.length] as [string, number])}
+          onClose={() => setTripSetup(null)}
+        />
+      )}
       {productsOpen && <ProductsSheet onClose={() => setProductsOpen(false)} categories={cats} />}
       <Fab
         label="Hinzufügen"
@@ -207,6 +277,177 @@ export default function Shopping() {
         ]}
       />
     </>
+  );
+}
+
+/** Bildschirm bleibt beim Einkaufen an */
+function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    type Lock = { release(): Promise<void> };
+    const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<Lock> } }).wakeLock;
+    if (!wl) return;
+    let lock: Lock | null = null;
+    let off = false;
+    const get = () => {
+      if (document.visibilityState !== 'visible') return;
+      void wl
+        .request('screen')
+        .then((l) => (off ? void l.release() : (lock = l)))
+        .catch(() => undefined);
+    };
+    get();
+    document.addEventListener('visibilitychange', get);
+    return () => {
+      off = true;
+      document.removeEventListener('visibilitychange', get);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [on]);
+}
+
+function TripBar({ trip, members, openN, doneN, view, onView, onEnd }: { trip: ShoppingTrip; members: Person[]; openN: number; doneN: number; view: 'mine' | 'all'; onView: (v: 'mine' | 'all') => void; onEnd: () => void }) {
+  const total = openN + doneN;
+  const pct = total ? Math.round((doneN / total) * 100) : 100;
+  const split = trip.mode === 'split';
+  return (
+    <div className="trip-bar card">
+      <div className="row">
+        <Icon name={split ? 'shuffle' : 'users'} />
+        <div className="grow">
+          <div className="strong">{split ? 'Einkauf aufgeteilt' : 'Gemeinsamer Einkauf'}</div>
+          <div className="small muted num">
+            {doneN} von {total} im Wagen
+          </div>
+        </div>
+        {split && members.length > 1 && (
+          <span className="trip-who">
+            {members.map((m) => (
+              <Avatar key={m.id} person={m} size="small" />
+            ))}
+          </span>
+        )}
+        <Button size="small" onClick={onEnd}>
+          Beenden
+        </Button>
+      </div>
+      <div className="trip-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      {split && (
+        <Segmented<'mine' | 'all'>
+          value={view}
+          onChange={onView}
+          label="Anzeige"
+          options={[
+            { value: 'mine', label: 'Meins' },
+            { value: 'all', label: 'Alles' },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Einkauf starten: zusammen (eine Liste) oder Kategorien auf beide verteilen */
+function TripSheet({ edit, members, me, groups, onClose }: { edit: ShoppingTrip | null; members: Person[]; me: string | null; groups: Array<[string, number]>; onClose: () => void }) {
+  const two = members.length >= 2;
+  const [a, b] = [members.find((m) => m.id === me) ?? members[0], members.find((m) => m.id !== me) ?? members[1]];
+  const [mode, setMode] = useState<ShoppingTrip['mode'] | null>(edit ? 'split' : two ? null : 'together');
+  const [split, setSplit] = useState<Record<string, string>>(() => {
+    const auto = two ? autoSplit(groups, a.id, b.id) : {};
+    return edit ? { ...auto, ...edit.split } : auto;
+  });
+  const [busy, setBusy] = useState(false);
+  const sum = (uid: string) => groups.reduce((n, [c, k]) => n + (split[c] === uid ? k : 0), 0);
+  const go = async (m: ShoppingTrip['mode']) => {
+    setBusy(true);
+    const r = edit
+      ? await act('PATCH', '/api/shopping/trip', { mode: m, split }, { topics: ['shopping'], label: 'Aufteilung ändern', silent: true })
+      : await act('POST', '/api/shopping/trip', { mode: m, split: m === 'split' ? split : undefined }, { topics: ['shopping'], label: 'Einkauf starten', silent: true });
+    setBusy(false);
+    if (r.ok) onClose();
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={edit ? 'Einkauf aufteilen' : 'Einkaufen'}
+      footer={
+        mode === 'split' ? (
+          <>
+            <Button onClick={() => (edit ? onClose() : setMode(null))}>{edit ? 'Abbrechen' : 'Zurück'}</Button>
+            <Button variant="primary" loading={busy} onClick={() => void go('split')}>
+              {edit ? 'Speichern' : 'Los geht’s'}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      {mode === null && (
+        <div className="trip-modes">
+          <button type="button" className="trip-mode" onClick={() => void go('together')} disabled={busy}>
+            <span className="trip-mode-ic">
+              <Icon name="users" size={26} />
+            </span>
+            <span className="grow">
+              <span className="strong">Zusammen einkaufen</span>
+              <span className="small muted">Eine gemeinsame Checkliste</span>
+            </span>
+            <Icon name="chevron-right" className="muted" />
+          </button>
+          <button type="button" className="trip-mode" onClick={() => setMode('split')} disabled={busy || !groups.length}>
+            <span className="trip-mode-ic">
+              <Icon name="shuffle" size={26} />
+            </span>
+            <span className="grow">
+              <span className="strong">Aufteilen</span>
+              <span className="small muted">Kategorien auf euch beide verteilen</span>
+            </span>
+            <Icon name="chevron-right" className="muted" />
+          </button>
+        </div>
+      )}
+      {mode === 'together' && !two && (
+        <Button variant="primary" block loading={busy} onClick={() => void go('together')}>
+          Einkauf starten
+        </Button>
+      )}
+      {mode === 'split' && two && (
+        <>
+          <div className="trip-sums">
+            {[a, b].map((p) => (
+              <span key={p.id} className="trip-sum">
+                <Avatar person={p} size="small" />
+                <span className="strong">{p.name.split(' ')[0]}</span>
+                <span className="muted num">{sum(p.id)} Artikel</span>
+              </span>
+            ))}
+          </div>
+          <div className="list trip-split">
+            {groups.map(([cat, n]) => (
+              <div key={cat} className="list-item">
+                <div className="grow">
+                  <div className="strong">{cat}</div>
+                  <div className="small muted num">{n} Artikel</div>
+                </div>
+                <div className="trip-pick" role="group" aria-label={`${cat}: wer?`}>
+                  {[a, b].map((p) => (
+                    <button key={p.id} type="button" className="chip" aria-pressed={split[cat] === p.id} aria-label={`${cat}: ${p.name}`} onClick={() => setSplit({ ...split, [cat]: p.id })}>
+                      <Avatar person={p} size="small" />
+                      {p.name.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <Button variant="ghost" size="small" icon="shuffle" onClick={() => setSplit(autoSplit(groups, a.id, b.id))}>
+            Automatisch verteilen
+          </Button>
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -448,165 +689,6 @@ function ItemSheet({ item, categories, onClose }: { item: ShoppingItem; categori
       <Field label="Foto">
         <PhotoField value={d.image} onChange={(image) => setD({ ...d, image })} />
       </Field>
-    </Sheet>
-  );
-}
-
-/** Kamera-Scan am Handy: dauerhaft aktiv, jedes Produkt genau einmal */
-function CameraSheet({ onClose }: { onClose: () => void }) {
-  const { isWall, wall } = useSession();
-  const video = useRef<HTMLVideoElement>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [hit, setHit] = useState(false);
-  const [recent, setRecent] = useState<ScanResult[]>([]);
-  const [cams, setCams] = useState<Array<{ id: string; label: string }>>([]);
-  const [camId, setCamId] = useState<string | null>(localStorage.getItem('zw.camera'));
-  const camRef = useRef<CameraScanner | null>(null);
-  const [torchOn, setTorchOn] = useState(false);
-  const [hasTorch, setHasTorch] = useState(false);
-  const [snapping, setSnapping] = useState(false);
-  const photoInput = useRef<HTMLInputElement>(null);
-  useInlineScanResults();
-
-  const found = (codes: string[]) => {
-    if (!codes.length) {
-      toast('Kein Barcode erkannt – etwas näher ran oder mehr Licht', { kind: 'error' });
-      return;
-    }
-    setHit(true);
-    setTimeout(() => setHit(false), 400);
-  };
-  const snap = async () => {
-    if (!camRef.current || snapping) return;
-    setSnapping(true);
-    buzz(12);
-    try {
-      found(await camRef.current.snap());
-    } finally {
-      setSnapping(false);
-    }
-  };
-  const fromPhoto = async (f?: File) => {
-    if (!f) return;
-    setSnapping(true);
-    try {
-      const codes = await decodeImage(f);
-      found(codes);
-      for (const c of codes) void submitScan(c, isWall ? 'wall' : 'phone');
-    } catch {
-      toast('Foto konnte nicht gelesen werden', { kind: 'error' });
-    } finally {
-      setSnapping(false);
-    }
-  };
-
-  useEffect(() => onScanResult((r) => setRecent((l) => [r, ...l.filter((x) => x.scanId !== r.scanId)].slice(0, 8))), []);
-  // Am Wandtablet mit Dauer-Kamera läuft der Scanner bereits im Hintergrund
-  const background = isWall && !!wall?.scanner.enabled && !!wall.scanner.camera;
-  useEffect(() => {
-    if (!video.current || background) return;
-    let cam: CameraScanner | null = null;
-    let stop = false;
-    void startCamera({
-      video: video.current,
-      cameraId: camId,
-      interval: isWall ? wall?.scanner.interval : 40,
-      cooldown: isWall ? wall?.scanner.cooldown : 3,
-      onScan: (code) => {
-        setHit(true);
-        setTimeout(() => setHit(false), 400);
-        void submitScan(code, isWall ? 'wall' : 'phone');
-      },
-      onError: setErr,
-    }).then((c) => {
-      if (stop) c.stop();
-      else {
-        cam = c;
-        camRef.current = c;
-        setHasTorch(c.hasTorch);
-      }
-      void listCameras().then(setCams);
-    });
-    return () => {
-      stop = true;
-      cam?.stop();
-      camRef.current = null;
-    };
-  }, [camId, isWall, wall, background]);
-
-  return (
-    <Sheet open onClose={onClose} title="Scannen">
-      {background ? (
-        <div className="card tinted row">
-          <span className="live-dot" />
-          <span className="strong">Kamera-Scanner ist bereit – Barcode vor die Kamera halten</span>
-        </div>
-      ) : (
-      <>
-        <div className="camera-box">
-          <video ref={video} muted playsInline />
-          <div className={`aim${hit ? ' hit' : ''}`}>
-            <i className="scanline" />
-          </div>
-        </div>
-        <div className="cam-controls">
-          <IconButton
-            icon="flashlight"
-            label={torchOn ? 'Licht aus' : 'Licht an'}
-            className={torchOn ? 'on' : ''}
-            disabled={!hasTorch}
-            onClick={() => void camRef.current?.torch(!torchOn).then((ok) => ok && setTorchOn(!torchOn))}
-          />
-          <button type="button" className={`shutter${snapping ? ' busy' : ''}`} aria-label="Foto aufnehmen und Barcode lesen" onClick={() => void snap()}>
-            <span />
-          </button>
-          <IconButton icon="image" label="Foto aus der Galerie oder Kamera-App" onClick={() => photoInput.current?.click()} />
-          <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => (void fromPhoto(e.target.files?.[0]), (e.target.value = ''))} />
-        </div>
-        <div className="tiny muted center">Hält die Kamera den Code nicht fest? Auslöser tippen – dann wird ein scharfes Foto ausgewertet.</div>
-      </>
-      )}
-      {err && <div className="small" style={{ color: 'var(--danger)' }}>{err}</div>}
-      {cams.length > 1 && (
-        <select
-          className="select"
-          value={camId ?? ''}
-          onChange={(e) => {
-            setCamId(e.target.value || null);
-            if (e.target.value) localStorage.setItem('zw.camera', e.target.value);
-            else localStorage.removeItem('zw.camera');
-          }}
-          aria-label="Kamera"
-        >
-          <option value="">Rückkamera (automatisch)</option>
-          {cams.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      )}
-      {recent.length > 0 && (
-        <div className="list">
-          {recent.map((r) => (
-            <div key={r.scanId} className="list-item" style={{ minHeight: 44 }}>
-              <Icon name={r.result === 'unknown' ? 'help' : r.result === 'ignored' || r.result === 'duplicate' ? 'info' : 'check'} className="muted" />
-              <div className="grow ellipsis">
-                <span className="strong">{r.item?.name ?? r.product?.name ?? r.barcode}</span>
-                <span className="small muted">
-                  {' '}
-                  {r.result === 'added' ? 'hinzugefügt' : r.result === 'incremented' ? '+1' : r.result === 'ignored' ? 'schon auf der Liste' : r.result === 'duplicate' ? 'schon erfasst' : 'unbekannt'}
-                </span>
-              </div>
-              {(r.result === 'added' || r.result === 'incremented') && (
-                <Button size="small" variant="ghost" onClick={() => void act('POST', `/api/scan/${r.scanId}/undo`, {}, { topics: ['shopping', 'scans'], label: 'Rückgängig', ok: 'Rückgängig gemacht' }).then(() => setRecent((l) => l.filter((x) => x.scanId !== r.scanId)))}>
-                  Rückgängig
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
     </Sheet>
   );
 }

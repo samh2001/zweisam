@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 183 Servertests
+npx vitest run                      # 185 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 73/73.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 74/74.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -236,7 +236,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    kräftig; Push mit `strong:true` → `sw.js` `showStrong` meldet die Mitteilung dreimal neu (mehrmals Brummen, bleibt stehen).
    Anfrage: Antwort Ja/Später/Nein → Popup beim Absender bis `POST /:id/seen`. Hinweis-Typ `nudge` (abschaltbar, Ordner
    „Neuigkeiten“), Push respektiert Stumm/Ruhezeit. 12 Stupser je 10 Min.
-9zr. **Kalender neu:** Ansichten Monat (Standard) / Woche / Liste (`zw.calview.v2`; Tagesansicht entfällt, Ausblenden-Schlüssel
+9zr. **Kalender neu:** Ansichten Monat (Standard) / Woche / Liste im Drei-Punkte-Menü (`zw.calview.v2`; Tagesansicht entfällt, Ausblenden-Schlüssel
    `calendar.week`, `calendar.agenda`). Monat `MonthGrid`: große Zellen (Höhe aus Platz gemessen), Termine als Balken je Woche
    (`weekBars` → Spuren, mehrtägig durchgehend + farbig, Überlauf „+n“), Antippen wählt nur den Tag → Liste darunter (`.cm-daylist`),
    erst dort öffnet ein Termin. Woche: Stunden 32 px (`HOUR`), mehrtägige/ganztägige als Balken oben (`.tl-topbars`), Antippen →
@@ -244,6 +244,16 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    **Bereichs-Punkte:** `GET /api/notifications/unread` liefert `byModule` (ohne Neuigkeiten/System/Chat) → Punkte an Leiste/Mehr;
    Bereich öffnen → `POST /api/notifications/read-module`; Hinweise-Seite verlassen → alles gelesen. App sichtbar →
    `clearAllPush()` (alle Mitteilungen + App-Punkt weg). Android-Kopfzeile: erste `.page-head` mit negativem Rand (kein Absacken).
+9zs. **Scanner neu** (`pages/shopping/ScanScreen.tsx`, Vollbild statt Blatt): Rahmen, Zoom (1/1,5/2/3×, `zw.camzoom`), Licht,
+   Kamera wechseln; Ergebnisfeld unten (Suche … → Treffer mit Menge ± und Rückgängig; Unbekannt als Frage im Feld).
+   `scanner.ts`: jeder Code muss 2× gleich gelesen werden (Auslöser/Foto: 1×), EAN-8 neben EAN-13 = Teil-Lesung → verworfen,
+   abwechselnd ganzes Bild / Mitte / Streifen. `ScanHost`: Unbekannt-Abfrage erst nach 1,6 s; kommt vorher (oder bis 12 s danach,
+   solange nichts getippt) ein bekanntes Produkt → Abfrage zu + Scan verworfen. Server: Netzfehler bei der Produktsuche werden
+   nicht mehr als „unbekannt“ gemerkt; Produktbild lädt im Hintergrund (Antwort wartet nicht).
+   **Einkaufsmodus** (Migration 13 `shopping_trips`, `routes/trip.ts`, `GET/POST/PATCH /api/shopping/trip`, `POST …/trip/end`):
+   „Zusammen“ oder „Aufteilen“ (Kategorie → Person, Vorschlag `autoSplit` in `shared/shopping.ts`: Laden-Reihenfolge, gleich viel).
+   `TripBar` mit Fortschritt seit Start, Meins/Alles; Bildschirm bleibt an (Wake Lock); Beenden optional mit „Abgehakte entfernen“.
+   Ausblenden-Schlüssel `shopping.trip`. Kalender-Ansicht in E2E: `calView(page, 'Woche')` aus `e2e/lib.mjs`.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

@@ -219,27 +219,23 @@ export default function Calendar() {
           <>
             <Menu
               items={[
+                ...(
+                  [
+                    { value: 'month', label: 'Monat', icon: 'calendar-days' },
+                    { value: 'week', label: 'Woche', icon: 'grid' },
+                    { value: 'agenda', label: 'Liste', icon: 'list' },
+                  ] as Array<{ value: View; label: string; icon: string }>
+                ).map((o) => ({
+                  label: o.label,
+                  icon: view === o.value ? 'check' : o.icon,
+                  onClick: () => setView(o.value),
+                  hidden: !viewOn(o.value) || !(['week', 'agenda'] as View[]).some(viewOn),
+                })),
                 { label: 'Jetzt synchronisieren', icon: 'refresh', onClick: () => void sync(), hidden: !info.data?.accounts.length },
                 { label: 'Kalender einstellen', icon: 'settings', onClick: () => nav('/einstellungen/kalender') },
               ]}
             />
           </>
-        }
-        tabs={
-          (['week', 'agenda'] as View[]).some(viewOn) && (
-            <Segmented<View>
-              value={view}
-              onChange={setView}
-              label="Ansicht"
-              options={(
-                [
-                  { value: 'month', label: 'Monat' },
-                  { value: 'week', label: 'Woche' },
-                  { value: 'agenda', label: 'Liste' },
-                ] as Array<{ value: View; label: string }>
-              ).filter((o) => viewOn(o.value))}
-            />
-          )
         }
       />
       {reauth.length > 0 && (

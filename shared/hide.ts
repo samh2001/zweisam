@@ -38,6 +38,7 @@ export const HIDE_AREAS: HideArea[] = [
     features: [
       { key: 'shopping.scan', label: 'Scanner', icon: 'scan' },
       { key: 'shopping.products', label: 'Gemerkte Produkte', icon: 'package' },
+      { key: 'shopping.trip', label: 'Einkaufsmodus', icon: 'shopping-basket' },
     ],
   },
   { module: 'waste', features: [{ key: 'waste.types', label: 'Müllarten', icon: 'trash-2' }] },

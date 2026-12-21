@@ -173,6 +173,16 @@ export interface ScanResult {
   source?: string;
 }
 
+/** Einkaufsmodus: zusammen (eine Liste) oder nach Kategorien aufgeteilt */
+export interface ShoppingTrip {
+  id: string;
+  mode: 'together' | 'split';
+  /** Kategorie → Person (nur beim Aufteilen) */
+  split: Record<string, string>;
+  startedBy: string | null;
+  startedAt: string;
+}
+
 export interface UnknownScan {
   id: string;
   barcode: string;

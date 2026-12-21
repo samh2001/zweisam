@@ -13,6 +13,7 @@ import { authRoutes } from './routes/auth';
 import { systemRoutes } from './routes/system';
 import { taskRoutes } from './routes/tasks';
 import { shoppingRoutes } from './routes/shopping';
+import { tripRoutes } from './routes/trip';
 import { wasteRoutes } from './routes/waste';
 import { mealRoutes } from './routes/meals';
 import { chatRoutes } from './routes/chat';
@@ -155,6 +156,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(settingsRoutes);
   await app.register(taskRoutes);
   await app.register(shoppingRoutes);
+  await app.register(tripRoutes);
   await app.register(wasteRoutes);
   await app.register(mealRoutes);
   await app.register(starRoutes);

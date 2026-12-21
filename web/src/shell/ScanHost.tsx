@@ -47,8 +47,32 @@ function useFlash() {
   );
 }
 
-let unknownOpen: ((r: { scanId: string; barcode: string }) => void) | null = null;
+let unknownOpen: ((r: { scanId: string; barcode: string } | null) => void) | null = null;
 const listeners = new Set<(r: ScanResult) => void>();
+const startListeners = new Set<(barcode: string) => void>();
+/** Seiten sehen, dass ein Code gerade nachgeschlagen wird („Suche …“) */
+export function onScanStart(fn: (barcode: string) => void) {
+  startListeners.add(fn);
+  return () => {
+    startListeners.delete(fn);
+  };
+}
+
+// Unbekannter Code: erst kurz warten – oft war es nur eine Fehllesung und gleich danach kommt das richtige Produkt
+let pendingUnknown: { scanId: string; barcode: string; timer: ReturnType<typeof setTimeout> } | null = null;
+let unknownShownAt = 0;
+/** Person hat in der Abfrage schon etwas eingetippt → nicht mehr automatisch schließen */
+let assignTouched = false;
+const dismissUnknown = (scanId: string) => void act('POST', `/api/scan/${scanId}/dismiss`, {}, { topics: ['scans'], label: 'Scan verwerfen', queue: true, silent: true });
+function knownAfterUnknown() {
+  if (pendingUnknown) {
+    clearTimeout(pendingUnknown.timer);
+    dismissUnknown(pendingUnknown.scanId);
+    pendingUnknown = null;
+  } else if (unknownShownAt && Date.now() - unknownShownAt < 12_000 && !assignTouched) {
+    unknownOpen?.(null);
+  }
+}
 /** Seiten können Scan-Ergebnisse mitlesen (z. B. Liste in der Kamera-Ansicht) */
 export function onScanResult(fn: (r: ScanResult) => void) {
   listeners.add(fn);
@@ -72,6 +96,7 @@ export function useInlineScanResults() {
 /** Einen erkannten Code verarbeiten – genau einmal dank scanId */
 export async function submitScan(barcode: string, source: 'wall' | 'phone', opts: { deliberate?: boolean } = {}) {
   const scanId = uuid();
+  startListeners.forEach((f) => f(barcode));
   const r = await act<ScanResult>('POST', '/api/scan', { scanId, barcode, source, deliberate: opts.deliberate }, { topics: ['shopping', 'scans'], label: `Scan ${barcode}`, queue: true, silent: true });
   if (!r.ok) {
     if (r.queued) {
@@ -92,20 +117,36 @@ export async function submitScan(barcode: string, source: 'wall' | 'phone', opts
     case 'incremented':
       if (soundOn) sounds.beep();
       buzz(20);
-      showFlash({ kind: 'ok', text: name, sub: res.result === 'added' ? 'auf die Liste gesetzt' : `jetzt ${res.item?.qty ?? 2}× auf der Liste` });
+      knownAfterUnknown();
+      if (!inlineResults) showFlash({ kind: 'ok', text: name, sub: res.result === 'added' ? 'auf die Liste gesetzt' : `jetzt ${res.item?.qty ?? 2}× auf der Liste` });
       if (!inlineResults) toast(res.result === 'added' ? `„${name}“ hinzugefügt` : `„${name}“ +1`, { action: { label: 'Rückgängig', run: undo } });
       break;
     case 'ignored':
       if (soundOn) sounds.beep();
-      showFlash({ kind: 'info', text: name, sub: 'steht schon auf der Liste' });
+      knownAfterUnknown();
+      if (!inlineResults) showFlash({ kind: 'info', text: name, sub: 'steht schon auf der Liste' });
       break;
     case 'duplicate':
       break;
     case 'unknown':
       if (soundOn) sounds.unknown();
       buzz(60);
+      // Scan-Ansicht fragt selbst (im Ergebnisfeld) – sonst Abfrage nach kurzer Pause
+      if (inlineResults) break;
       showFlash({ kind: 'unknown', text: 'Unbekanntes Produkt', sub: barcode });
-      unknownOpen?.({ scanId: res.scanId, barcode });
+      if (pendingUnknown) clearTimeout(pendingUnknown.timer);
+      pendingUnknown = {
+        scanId: res.scanId,
+        barcode,
+        timer: setTimeout(() => {
+          const p = pendingUnknown;
+          pendingUnknown = null;
+          if (!p) return;
+          assignTouched = false;
+          unknownShownAt = Date.now();
+          unknownOpen?.({ scanId: p.scanId, barcode: p.barcode });
+        }, 1600),
+      };
       break;
   }
 }
@@ -121,8 +162,15 @@ export function ScanHost() {
   const [camOn, setCamOn] = useState(false);
   soundOn = isWall ? (wall?.scanner.sound ?? true) : true;
 
+  const unknownRef = useRef(unknown);
+  unknownRef.current = unknown;
   useEffect(() => {
-    unknownOpen = (r) => setUnknown(r);
+    unknownOpen = (r) => {
+      // automatisch geschlossen, weil gleich danach ein bekanntes Produkt kam → offenen Scan verwerfen
+      if (!r && unknownRef.current) dismissUnknown(unknownRef.current.scanId);
+      if (!r) unknownShownAt = 0;
+      setUnknown(r);
+    };
     return () => {
       unknownOpen = null;
     };
@@ -237,6 +285,7 @@ export function AssignSheet({ scan, onClose }: { scan: { scanId: string; barcode
           autoFocus
           placeholder="z. B. Hafermilch"
           onChange={(e) => {
+            assignTouched = true;
             setName(e.target.value);
             if (!cat) {
               const g = guessCategory(e.target.value);

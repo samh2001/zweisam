@@ -174,3 +174,9 @@ export function makeEanY4m(code, file) {
   fs.writeFileSync(file, Buffer.concat([head, ...Array(10).fill(frame)]));
   return file;
 }
+
+/** Kalender-Ansicht über das Drei-Punkte-Menü wählen */
+export async function calView(p, name) {
+  await p.locator('.page-head').getByRole('button', { name: 'Mehr', exact: true }).first().click();
+  await p.getByRole('menuitem', { name, exact: true }).click();
+}
