@@ -1,6 +1,6 @@
 /**
  * Verweise im Chat auf Einträge der App (Aufgabe, Termin, Rezept, Einkauf + ganzer Einkaufszettel, Notiz, Countdown,
- * Dokument, Antrag, Buchung, Sparziel, Müllabholung).
+ * Dokument, Antrag, Buchung, Sparziel, Müllabholung, Regel, Ziel).
  * Werden beim Lesen für die betrachtende Person aufgelöst (Privates bleibt privat, Gelöschtes wird als solches gezeigt).
  */
 import { db } from '../db/db';
@@ -9,9 +9,10 @@ import { householdTz } from '../lib/settings';
 import { defOf } from '../routes/office';
 import { diffDays, fmtDate, nextAnnual, todayIn, zonedParts } from '@shared/dates';
 import { formatMoney } from '@shared/money';
+import { progressText } from '@shared/goals';
 import type { ChatRef, ChatRefType } from '@shared/types';
 
-export const REF_TYPES: ChatRefType[] = ['task', 'event', 'dish', 'shopping', 'list', 'pin', 'countdown', 'doc', 'case', 'tx', 'goal', 'waste'];
+export const REF_TYPES: ChatRefType[] = ['task', 'event', 'dish', 'shopping', 'list', 'pin', 'countdown', 'doc', 'case', 'tx', 'goal', 'waste', 'rule', 'aim'];
 /** Einziger Einkaufszettel des Haushalts (Verweis-ID) */
 export const LIST_ID = 'einkauf';
 
@@ -28,6 +29,8 @@ const REF_LABEL: Record<ChatRefType, string> = {
   tx: 'Buchung',
   goal: 'Sparziel',
   waste: 'Müllabholung',
+  rule: 'Regel',
+  aim: 'Ziel',
 };
 export const refLabel = (t: ChatRefType) => REF_LABEL[t];
 
@@ -171,6 +174,21 @@ export function resolveRef(type: ChatRefType, id: string, viewer: string, snapsh
       const days = diffDays(todayIn(householdTz()), date);
       const sub = `${fmtDate(date, { weekday: true, short: true })} · ${inDays(days)}`;
       return { type, id, title: r.name, sub, state: done ? 'done' : 'open', link: '/muell', color: r.color, image: null };
+    }
+    case 'rule': {
+      const r = d.prepare('SELECT title, who, penalty, color, active, deleted_at FROM rules WHERE id = ?').get(id) as
+        | { title: string; who: string; penalty: string | null; color: string; active: number; deleted_at: string | null }
+        | undefined;
+      if (!r || r.deleted_at) return gone(type, id, snapshot || 'Regel');
+      return { type, id, title: r.title, sub: [who(r.who), r.penalty ? `sonst: ${r.penalty}` : null].filter(Boolean).join(' · ') || null, state: r.active ? 'open' : 'done', link: `/regeln?r=${id}`, color: r.color, image: null };
+    }
+    case 'aim': {
+      const r = d.prepare('SELECT title, who, color, until, target, unit, value, done_at, deleted_at FROM life_goals WHERE id = ?').get(id) as
+        | { title: string; who: string; color: string; until: string | null; target: number | null; unit: string | null; value: number; done_at: string | null; deleted_at: string | null }
+        | undefined;
+      if (!r || r.deleted_at) return gone(type, id, snapshot || 'Ziel');
+      const sub = [who(r.who), progressText(r), r.until ? `bis ${fmtDate(r.until, { short: true, year: true })}` : null].filter(Boolean).join(' · ');
+      return { type, id, title: r.title, sub: sub || null, state: r.done_at ? 'done' : 'open', link: `/ziele?z=${id}`, color: r.color, image: null };
     }
     case 'case': {
       const r = d.prepare('SELECT number, title, status, deadline, type_id, type_version FROM cases WHERE id = ?').get(id) as

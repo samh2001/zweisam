@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v6';
+const SHELL = 'zweisam-shell-v7';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -105,8 +105,7 @@ async function showStrong(d) {
 
 async function showGrouped(d) {
   const tag = d.group || d.tag || undefined;
-  const mark = d.emoji ? `${d.emoji} ` : '';
-  const line = d.body ? `${d.title}: ${d.body}` : d.title || '';
+  const line = d.line || d.body || d.title || '';
   let lines = [line];
   let count = 1;
   let buzz = true;
@@ -116,12 +115,13 @@ async function showGrouped(d) {
     if (od && Array.isArray(od.lines)) {
       lines = [line, ...od.lines].slice(0, 5);
       count = (od.count || od.lines.length) + 1;
-      // Chat meldet sich immer, alles andere ergänzt kurz hintereinander still
-      if (tag !== 'chat' && Date.now() - (od.at || 0) < QUIET_MS) buzz = false;
+      // Chat und Sterne melden sich immer, alles andere ergänzt kurz hintereinander still
+      if (tag !== 'chat' && !d.alert && Date.now() - (od.at || 0) < QUIET_MS) buzz = false;
     }
   }
   const many = count > 1;
-  const title = many ? `${mark}${d.area || 'Zweisam'} · ${count} neu` : `${mark}${d.title || 'Zweisam'}`;
+  // oben nur die Kategorie, darunter, was passiert ist
+  const title = many ? `${d.area || 'Zweisam'} · ${count} neu` : d.title || 'Zweisam';
   const body = many ? lines.join('\n') : d.body || '';
   const link = many ? d.areaLink || d.link || '/' : d.link || '/';
   const actions = !many && d.taskId ? [{ action: 'done', title: 'Erledigt' }, { action: 'later', title: 'Morgen' }] : [];

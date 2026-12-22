@@ -26,6 +26,8 @@ const TOPICS: Record<string, string[][]> = {
   waste: [['waste'], ['dash']],
   meals: [['meals'], ['dishes'], ['chat', 'list'], ['trash']],
   stars: [['stars']],
+  rules: [['rules'], ['chat', 'list'], ['trash']],
+  goals: [['goals'], ['chat', 'list'], ['trash']],
   cases: [['cases'], ['activity'], ['chat', 'list'], ['trash']],
   forms: [['forms']],
   finance: [['finance'], ['trash']],

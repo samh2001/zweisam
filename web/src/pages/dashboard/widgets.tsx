@@ -6,6 +6,7 @@ import type { WidgetConfig, WidgetSize } from '@shared/widgets';
 import { SIZES, WIDGETS } from '@shared/widgets';
 import { MODULE_LOOK } from '@shared/settings';
 import { WEEKDAYS_SHORT, addDays, fmtDate, isoWeekday, startOfMonth, endOfMonth, zonedParts } from '@shared/dates';
+import { progressText } from '@shared/goals';
 import { act } from '../../lib/actions';
 import { uuid } from '../../lib/api';
 import { useApi } from '../../lib/query';
@@ -13,7 +14,7 @@ import { useSession } from '../../lib/session';
 import { dayLabel, greeting, greetingEmoji, householdTz, money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { Glyph, useEmojiText } from '../../ui/Glyph';
-import { Avatar, Button, IconButton } from '../../ui/kit';
+import { Avatar, Button, IconButton, Progress } from '../../ui/kit';
 import { eventColor, eventTime, useCalendarInfo, useCategories, useEvents } from '../calendar/Calendar';
 import { completeTask } from '../tasks/Tasks';
 import { Bin, markWaste, useWaste } from '../waste/Waste';
@@ -22,6 +23,10 @@ import { GiveSheet, StarIcon, useStars } from '../stars/Stars';
 import { useCases } from '../office/Office';
 import { countdownText, nextDate, useCountdowns, usePins } from '../board/Board';
 import { useFinVisible, useSummary } from '../finance/fin';
+import { budgetText } from '../finance/Budget';
+import { settleBreak, useRules } from '../rules/Rules';
+import { WhoAvatar } from '../rules/who';
+import { goalWhen, useLifeGoals } from '../goals/Goals';
 import { useOutbox } from '../../shell/Shell';
 
 export interface WidgetProps {
@@ -43,6 +48,9 @@ const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { emoji: string }>> = {
   pins: MODULE_LOOK.board,
   countdowns: { emoji: '🎉' },
   finance: MODULE_LOOK.finance,
+  budget: { emoji: '📊' },
+  rules: MODULE_LOOK.rules,
+  goals: MODULE_LOOK.goals,
 };
 
 function Head({ cfg, to, children }: { cfg: WidgetConfig; to?: string; children?: ReactNode }) {
@@ -610,6 +618,125 @@ export function FinanceWidget({ cfg, rows }: WidgetProps) {
   );
 }
 
+// ---------------------------------------------------------------- Budget
+
+export function BudgetWidget({ cfg, rows }: WidgetProps) {
+  const visible = useFinVisible();
+  const s = useSummary().data;
+  const nav = useNavigate();
+  const hidden = !visible || s?.hidden;
+  const cats = (s?.budgets ?? []).slice().sort((a, b) => b.spent / b.budget - a.spent / a.budget);
+  const total = s?.total ?? null;
+  const t = total ? budgetText(s?.spent ?? 0, total) : null;
+  return (
+    <>
+      <Head cfg={cfg} to="/finanzen" />
+      {hidden ? (
+        <div className="small muted row" style={{ gap: 6 }}>
+          <Icon name="lock" size={16} /> Beträge ausgeblendet
+        </div>
+      ) : s ? (
+        <div className="col click" style={{ gap: 8 }} onClick={() => nav('/finanzen')}>
+          {t && total ? (
+            <div className="col" style={{ gap: 4 }}>
+              <div className={`budget-left${t.over ? ' over' : ''}`}>{money(Math.abs(total - (s.spent ?? 0)))}</div>
+              <Progress value={s.spent ?? 0} max={total} over={t.over} />
+              <div className="tiny muted">
+                {t.over ? 'über' : 'übrig von'} {money(total)}
+              </div>
+            </div>
+          ) : null}
+          {(rows > 1 || !t) &&
+            cats.slice(0, rows > 1 ? (t ? 3 : 4) : 1).map((b) => (
+              <div key={b.categoryId} className="col" style={{ gap: 3 }}>
+                <div className="row tiny">
+                  <span className="grow ellipsis">{b.name}</span>
+                  <span className="muted">{money(b.budget - b.spent)}</span>
+                </div>
+                <Progress value={b.spent} max={b.budget} color={b.color} over={b.spent > b.budget} />
+              </div>
+            ))}
+          {!t && cats.length === 0 && <div className="small muted">Kein Budget</div>}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Regeln
+
+export function RulesWidget({ cfg, rows }: WidgetProps) {
+  const q = useRules();
+  const nav = useNavigate();
+  const { person } = useSession();
+  const due = (q.data?.breaks ?? []).filter((b) => !b.settledAt);
+  const rules = (q.data?.rules ?? []).filter((r) => r.active);
+  const limit = rows * 3 - 1;
+  const dueShown = due.slice(0, limit);
+  return (
+    <>
+      <Head cfg={cfg} to="/regeln" />
+      {q.data && !rules.length && !due.length && <div className="small muted">Keine Regeln</div>}
+      <div className="mini-list cq">
+        {dueShown.map((b) => (
+          <div key={b.id} className="mini-row click" onClick={() => nav(`/regeln?r=${b.ruleId}`)}>
+            <button type="button" className="check small" role="checkbox" aria-checked={false} aria-label={`Strafe „${b.penalty}“ erledigt`} onClick={(e) => (e.stopPropagation(), void settleBreak(b))}>
+              <Icon name="check" size={14} strokeWidth={3} />
+            </button>
+            <span className="grow ellipsis strong">{b.penalty}</span>
+            <span className="mini-who">
+              <Avatar person={person(b.userId)} size="small" />
+            </span>
+          </div>
+        ))}
+        {rules.slice(0, limit - dueShown.length).map((r) => (
+          <div key={r.id} className="mini-row click" onClick={() => nav(`/regeln?r=${r.id}`)}>
+            <Icon name={r.icon} size={18} style={{ color: r.color, flex: 'none' }} />
+            <span className="grow ellipsis">{r.title}</span>
+            <span className="mini-who">
+              <WhoAvatar who={r.who} size="small" />
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Ziele
+
+export function GoalsWidget({ cfg, rows }: WidgetProps) {
+  const q = useLifeGoals();
+  const nav = useNavigate();
+  const { acting, isWall } = useSession();
+  // eigene und gemeinsame Ziele zuerst
+  const mine = (w: string) => (w === 'both' || isWall || w === acting ? 0 : 1);
+  const open = (q.data?.goals ?? []).filter((g) => !g.doneAt).sort((a, b) => mine(a.who) - mine(b.who));
+  return (
+    <>
+      <Head cfg={cfg} to="/ziele" />
+      {q.data && !open.length && <div className="small muted">Keine offenen Ziele</div>}
+      <div className="mini-list cq">
+        {open.slice(0, rows > 1 ? rows * 2 : 1).map((g) => (
+          <div key={g.id} className="mini-row click" onClick={() => nav(`/ziele?z=${g.id}`)}>
+            <Icon name={g.icon} size={18} style={{ color: g.color, flex: 'none' }} />
+            <span className="grow" style={{ minWidth: 0 }}>
+              <span className="ellipsis" style={{ display: 'block' }}>
+                {g.title}
+              </span>
+              {g.target ? <Progress value={g.value} max={g.target} color={g.color} /> : null}
+              {(g.target || g.until) && <span className="tiny muted ellipsis mini-sub">{[progressText(g), goalWhen(g)].filter(Boolean).join(' · ')}</span>}
+            </span>
+            <span className="mini-who">
+              <WhoAvatar who={g.who} size="small" />
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- Zuordnung
 
 export const WIDGET_COMPONENTS: Record<WidgetConfig['type'], (p: WidgetProps) => ReactNode> = {
@@ -625,6 +752,9 @@ export const WIDGET_COMPONENTS: Record<WidgetConfig['type'], (p: WidgetProps) =>
   pins: PinsWidget,
   countdowns: CountdownsWidget,
   finance: FinanceWidget,
+  budget: BudgetWidget,
+  rules: RulesWidget,
+  goals: GoalsWidget,
 };
 
 export function sizeInfo(size: WidgetSize) {

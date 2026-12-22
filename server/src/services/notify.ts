@@ -10,7 +10,7 @@ import { emitTo } from '../lib/bus';
 import { notifyPrefs } from '../lib/settings';
 import { inWindow, nowIn, parseTime, zonedToUtc, addDays } from '@shared/dates';
 import { householdTz } from '../lib/settings';
-import { MODULES, MODULE_LOOK, type ChannelSet, type ModuleKey, type NotifType } from '@shared/settings';
+import { MODULES, type ChannelSet, type ModuleKey, type NotifType } from '@shared/settings';
 import { sendPush } from './push';
 import { sendTemplate, WhatsAppError, whatsappConfigured } from './whatsapp';
 import { integrations } from '../lib/settings';
@@ -138,6 +138,8 @@ export const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   location: 'location',
   partner: 'partner',
   nudge: 'partner',
+  rule: 'rules',
+  goal: 'goals',
 };
 /** Hinweis-Arten je Bereich (für „Bereich geöffnet → gelesen“) */
 export function typesOfModule(m: string): string[] {
@@ -146,11 +148,25 @@ export function typesOfModule(m: string): string[] {
     .map(([t]) => t);
 }
 
-export function pushArea(type: string): { group: string; area: string; emoji: string; areaLink: string } {
+export function pushArea(type: string): { group: string; area: string; areaLink: string } {
   const a = PUSH_AREA[type] ?? 'system';
-  if (a === 'partner') return { group: 'partner', area: 'Neuigkeiten', emoji: '💞', areaLink: '/' };
-  if (a === 'system') return { group: 'system', area: 'Zweisam', emoji: '🏡', areaLink: '/benachrichtigungen' };
-  return { group: a, area: MODULES[a].short, emoji: MODULE_LOOK[a].emoji, areaLink: MODULES[a].path };
+  if (a === 'partner') return { group: 'partner', area: 'Neuigkeiten', areaLink: '/' };
+  if (a === 'system') return { group: 'system', area: type === 'digest' ? 'Tagesübersicht' : 'Zweisam', areaLink: '/benachrichtigungen' };
+  return { group: a, area: MODULES[a].short, areaLink: MODULES[a].path };
+}
+
+/** Bereich zum Link – „Neuigkeiten“ tragen als Überschrift, worum es geht (Aufgaben, Einkauf, Müll …) */
+function areaOfLink(link: string | null): string | null {
+  const m = Object.values(MODULES).find((x) => x.path !== '/' && (link === x.path || link?.startsWith(`${x.path}/`) || link?.startsWith(`${x.path}?`)));
+  return m?.short ?? null;
+}
+
+/**
+ * Mitteilung am Handy: oben nur die Kategorie, darunter, was passiert ist. Keine Emojis.
+ * `line` = Kurzfassung in einer Zeile, wenn mehrere Mitteilungen eines Bereichs zusammenstehen.
+ */
+export function pushText(area: string, title: string, body: string) {
+  return { title: area, area, body: [title, body].filter(Boolean).join('\n'), line: body ? `${title}: ${body}` : title };
 }
 /** Aufgaben-Erinnerung: Knöpfe „Erledigt“ / „Morgen“ direkt in der Mitteilung */
 function pushActions(r: PendingRow): { taskId: string } | null {
@@ -252,16 +268,20 @@ async function deliverGroup(list: PendingRow[]) {
       }
     : contentOf(first, reduce);
   const usedIds = bundled ? ids : [first.id];
+  // Überschrift = Kategorie („Neuigkeiten“ nennen den Bereich, um den es geht)
+  const heading = bundled ? 'Zweisam' : first.type === 'partner' ? (areaOfLink(first.link) ?? pushArea(first.type).area) : pushArea(first.type).area;
 
   if (first.channel === 'push') {
-    const area = bundled ? { group: 'bundle', area: 'Zweisam', emoji: '🏡', areaLink: '/benachrichtigungen' } : pushArea(first.type);
+    const area = bundled ? { group: 'bundle', area: 'Zweisam', areaLink: '/benachrichtigungen' } : pushArea(first.type);
     const task = bundled ? null : pushActions(first);
     const res = await sendPush(first.user_id, {
-      title: c.title,
-      body: c.body,
+      ...pushText(heading, c.title, c.body),
       link: bundled ? '/benachrichtigungen' : first.link,
       tag: area.group,
-      ...area,
+      group: area.group,
+      areaLink: area.areaLink,
+      // Sterne melden sich immer, auch kurz hintereinander
+      ...(first.type === 'star' && !bundled ? { alert: true } : {}),
       ...(task ? { taskId: task.taskId } : {}),
     });
     if (res.ok) setStatus(usedIds, 'sent', null);
@@ -281,7 +301,7 @@ async function deliverGroup(list: PendingRow[]) {
       try {
         const res = isDigest
           ? await sendTemplate(u.phone, w.templateDigest || 'zweisam_tagesuebersicht', [c.body])
-          : await sendTemplate(u.phone, w.templateNotify || 'zweisam_hinweis', [c.title, c.body || '–']);
+          : await sendTemplate(u.phone, w.templateNotify || 'zweisam_hinweis', [heading, [c.title, c.body].filter(Boolean).join(' – ')]);
         setStatus([usedIds[0]], 'sent', null, res.id);
         if (usedIds.length > 1) setStatus(usedIds.slice(1), 'sent', null, null);
       } catch (e) {

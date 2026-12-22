@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 185 Servertests
+npx vitest run                      # 197 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 74/74.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 79/79.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -254,6 +254,21 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    „Zusammen“ oder „Aufteilen“ (Kategorie → Person, Vorschlag `autoSplit` in `shared/shopping.ts`: Laden-Reihenfolge, gleich viel).
    `TripBar` mit Fortschritt seit Start, Meins/Alles; Bildschirm bleibt an (Wake Lock); Beenden optional mit „Abgehakte entfernen“.
    Ausblenden-Schlüssel `shopping.trip`. Kalender-Ansicht in E2E: `calView(page, 'Woche')` aus `e2e/lib.mjs`.
+9zt. **Regeln** (`pages/rules/`, `routes/rules.ts`, Migration 14 `rules`/`rule_breaks`): für eine Person oder beide, Strafe frei oder Schnellwahl.
+   „Nicht eingehalten“ trägt einen Verstoß ein – die Strafe wird als Stand von damals mitgespeichert und bleibt unter „Offene Strafen“,
+   bis sie abgehakt ist (ohne Strafe sofort erledigt).
+   **Ziele** (`pages/goals/`, `routes/goals.ts`, Tabelle `life_goals`; Chat-/Papierkorb-Art heißt `aim`, weil `goal` = Sparziel):
+   optional zählbar (ab Zielwert erreicht), Frist, Erinnerung täglich/wöchentlich/monatlich (`goalReminders` im Scheduler, `remindsOn` in
+   `shared/goals.ts`). `GoalPopupHost` (im Shell) lässt beim Öffnen der App ein Ziel aufpoppen: je Person Aus / 1× am Tag / alle 4 Std. /
+   jedes Mal (`goalPopup`), je Ziel abschaltbar; nicht bei Direktlinks und nicht über offenen Blättern. Gemerkt in `zw.goalPop.<uid>`.
+   **Monatsbudget** gesamt: `meta` `finance.monthBudget` (nicht in den Haushaltsdaten, die ans Wandtablet gehen), `PUT /api/finance/budget`
+   {total, categories}, `summary.total`; Hinweis bei 80 % und beim Überschreiten. UI `pages/finance/Budget.tsx`.
+   Widgets `rules`, `goals`, `budget`. **Termin-Ersteller:** `CalEvent.creator` (lokal `created_by`; Google: `event_tags.created_by`, sonst
+   `cal_events.creator` → Person über die Google-Adresse, sonst nur Name). „Beschäftigt“ verrät ihn nicht.
+   **Mitteilungen:** Titel = Kategorie, darunter was passiert ist (`pushText` in `notify.ts`) – **keine Emojis** in `notify`-Titeln/-Texten.
+   Sterne melden sich immer (`alert`), und kommen beim Öffnen als Feier nach, wenn die App zu war (`Celebrations`, `zw.starSeen.<uid>`).
+9zu. **Scrollen am Handy:** nicht das Dokument, sondern `#main` scrollt (`html.in-app`, < 760 px) – sonst zieht das iPhone die untere Leiste
+   mit. Nie `window.scrollY`/`scrollTo` benutzen, sondern `pageScroller()`/`scrollPageTop()` aus `lib/scroll.ts`.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

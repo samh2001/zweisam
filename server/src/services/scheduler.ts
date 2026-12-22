@@ -17,6 +17,7 @@ import { bookDueRecurring } from '../routes/finance';
 import { eventsBetween, userViewer } from '../routes/calendar';
 import { uuid } from '../lib/crypto';
 import { purgeExpired } from '../routes/trash';
+import { goalReminders } from '../routes/goals';
 import { addDays, nowIn, parseTime, todayIn, zonedToUtc, fmtDate } from '@shared/dates';
 
 const MIN = 60_000;
@@ -56,6 +57,7 @@ export async function tick(now = Date.now()) {
     await step('müll', () => wasteJobs(now));
     await step('termine', () => calendarReminders(now));
     await step('büro', () => runCaseReminders(now));
+    await step('ziele', () => goalReminders(now));
     await step('tagesübersicht', () => digests(now));
     if (tickNo % 10 === 1) await step('fixkosten', () => bookDueRecurring());
     if (now - lastGoogle > 3 * MIN) {
@@ -162,7 +164,7 @@ export function wasteJobs(now = Date.now()) {
         notify({
           userId: u,
           type: 'waste',
-          title: `🗑️ ${when}: ${type.name}`,
+          title: `${when}: ${type.name}`,
           body: `${resp && resp !== 'both' ? (resp === u ? 'Du bist dran' : `${memberName(resp)} ist dran`) : 'Bitte rausstellen'}${p.reason === 'holiday' ? ` · wegen ${p.holiday ?? 'Feiertag'} verschoben` : ''}`,
           link: '/muell',
           dedupe: `waste:${p.typeId}:${p.date}:${s.kind}`,
@@ -191,9 +193,9 @@ export function calendarReminders(now = Date.now()) {
       notify({
         userId: u,
         type: 'calendar',
-        title: `📅 ${e.title}`,
+        title: e.title,
         body: `${e.allDay ? 'Heute' : lead >= 60 * 24 ? fmtDate(nowIn(tz, start).date, { weekday: true }) : lead > 0 ? `In ${lead >= 60 ? `${Math.round(lead / 60)} Std.` : `${lead} Min.`}` : 'Jetzt'} · ${time}${e.location ? ` · ${e.location}` : ''}`,
-        reduced: e.private ? { title: '📅 Termin', body: time } : undefined,
+        reduced: e.private ? { title: 'Termin', body: time } : undefined,
         link: '/kalender',
         dedupe: `cal:${e.key}:${e.start}`,
       });
@@ -213,7 +215,7 @@ export function digestContent(u: string, now = Date.now()): string[] {
     const evs = eventsBetween(userViewer(u), today, today).filter((e) => !e.persons.length || e.persons.includes(u));
     if (evs.length)
       lines.push(
-        `📅 ${evs
+        `Termine: ${evs
           .slice(0, 5)
           .map((e) => (e.allDay ? e.title : `${nowIn(tz, Date.parse(e.start)).time} ${e.title}`))
           .join(', ')}${evs.length > 5 ? ` (+${evs.length - 5})` : ''}`,
@@ -223,7 +225,7 @@ export function digestContent(u: string, now = Date.now()): string[] {
     const data = loadWaste();
     const names = new Map(data.types.map((t) => [t.id, t.name]));
     const ps = pickupsBetween(today, addDays(today, 1), data).filter((p) => !isDone(p.typeId, p.date));
-    if (ps.length) lines.push(`🗑️ ${ps.map((p) => `${p.date === today ? 'heute' : 'morgen'} ${names.get(p.typeId) ?? 'Müll'}`).join(', ')}`);
+    if (ps.length) lines.push(`Müll: ${ps.map((p) => `${p.date === today ? 'heute' : 'morgen'} ${names.get(p.typeId) ?? 'Müll'}`).join(', ')}`);
   }
   if (inc.tasks) {
     const ts = db()
@@ -234,7 +236,7 @@ export function digestContent(u: string, now = Date.now()): string[] {
       .all(today, u, u) as Array<{ title: string; due_date: string }>;
     if (ts.length) {
       const over = ts.filter((t) => t.due_date < today).length;
-      lines.push(`✅ ${ts.length} Aufgabe${ts.length === 1 ? '' : 'n'}${over ? ` (${over} überfällig)` : ''}: ${ts.slice(0, 4).map((t) => t.title).join(', ')}`);
+      lines.push(`${ts.length} Aufgabe${ts.length === 1 ? '' : 'n'}${over ? ` (${over} überfällig)` : ''}: ${ts.slice(0, 4).map((t) => t.title).join(', ')}`);
     }
   }
   if (inc.cases) {
@@ -242,11 +244,11 @@ export function digestContent(u: string, now = Date.now()): string[] {
     const open = rows
       .map(caseDto)
       .filter((c) => c.statusKind !== 'closed' && (c.assignee === u || (!c.assignee && (c.to === u || (c.to === 'both' && c.fromUser !== u)))));
-    if (open.length) lines.push(`📋 ${open.length} offene${open.length === 1 ? 'r Vorgang' : ' Vorgänge'} im Haushaltsbüro`);
+    if (open.length) lines.push(`${open.length} offene${open.length === 1 ? 'r Vorgang' : ' Vorgänge'} im Haushaltsbüro`);
   }
   if (inc.meals) {
     const meals = db().prepare('SELECT title FROM meals WHERE date = ? ORDER BY slot, sort').all(today) as Array<{ title: string }>;
-    if (meals.length) lines.push(`🍝 ${meals.map((m) => m.title).join(', ')}`);
+    if (meals.length) lines.push(`Essen: ${meals.map((m) => m.title).join(', ')}`);
   }
   return lines;
 }
@@ -267,7 +269,7 @@ export function digests(now = Date.now()) {
     notify({
       userId: u,
       type: 'digest',
-      title: `Guten Morgen, ${memberName(u)} ☀️`,
+      title: `Guten Morgen, ${memberName(u)}`,
       body: lines.join(' · '),
       reduced: { title: 'Deine Tagesübersicht', body: `${lines.length} Punkt${lines.length === 1 ? '' : 'e'} für heute – in der App ansehen` },
       link: '/',
@@ -328,7 +330,7 @@ export async function autoBackup(now = Date.now(), force = false) {
 function backupProblem(body: string, date: string) {
   const owners = db().prepare("SELECT id FROM users WHERE role = 'owner' AND disabled = 0").all() as Array<{ id: string }>;
   for (const u of owners.length ? owners : memberIds().map((id) => ({ id })))
-    notify({ userId: u.id, type: 'system', title: '⚠️ Sicherung', body, link: '/einstellungen/daten', dedupe: `backup-fail:${date}`, channels: { push: true }, force: true });
+    notify({ userId: u.id, type: 'system', title: 'Sicherung', body, link: '/einstellungen/daten', dedupe: `backup-fail:${date}`, channels: { push: true }, force: true });
 }
 
 export function cleanup(now = Date.now()) {

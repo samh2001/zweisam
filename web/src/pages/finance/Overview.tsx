@@ -11,6 +11,7 @@ import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
 import { useBalance, useCategories, useReceipts, useSummary } from './fin';
+import { BudgetCard } from './Budget';
 import { SettleSheet, TxRow, TxSheet } from './TxSheet';
 
 type Period = 'month' | 'year';
@@ -91,6 +92,7 @@ export function FinOverview() {
           )}
 
           <Hero d={d} />
+          {period === 'month' && key === nowMonth && !hidden('finance.plan') && <BudgetCard />}
 
           <div className="card fin-wide">
             <div className="fin-card-head">
@@ -105,7 +107,6 @@ export function FinOverview() {
           <div className="col" style={{ gap: 'var(--gap)' }}>
             <FixedCard d={d} />
             {d.incomeByCategory.length > 0 && <IncomeCard d={d} cats={cats.data} />}
-            {period === 'month' && key === nowMonth && !hidden('finance.plan') && <BudgetCard />}
           </div>
 
           {d.largest.length > 0 && (
@@ -410,29 +411,6 @@ function IncomeCard({ d, cats }: { d: FinAnalysis; cats?: FinCategory[] }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function BudgetCard() {
-  const s = useSummary();
-  const budgets = s.data?.budgets ?? [];
-  if (!budgets.length) return null;
-  return (
-    <div className="card col" style={{ gap: 10 }}>
-      <h3>Budgets</h3>
-      {budgets.map((b) => (
-        <div key={b.categoryId} className="col" style={{ gap: 4 }}>
-          <div className="row small">
-            <span className="pdot" style={{ '--pc': b.color } as CSSProperties} />
-            <span className="grow">{b.name}</span>
-            <span className={b.spent > b.budget ? 'strong' : 'muted'}>
-              {money(b.spent)} / {money(b.budget)}
-            </span>
-          </div>
-          <Progress value={b.spent} max={b.budget} color={b.color} over={b.spent > b.budget} />
-        </div>
-      ))}
     </div>
   );
 }

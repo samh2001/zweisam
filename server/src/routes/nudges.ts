@@ -11,7 +11,7 @@ import { uuid } from '../lib/crypto';
 import { badRequest, forbidden, notFound, parse, requireUser } from '../lib/http';
 import { limitFail, limitHit, memberName, partnerOf } from '../lib/auth';
 import { notifyPrefs } from '../lib/settings';
-import { notify, quietUntil } from '../services/notify';
+import { notify, pushText, quietUntil } from '../services/notify';
 import { sendPush } from '../services/push';
 import type { Nudge, NudgeAnswer } from '@shared/types';
 
@@ -39,7 +39,7 @@ const dto = (r: Row): Nudge => ({
   answeredAt: r.answered_at,
 });
 const OPEN_MS = 12 * 3600_000;
-const ANSWER_DE: Record<NudgeAnswer, string> = { yes: 'Ja! 👍', later: 'Später ⏳', no: 'Nein 🙅', seen: 'Gesehen 👀' };
+const ANSWER_DE: Record<NudgeAnswer, string> = { yes: 'Ja', later: 'Später', no: 'Nein', seen: 'Gesehen' };
 
 /** Push nur, wenn gewollt, nicht stummgeschaltet und keine Ruhezeit */
 function pushAllowed(uid: string): boolean {
@@ -93,7 +93,7 @@ export async function nudgeRoutes(app: FastifyInstance) {
     const name = memberName(uid);
     const text = b.text || (b.kind === 'nudge' ? 'Stups!' : '');
     const emoji = b.emoji || (b.kind === 'nudge' ? '👉' : '🙋');
-    const title = b.kind === 'nudge' ? `${emoji} ${name} stupst dich an` : `${emoji} ${name} fragt`;
+    const title = b.kind === 'nudge' ? `${name} stupst dich an` : `${name} fragt`;
     tx(() => {
       db()
         .prepare('INSERT INTO nudges (id, from_user, to_user, kind, emoji, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -104,7 +104,7 @@ export async function nudgeRoutes(app: FastifyInstance) {
     emitTo(to, ['nudges'], { nudge: id });
     emitTo(uid, ['nudges']);
     if (pushAllowed(to))
-      void sendPush(to, { title, body: text, link: `/?stups=${id}`, group: `nudge-${id}`, area: 'Anstupsen', emoji, strong: true }).catch(() => {});
+      void sendPush(to, { ...pushText(b.kind === 'nudge' ? 'Anstupsen' : 'Anfrage', title, text), link: `/?stups=${id}`, group: `nudge-${id}`, strong: true }).catch(() => {});
     return dto(db().prepare('SELECT * FROM nudges WHERE id = ?').get(id) as Row);
   });
 
@@ -123,9 +123,9 @@ export async function nudgeRoutes(app: FastifyInstance) {
     emitTo(uid, ['nudges']);
     if (r.kind === 'request') {
       const title = `${memberName(uid)}: ${ANSWER_DE[answer]}`;
-      const body = `${r.emoji ?? ''} ${r.text}`.trim();
+      const body = r.text;
       notify({ userId: r.from_user, type: 'nudge', title, body, link: '/', dedupe: `nudge-answer:${id}`, channels: { push: false, whatsapp: false } });
-      if (pushAllowed(r.from_user)) void sendPush(r.from_user, { title, body, link: '/', group: `nudge-${id}`, area: 'Anfrage', emoji: r.emoji ?? '🙋' }).catch(() => {});
+      if (pushAllowed(r.from_user)) void sendPush(r.from_user, { ...pushText('Anfrage', title, body), link: '/', group: `nudge-${id}` }).catch(() => {});
     }
     return dto(db().prepare('SELECT * FROM nudges WHERE id = ?').get(id) as Row);
   });

@@ -26,7 +26,7 @@ import {
 } from '../lib/http';
 import { memberIds, memberName } from '../lib/auth';
 import { fileInfo, readFileBuf } from '../lib/files';
-import { getHousehold, householdTz, integrations } from '../lib/settings';
+import { getHousehold, getMeta, householdTz, integrations, setMeta } from '../lib/settings';
 import { logActivity } from '../lib/activity';
 import { partnerDid } from '../services/activity';
 import { notify } from '../services/notify';
@@ -374,6 +374,7 @@ function monthSpendByCategory(month: string): Map<string | null, Cents> {
 
 /** Budget-Hinweis, sobald eine Kategorie im Monat ihr Budget überschreitet (einmal je Monat). */
 function checkBudget(categoryId: string | null, date: string) {
+  checkTotalBudget(date);
   if (!categoryId) return;
   const cat = db().prepare('SELECT * FROM fin_categories WHERE id = ?').get(categoryId) as CatRow | undefined;
   if (!cat?.budget) return;
@@ -389,6 +390,33 @@ function checkBudget(categoryId: string | null, date: string) {
       reduced: { title: 'Budget überschritten', body: `Kategorie „${cat.name}“` },
       link: '/finanzen',
       dedupe: `budget:${categoryId}:${month}`,
+    });
+}
+
+/** Gesamtbudget je Monat (Cent) – null = keins. Liegt in `meta`, damit es nicht mit den Haushaltsdaten ans Wandtablet geht. */
+const BUDGET_KEY = 'finance.monthBudget';
+function totalBudget(): number | null {
+  const n = Number(getMeta(BUDGET_KEY) || 0);
+  return n > 0 ? n : null;
+}
+
+/** Gesamtbudget: einmal je Monat bei 80 % und einmal beim Überschreiten melden */
+function checkTotalBudget(date: string) {
+  const total = totalBudget();
+  const month = date.slice(0, 7);
+  if (!total || month !== todayIn(householdTz()).slice(0, 7)) return;
+  const spent = [...monthSpendByCategory(month).values()].reduce((s, v) => s + v, 0);
+  const level = spent > total ? 'over' : spent >= total * 0.8 ? 'near' : null;
+  if (!level) return;
+  for (const uid of memberIds())
+    notify({
+      userId: uid,
+      type: 'finance',
+      title: level === 'over' ? 'Monatsbudget überschritten' : 'Monatsbudget fast aufgebraucht',
+      body: level === 'over' ? `${formatMoney(spent)} von ${formatMoney(total)} ausgegeben` : `Noch ${formatMoney(total - spent)} von ${formatMoney(total)} übrig`,
+      reduced: { title: level === 'over' ? 'Monatsbudget überschritten' : 'Monatsbudget fast aufgebraucht', body: 'In der App ansehen' },
+      link: '/finanzen',
+      dedupe: `budget:total:${level}:${month}`,
     });
 }
 
@@ -546,7 +574,23 @@ export async function financeRoutes(app: FastifyInstance) {
     const spent = [...byCat.values()].reduce((s, v) => s + v, 0);
     const cats = db().prepare('SELECT * FROM fin_categories WHERE budget IS NOT NULL AND active = 1').all() as CatRow[];
     const budgets = cats.map((c) => ({ categoryId: c.id, name: c.name, color: c.color, budget: c.budget!, spent: byCat.get(c.id) ?? 0 }));
-    return { hidden: false, month, spent, budgets, ...balanceNow() };
+    return { hidden: false, month, spent, total: totalBudget(), budgets, ...balanceNow() };
+  });
+
+  /** Budget festlegen: gesamt je Monat und (freiwillig) je Kategorie; null = kein Budget */
+  app.put('/api/finance/budget', async (req) => {
+    finAccess(req);
+    const zBudget = z.number().int().min(0).max(100_000_000).nullable();
+    const b = parse(z.object({ total: zBudget.optional(), categories: z.record(zId, zBudget).default({}) }), req.body);
+    const known = db().prepare("SELECT id FROM fin_categories WHERE kind = 'expense'").all() as Array<{ id: string }>;
+    for (const id of Object.keys(b.categories)) if (!known.some((k) => k.id === id)) throw badRequest('Unbekannte Kategorie');
+    tx(() => {
+      if (b.total !== undefined) setMeta(BUDGET_KEY, b.total ? String(b.total) : '');
+      for (const [id, v] of Object.entries(b.categories)) db().prepare('UPDATE fin_categories SET budget = ? WHERE id = ?').run(v || null, id);
+      logActivity(req, 'finance', 'budget', 'update', b.total !== undefined ? (b.total ? `Monatsbudget: ${formatMoney(b.total)}` : 'Monatsbudget entfernt') : 'Budgets geändert');
+    })();
+    emit(['finance']);
+    return { ok: true, total: totalBudget() };
   });
 
   // ---------- Kategorien

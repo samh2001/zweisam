@@ -330,9 +330,9 @@ export async function officeRoutes(app: FastifyInstance) {
         notify({
           userId: u,
           type: 'case',
-          title: `Neu im Haushaltsbüro: ${def.name}`,
+          title: `Neu: ${def.name}`,
           body: `${memberName(from)}: ${title}`,
-          reduced: { title: `Neu im Haushaltsbüro: ${def.name}`, body: `von ${memberName(from)}` },
+          reduced: { title: `Neu: ${def.name}`, body: `von ${memberName(from)}` },
           link: `/buero/${id}`,
           dedupe: `case:${id}:new`,
         });
@@ -463,7 +463,7 @@ export async function officeRoutes(app: FastifyInstance) {
           type: 'case',
           title: `Neuer Kommentar: ${cur.title}`,
           body: b.text.slice(0, 200) || 'Anhang',
-          reduced: { title: 'Neuer Kommentar im Haushaltsbüro', body: '' },
+          reduced: { title: 'Neuer Kommentar', body: '' },
           link: `/buero/${id}`,
           dedupe: `case:${id}:comment:${cid}`,
         });

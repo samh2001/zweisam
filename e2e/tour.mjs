@@ -9,6 +9,8 @@ const PAGES = [
   ['/muell', 'muell'],
   ['/essen', 'essen'],
   ['/sterne', 'sterne'],
+  ['/regeln', 'regeln'],
+  ['/ziele', 'ziele'],
   ['/buero', 'buero'],
   ['/finanzen', 'finanzen'],
   ['/finanzen/buchungen', 'finanzen-buchungen'],
@@ -84,6 +86,8 @@ export async function runTour(c) {
       'wand',
       PAGES.filter(([p]) => !p.startsWith('/einstellungen/daten') && p !== '/standort'),
     );
+    const over = await W.locator('.rail').evaluate((el) => el.scrollHeight - el.clientHeight);
+    if (over > 1) pr.push(`Leiste ${over} px zu hoch`);
     assert(pr.length === 0, pr.join('\n'));
   });
   await check('Wandtablet hochkant 800×1280', async () => {

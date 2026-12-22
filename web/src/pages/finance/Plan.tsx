@@ -11,6 +11,7 @@ import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { money, today } from '../../lib/format';
 import { Wizard } from '../../ui/Wizard';
+import { BudgetCard } from './Budget';
 import { Icon, PICKABLE } from '../../ui/icons';
 import { Avatar, Button, COLORS, Chips, Empty, Field, IconButton, IconPick, MoneyInput, PersonPicker, Progress, Segmented, Sheet, Skeleton, Swatches, ToggleRow, confirmDialog } from '../../ui/kit';
 import { useOpenParam } from '../../lib/deeplink';
@@ -209,8 +210,9 @@ export function Budgets() {
   const list = (cats.data ?? []).filter((c) => showAll || c.active);
   return (
     <div className="col" style={{ gap: 12 }}>
+      <BudgetCard totalOnly />
       <div className="row">
-        <span className="small muted">Budgets gelten pro Monat</span>
+        <span className="small muted">Kategorien, pro Monat</span>
         <span className="spacer" />
         <Button size="small" variant="ghost" onClick={() => setShowAll(!showAll)}>
           {showAll ? 'Nur aktive' : 'Alle zeigen'}

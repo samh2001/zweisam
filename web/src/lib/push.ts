@@ -31,6 +31,8 @@ function pushGroupOf(path: string): string | null {
     ['/einkauf', 'shopping'],
     ['/muell', 'waste'],
     ['/sterne', 'stars'],
+    ['/regeln', 'rules'],
+    ['/ziele', 'goals'],
     ['/pinnwand', 'board'],
     ['/chat', 'chat'],
     ['/standort', 'location'],

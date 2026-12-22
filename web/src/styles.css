@@ -1162,8 +1162,14 @@ p {
     height: 23px;
   }
   :root[data-wall] .rail .brand {
-    padding-bottom: 4px;
+    padding: 0 0 2px;
   }
+  /* alle Bereiche passen ohne Scrollen: Zeilen enger, Personen nebeneinander */
+  :root[data-wall] .rail { padding-top: 10px; gap: 2px; }
+  :root[data-wall] .rail a { min-height: 50px; padding: 2px 4px; }
+  :root[data-wall] .rail .person-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  :root[data-wall] .rail .person-switch button { padding: 2px 0; min-width: 0; }
+  :root[data-wall] .rail .person-switch button > :last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 :root[data-wall] .rail a .count-dot {
   position: absolute;
@@ -4816,7 +4822,7 @@ html.draw-open, html.draw-open body { overflow: hidden; }
 .fin-split .fix { background: var(--fin-fix); }
 .fin-split .var { background: var(--fin-var); }
 .fin-split-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-.fin-settle { width: 100%; border: 1px solid var(--line); font: inherit; color: inherit; cursor: pointer; gap: 10px; text-align: left; }
+:is(.fin-settle, .fin-budget-new) { width: 100%; border: 1px solid var(--line); font: inherit; color: inherit; cursor: pointer; gap: 10px; text-align: left; }
 @media (min-width: 1100px) { .fin-grid2 { grid-template-columns: 1fr 1fr; } }
 .wiz-title-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .wiz-title-row .wiz-title { flex: 1; }
@@ -5566,3 +5572,50 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
 .trip-split .list-item { gap: 8px; }
 .trip-pick { display: flex; gap: 6px; flex: none; }
 .trip-pick .chip { padding-left: 4px; }
+
+/* ---------------------------------------------------------------- Handy: nur der Inhalt scrollt, nie das Dokument
+   (sonst zieht das iPhone beim Überscrollen die untere Leiste mit). Abstand oben als eigenes Element statt padding,
+   damit die klebende Kopfzeile wirklich oben sitzt. */
+@media (max-width: 759px) {
+  html.in-app, html.in-app body { height: 100%; min-height: 0; overflow: hidden; }
+  html.in-app .shell { height: 100dvh; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  html.in-app .main { height: 100dvh; padding-top: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+  html.in-app .main::before { content: ''; display: block; flex: none; height: calc(var(--safe-t) + 8px); }
+  html.in-app body.chat-open .main { overflow: hidden; }
+}
+
+/* ---------------------------------------------------------------- Regeln & Ziele */
+.rule-card { display: flex; flex-direction: column; gap: 10px; }
+.rule-card.cancelled { opacity: .6; }
+.rule-main { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.rule-main > .grow { min-width: 0; display: grid; gap: 2px; }
+.rule-title { line-height: 1.3; overflow-wrap: anywhere; }
+.rule-pen { display: flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.rule-pen svg { flex: none; }
+.goal-grid:has(> .rule-card) { grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); }
+.rule-foot .grow { min-width: 0; }
+.rule-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.rule-dues { display: grid; gap: 12px; }
+.rule-due { display: flex; align-items: center; gap: 12px; }
+.rule-due .grow { min-width: 0; overflow-wrap: anywhere; }
+.rule-penalty { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); font-weight: 650; overflow-wrap: anywhere; }
+.rule-penalty svg { flex: none; color: var(--warn); }
+.mini-list.cq { container-type: inline-size; }
+.mini-who { flex: none; display: flex; }
+@container (max-width: 190px) { .mini-who { display: none; } }
+.mini-sub { display: block; }
+.pop-choice { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: left; }
+.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.goal-pop .nudge-card { animation: goal-pop .35s var(--ease, ease) both; }
+.goal-pop .progress { width: 100%; }
+.goal-pop-ico { width: 72px; height: 72px; border-radius: 24px; display: grid; place-items: center; color: var(--pc); background: color-mix(in srgb, var(--pc) 16%, transparent); }
+.goal-pop-title { font-size: 1.35rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.goal-pop-note { color: var(--text-2); white-space: pre-wrap; max-height: 30vh; overflow-y: auto; }
+.goal-pop-foot { justify-content: center; gap: 6px; }
+@keyframes goal-pop { from { opacity: 0; transform: translateY(18px) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .goal-pop .nudge-card { animation: none; } }
+.celebrate-from { max-width: 280px; padding: 10px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-2); font-size: 1rem; font-weight: 600; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.budget-left { font-size: 1.25rem; font-weight: 800; letter-spacing: -.01em; }
+.budget-left.over { color: var(--danger); }
+.budget-cats { display: grid; gap: 8px; }
+.budget-in { width: 130px; flex: none; }

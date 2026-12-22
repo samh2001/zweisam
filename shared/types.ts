@@ -261,7 +261,7 @@ export interface PersonLocation {
   position: { lat: number; lon: number; accuracy: number | null; battery: number | null; charging: boolean | null; at: string } | null;
 }
 
-export type ChatRefType = 'task' | 'event' | 'dish' | 'shopping' | 'list' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'goal' | 'waste';
+export type ChatRefType = 'task' | 'event' | 'dish' | 'shopping' | 'list' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'goal' | 'waste' | 'rule' | 'aim';
 
 /** Verweis im Chat auf einen Eintrag der App – live aufgelöst für den Betrachter */
 export interface ChatRef {
@@ -277,7 +277,7 @@ export interface ChatRef {
 }
 
 /** Papierkorb: Arten gelöschter Einträge */
-export type TrashType = 'task' | 'event' | 'dish' | 'shopping' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'receipt';
+export type TrashType = 'task' | 'event' | 'dish' | 'shopping' | 'pin' | 'countdown' | 'doc' | 'case' | 'tx' | 'receipt' | 'rule' | 'aim';
 
 /** Gelöschter Eintrag im Papierkorb (wiederherstellbar bis zum endgültigen Aufräumen) */
 export interface TrashItem {
@@ -604,6 +604,8 @@ export interface CalEvent {
   category: string | null;
   /** Foto zum Termin (Einladung, Zettel …) */
   photo?: string | null;
+  /** wer den Termin angelegt hat: Person im Haushalt (userId) oder nur ein Name aus Google */
+  creator?: { userId: string | null; name: string | null; at: string | null } | null;
 }
 
 // ---------------------------------------------------------------- Benachrichtigungen
@@ -634,4 +636,66 @@ export interface Nudge {
   answer: NudgeAnswer | null;
   createdAt: string;
   answeredAt: string | null;
+}
+
+// ---------------------------------------------------------------- Regeln
+
+export interface HouseRule {
+  id: string;
+  title: string;
+  note: string | null;
+  icon: string;
+  color: string;
+  /** für wen: Person oder beide */
+  who: string | 'both';
+  /** was passiert, wenn man sich nicht daran hält */
+  penalty: string | null;
+  active: boolean;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+/** Eingetragener Verstoß; die Strafe ist der Stand zum Zeitpunkt des Verstoßes */
+export interface RuleBreak {
+  id: string;
+  ruleId: string;
+  ruleTitle: string;
+  userId: string;
+  date: string;
+  note: string | null;
+  penalty: string | null;
+  /** Strafe erledigt */
+  settledAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------- Ziele
+
+export type GoalRemind = 'off' | 'daily' | 'weekly' | 'monthly';
+/** Wie oft ein Ziel beim Öffnen der App aufpoppt (je Person) */
+export type GoalPopup = 'off' | 'daily' | 'often' | 'always';
+
+export interface LifeGoal {
+  id: string;
+  title: string;
+  note: string | null;
+  icon: string;
+  color: string;
+  who: string | 'both';
+  /** bis wann (optional) */
+  until: string | null;
+  /** zählbares Ziel (z. B. 12 Bücher), sonst null = nur erreicht/nicht erreicht */
+  target: number | null;
+  unit: string | null;
+  value: number;
+  remind: GoalRemind;
+  remindTime: string;
+  /** Wochentag 1–7 (wöchentlich) bzw. Tag im Monat 1–28 (monatlich) */
+  remindDay: number;
+  /** beim Öffnen der App aufpoppen */
+  popup: boolean;
+  doneAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
 }

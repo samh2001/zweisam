@@ -36,6 +36,8 @@ const LINKABLE: Array<{ key: ChatRefType; label: string; part: string; hide?: (o
   { key: 'case', label: 'Antrag', part: 'office.cases' },
   { key: 'tx', label: 'Buchung', part: 'office.finance' },
   { key: 'goal', label: 'Sparziel', part: 'finance.plan' },
+  { key: 'rule', label: 'Regel', part: 'rules' },
+  { key: 'aim', label: 'Ziel', part: 'goals' },
 ];
 
 /** Nach dem Anlegen eines Eintrags die gemerkten Verknüpfungen speichern */

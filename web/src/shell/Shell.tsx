@@ -1,5 +1,5 @@
 /** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { MODULES, MODULE_LOOK, MODULE_ORDER, bottomBar, fullOrder, type ModuleKey } from '@shared/settings';
 import { Mascot } from '../ui/Mascot';
@@ -18,6 +18,9 @@ import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/ki
 import { ScanHost } from './ScanHost';
 import { CompleteHost } from '../pages/tasks/Complete';
 import { NudgeHost } from '../ui/Nudge';
+import { GoalPopupHost } from '../pages/goals/GoalPopupHost';
+import type { Star } from '@shared/types';
+import { scrollPageTop, usePageScroll } from '../lib/scroll';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { reportPosition } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
@@ -64,6 +67,7 @@ export function Shell() {
   const modules = useModules();
   const loc = useLocation();
   useEffect(() => unlockAudio(), []);
+  usePageScroll();
   // App sichtbar → alle Push-Mitteilungen und den Punkt am App-Symbol wegräumen (man ist ja drin)
   useEffect(() => {
     if (isWall) return;
@@ -112,6 +116,7 @@ export function Shell() {
       <ConfirmHost />
       <CompleteHost />
       <NudgeHost />
+      <GoalPopupHost />
       <ScanHost />
       <Celebrations />
       {isWall && <WallHost />}
@@ -464,27 +469,63 @@ function PushPrompt() {
 // ---------------------------------------------------------------- Feiern (Stern, Stempel)
 
 function Celebrations() {
-  const { me, members } = useSession();
+  const { me, members, isWall } = useSession();
+  const hidden = useHidden();
   const [stamp, setStamp] = useState<number | null>(null);
-  const [star, setStar] = useState<{ to: string; n: number; milestone?: string | null } | null>(null);
+  const [star, setStar] = useState<{ id: string; to: string; n: number; milestone?: string | null } | null>(null);
+  const shownStars = useRef(new Set<string>());
   useEffect(
     () =>
       onCelebrate((c) => {
         const s = me.household.stars;
         if (c.kind === 'star') {
+          // App im Hintergrund: nicht ungesehen verpuffen lassen – kommt beim Zurückkehren
+          if (document.visibilityState !== 'visible' && c.to === me.user?.id) return;
+          if (c.id) shownStars.current.add(c.id);
           if (s.confetti) confetti({ stars: true });
           if (c.to && c.to === me.user?.id) setTimeout(() => heartRain(12), 500);
           if (s.sound) sounds.star();
-          setStar({ to: c.to ?? '', n: Date.now(), milestone: c.milestone ?? null });
-          setTimeout(() => setStar(null), c.milestone ? 4200 : 2400);
+          setStar({ id: c.id ?? '', to: c.to ?? '', n: Date.now(), milestone: c.milestone ?? null });
         } else if (c.kind === 'stamp') {
           sounds.stamp();
           setStamp(Date.now());
           setTimeout(() => setStamp(null), 1400);
         }
       }),
-    [me.household.stars],
+    [me.household.stars, me.user?.id],
   );
+  const mineOn = !isWall && !!me.user && !hidden('stars');
+  const q = useApi<{ stars: Star[] }>(['stars', 'all', ''], mineOn ? '/api/stars' : null);
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    const f = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, []);
+  // Sterne, die kamen, während die App zu war: beim Öffnen zeigen (Stand: Zeit des letzten gesehenen Sterns, Server-Uhr)
+  useEffect(() => {
+    if (!mineOn || !q.data || !visible) return;
+    const key = `zw.starSeen.${me.user!.id}`;
+    const seen = localStorage.getItem(key);
+    const mine = q.data.stars.filter((x) => x.toUser === me.user!.id && !x.revokedAt).sort((a, b) => a.givenAt.localeCompare(b.givenAt));
+    const newest = mine[mine.length - 1];
+    localStorage.setItem(key, newest && newest.givenAt > (seen ?? '') ? newest.givenAt : (seen ?? ''));
+    if (seen === null) return;
+    const fresh = mine.filter((x) => x.givenAt > seen && !shownStars.current.has(x.id));
+    if (!fresh.length) return;
+    fresh.forEach((x) => shownStars.current.add(x.id));
+    if (me.household.stars.confetti) confetti({ stars: true });
+    if (me.household.stars.sound) sounds.star();
+    setStar({ id: fresh[fresh.length - 1].id, to: me.user!.id, n: Date.now() });
+  }, [mineOn, q.data, visible, me.user, me.household.stars]);
+  const info = q.data?.stars.find((x) => x.id === star?.id);
+  const why = info ? info.reason || info.message : null;
+  const giver = info?.fromUser ? members.find((m) => m.id === info.fromUser) : null;
+  useEffect(() => {
+    if (!star) return;
+    const t = setTimeout(() => setStar(null), star.milestone ? 4200 : star.to === me.user?.id ? 3800 : 2400);
+    return () => clearTimeout(t);
+  }, [star, me.user?.id]);
   const p = members.find((m) => m.id === star?.to);
   return (
     <>
@@ -495,6 +536,12 @@ function Celebrations() {
             <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#f6c343" stroke="#d49a12" strokeWidth="1" />
           </svg>
           <div className="strong">Stern für {p.name}!</div>
+          {giver && (
+            <div className="celebrate-from">
+              von {giver.name}
+              {why ? `: ${why}` : ''}
+            </div>
+          )}
           {star.milestone && (
             <div className="celebrate-goal">
               <Icon name="gift" size={18} /> {star.milestone}
@@ -532,7 +579,7 @@ function WallHost() {
     const t = setInterval(() => {
       if (Date.now() - last > wall.idleReturnMinutes * 60_000 && !document.querySelector('.overlay')) {
         if (loc.pathname !== '/') nav('/');
-        window.scrollTo({ top: 0 });
+        scrollPageTop();
         last = Date.now();
       }
     }, 10_000);

@@ -39,6 +39,8 @@ const TOPIC_AREA: Record<string, ModuleKey> = {
   countdowns: 'board',
   documents: 'office',
   stars: 'stars',
+  rules: 'rules',
+  goals: 'goals',
   waste: 'waste',
   chat: 'chat',
   location: 'location',

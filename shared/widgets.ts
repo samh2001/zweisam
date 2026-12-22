@@ -12,7 +12,10 @@ export type WidgetType =
   | 'office'
   | 'pins'
   | 'countdowns'
-  | 'finance';
+  | 'finance'
+  | 'budget'
+  | 'rules'
+  | 'goals';
 
 /** Größen im 12-Spalten-Raster (Wand) – am Handy halbe Breite = 1 Spalte, volle Breite = 2 Spalten */
 export type WidgetSize = 's' | 'm' | 't' | 'w' | 'l' | 'xl';
@@ -60,6 +63,9 @@ export const WIDGETS: Record<
   pins: { title: 'Pinnwand', icon: 'sticky-note', sizes: ['m', 't', 'w', 'l', 'xl'], description: 'Notizen und Fotos' },
   countdowns: { title: 'Countdowns', icon: 'party-popper', sizes: ['s', 'm', 'w'], description: 'Geburtstage, Urlaub, Jahrestage' },
   finance: { title: 'Finanzen', icon: 'wallet', sizes: ['s', 'm', 'w', 'l'], description: 'Saldo, Monat, Budgets', sensitive: true },
+  budget: { title: 'Budget', icon: 'pie', sizes: ['s', 'm', 'w', 'l'], description: 'Was diesen Monat noch übrig ist', sensitive: true },
+  rules: { title: 'Regeln', icon: 'scale', sizes: ['m', 's', 't', 'w', 'l'], description: 'Eure Regeln und offene Strafen' },
+  goals: { title: 'Ziele', icon: 'target', sizes: ['m', 's', 't', 'w', 'l'], description: 'Ziele und Fortschritt' },
 };
 
 let seq = 0;

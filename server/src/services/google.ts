@@ -312,6 +312,8 @@ export interface GEvent {
   reminders?: { useDefault?: boolean; overrides?: Array<{ method: string; minutes: number }> };
   htmlLink?: string;
   recurrence?: string[];
+  created?: string;
+  creator?: { email?: string; displayName?: string; self?: boolean };
 }
 
 function eventRow(cal: CalRow, e: GEvent) {
@@ -336,14 +338,15 @@ function eventRow(cal: CalRow, e: GEvent) {
     reminders: rem ? JSON.stringify(rem) : null,
     html_link: e.htmlLink ?? null,
     etag: e.etag ?? null,
+    creator: e.creator?.email || e.creator?.displayName ? JSON.stringify({ email: e.creator.email ?? null, name: e.creator.displayName ?? null, at: e.created ?? null }) : null,
   };
 }
 
 function upsertEvent(row: ReturnType<typeof eventRow>) {
   db()
     .prepare(
-      `INSERT OR REPLACE INTO cal_events (key, calendar_id, google_id, ical_uid, recurring_event_id, original_start, title, location, description, all_day, start, end, visibility, reminders, html_link, etag)
-       VALUES (@key, @calendar_id, @google_id, @ical_uid, @recurring_event_id, @original_start, @title, @location, @description, @all_day, @start, @end, @visibility, @reminders, @html_link, @etag)`,
+      `INSERT OR REPLACE INTO cal_events (key, calendar_id, google_id, ical_uid, recurring_event_id, original_start, title, location, description, all_day, start, end, visibility, reminders, html_link, etag, creator)
+       VALUES (@key, @calendar_id, @google_id, @ical_uid, @recurring_event_id, @original_start, @title, @location, @description, @all_day, @start, @end, @visibility, @reminders, @html_link, @etag, @creator)`,
     )
     .run(row);
 }

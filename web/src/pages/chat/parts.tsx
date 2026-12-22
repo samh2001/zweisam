@@ -4,7 +4,8 @@
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CalEvent, Case, ChatMessage, ChatRef, ChatRefType, Countdown, Dish, DocumentItem, Goal, Person, Pin, ShoppingItem, Task, Tx, WasteData } from '@shared/types';
+import type { CalEvent, Case, ChatMessage, ChatRef, ChatRefType, Countdown, Dish, DocumentItem, Goal, Person, Pin, ShoppingItem, Task, Tx, WasteData, HouseRule, LifeGoal } from '@shared/types';
+import { progressText } from '@shared/goals';
 import { formatMoney } from '@shared/money';
 import { addDays, nextAnnual } from '@shared/dates';
 import { act } from '../../lib/actions';
@@ -52,6 +53,8 @@ const APP_REFS: Array<{ key: ChatRefType; label: string; part: string; hide?: (o
   { key: 'case', label: 'Antrag', part: 'office.cases' },
   { key: 'tx', label: 'Buchung', part: 'office.finance' },
   { key: 'goal', label: 'Sparziel', part: 'finance.plan' },
+  { key: 'rule', label: 'Regel', part: 'rules' },
+  { key: 'aim', label: 'Ziel', part: 'goals' },
 ];
 
 export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onClose: () => void; onPick: (c: PlusChoice) => void; voice: boolean }) {
@@ -386,7 +389,9 @@ export function RefPicker({
   const txs = useApi<Tx[]>(['finance', 'tx', 'all', ''], type === 'tx' ? '/api/finance/tx?limit=1000' : null);
   const goals = useApi<Goal[]>(['finance', 'goals'], type === 'goal' ? '/api/finance/goals' : null);
   const waste = useApi<WasteData>(['waste', t0, 70], type === 'waste' ? `/api/waste?from=${t0}&to=${addDays(t0, 70)}` : null);
-  const loading = [tasks, events, dishes, shopping, pins, cases, countdowns, docs, txs, goals, waste].some((x) => x.isLoading);
+  const rules = useApi<{ rules: HouseRule[] }>(['rules'], type === 'rule' ? '/api/rules' : null);
+  const aims = useApi<{ goals: LifeGoal[] }>(['goals'], type === 'aim' ? '/api/goals' : null);
+  const loading = [tasks, events, dishes, shopping, pins, cases, countdowns, docs, txs, goals, waste, rules, aims].some((x) => x.isLoading);
 
   const items: PickItem[] = useMemo(() => {
     switch (type) {
@@ -430,6 +435,10 @@ export function RefPicker({
           .map((t) => ({ id: t.id, title: t.description, sub: `${formatMoney(t.amount)} · ${dayLabel(t.date)}` }));
       case 'goal':
         return (goals.data ?? []).filter((g) => !g.archived).map((g) => ({ id: g.id, title: g.name, sub: `${formatMoney(g.saved)} von ${formatMoney(g.target)}`, color: g.color, done: g.saved >= g.target }));
+      case 'rule':
+        return (rules.data?.rules ?? []).map((r) => ({ id: r.id, title: r.title, sub: [r.who === 'both' ? 'beide' : person(r.who)?.name, r.penalty].filter(Boolean).join(' · '), color: r.color, done: !r.active }));
+      case 'aim':
+        return (aims.data?.goals ?? []).map((g) => ({ id: g.id, title: g.title, sub: [g.who === 'both' ? 'beide' : person(g.who)?.name, progressText(g)].filter(Boolean).join(' · '), color: g.color, done: !!g.doneAt }));
       case 'waste': {
         const types = new Map((waste.data?.types ?? []).map((t) => [t.id, t]));
         return (waste.data?.pickups ?? []).slice(0, 30).map((p) => ({ id: `${p.typeId}:${p.date}`, title: types.get(p.typeId)?.name ?? 'Müll', sub: dayLabel(p.date, { weekday: true }), color: types.get(p.typeId)?.color ?? null, done: p.done }));
@@ -437,7 +446,7 @@ export function RefPicker({
       default:
         return [];
     }
-  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, countdowns.data, docs.data, txs.data, goals.data, waste.data, person, t0, noWhole]);
+  }, [type, tasks.data, events.data, dishes.data, shopping.data, pins.data, cases.data, countdowns.data, docs.data, txs.data, goals.data, waste.data, rules.data, aims.data, person, t0, noWhole]);
   const offered = exclude?.length ? items.filter((i) => !exclude.includes(i.id) && !(i.id.startsWith('l:') && exclude.includes(`l:${i.id.split(':')[1]}`))) : items;
   const shown = q.trim() ? offered.filter((i) => `${i.title} ${i.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : offered;
   const meta = REF_META[type];

@@ -145,9 +145,9 @@ export async function boardRoutes(app: FastifyInstance) {
       notify({
         userId: uid,
         type: 'board',
-        title: `📌 Neue Notiz${by ? ` von ${memberName(by)}` : ''}`,
+        title: `Neue Notiz${by ? ` von ${memberName(by)}` : ''}`,
         body: b.text.slice(0, 140) || 'Foto an der Pinnwand',
-        reduced: { title: '📌 Neue Notiz an der Pinnwand', body: 'In der App ansehen' },
+        reduced: { title: 'Neue Notiz an der Pinnwand', body: 'In der App ansehen' },
         link: '/pinnwand',
         dedupe: `pin:${id}`,
       });

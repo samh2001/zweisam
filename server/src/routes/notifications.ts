@@ -250,7 +250,7 @@ export async function notificationRoutes(app: FastifyInstance) {
     const r = notify({
       userId: uid,
       type: 'system',
-      title: 'Testnachricht 👋',
+      title: 'Testnachricht',
       body: b.channel === 'whatsapp' ? 'So sehen Hinweise von Zweisam auf WhatsApp aus.' : 'Benachrichtigungen funktionieren.',
       link: '/einstellungen/benachrichtigungen',
       dedupe: `test:${b.channel}:${Date.now()}`,

@@ -313,9 +313,9 @@ export async function taskRoutes(app: FastifyInstance) {
       notify({
         userId: back,
         type: 'assigned',
-        title: `🙅 ${memberName(who)} hat eine Aufgabe abgelehnt`,
+        title: `${memberName(who)} hat eine Aufgabe abgelehnt`,
         body: `${cur.title}${b.reason ? ` – „${b.reason}“` : ''}`,
-        reduced: { title: '🙅 Aufgabe abgelehnt', body: 'In der App ansehen' },
+        reduced: { title: 'Aufgabe abgelehnt', body: 'In der App ansehen' },
         link: `/aufgaben?t=${id}`,
         dedupe: `declined:${id}:${now}`,
         force: true,
@@ -402,7 +402,7 @@ export async function taskRoutes(app: FastifyInstance) {
       partnerDid(
         who,
         cur.source?.startsWith('waste:') ? 'waste' : 'done',
-        `${cur.title}${note ? ` („${note.slice(0, 80)}“)` : ''}${photo ? ' 📷' : ''}${file ? ' 📄' : ''}`,
+        `${cur.title}${note ? ` („${note.slice(0, 80)}“)` : ''}${photo ? ' · mit Foto' : ''}${file ? ' · mit Dokument' : ''}`,
       );
     emit(next || cur.source ? ['tasks', 'waste'] : ['tasks']);
     const n = next as TaskRow | null;

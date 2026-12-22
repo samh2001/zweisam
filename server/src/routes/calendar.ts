@@ -21,7 +21,7 @@ import {
   zTime,
 } from '../lib/http';
 import { eventCreated } from '../services/activity';
-import { isMember, memberIds } from '../lib/auth';
+import { isMember, memberIds, memberName } from '../lib/auth';
 import { householdTz } from '../lib/settings';
 import { logActivity } from '../lib/activity';
 import { assertFile, setFilePrivacy } from '../lib/files';
@@ -103,6 +103,7 @@ interface LocalRow {
   owner_id: string | null;
   reminders: string | null;
   created_by: string | null;
+  created_at: string;
   version: number;
   deleted_at: string | null;
   color: string | null;
@@ -126,6 +127,7 @@ interface GRow {
   reminders: string | null;
   html_link: string | null;
   etag: string | null;
+  creator: string | null;
 }
 
 function calendars(): CalRow[] {
@@ -166,6 +168,12 @@ function localTimes(r: LocalRow, date: string): { start: string; end: string } {
   return { start: s.toISOString(), end: (e.getTime() < s.getTime() ? s : e).toISOString() };
 }
 
+/** Wer hat den Termin angelegt? Person im Haushalt, sonst nur der Name (z. B. eine Einladung in Google) */
+function creatorOf(userId: string | null, name: string | null, at: string | null): CalEvent['creator'] {
+  if (userId && !isMember(userId)) return { userId: null, name: memberName(userId) || name, at };
+  return userId || name ? { userId, name, at } : null;
+}
+
 function localDto(r: LocalRow, date: string, seriesBase: LocalRow | null, v: Viewer): CalEvent | null {
   const mode = modeFor(v, r.private ? r.owner_id : null, 'full', !!r.private);
   if (mode === 'hidden') return null;
@@ -199,6 +207,7 @@ function localDto(r: LocalRow, date: string, seriesBase: LocalRow | null, v: Vie
     color: busy ? null : r.color ?? seriesBase?.color ?? null,
     category: busy ? null : r.category ?? seriesBase?.category ?? null,
     photo: busy ? null : (seriesBase ?? r).photo_file ?? null,
+    creator: busy ? null : creatorOf((seriesBase ?? r).created_by, null, (seriesBase ?? r).created_at),
   };
 }
 
@@ -248,7 +257,11 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
     .all(`${addDays(to, 1)}T23:59:59Z`, addDays(from, -1)) as GRow[];
   const groups = new Map<string, Array<{ e: CalEvent; mode: Mode }>>();
   const tags = new Map(
-    (db().prepare('SELECT google_id, color, category, photo FROM event_tags').all() as Array<{ google_id: string; color: string | null; category: string | null; photo: string | null }>).map((t) => [t.google_id, t]),
+    (db().prepare('SELECT google_id, color, category, photo, created_by FROM event_tags').all() as Array<{ google_id: string; color: string | null; category: string | null; photo: string | null; created_by: string | null }>).map((t) => [t.google_id, t]),
+  );
+  // Google-Konto (E-Mail) → Person im Haushalt
+  const byMail = new Map(
+    (db().prepare('SELECT user_id, email FROM cal_accounts WHERE email IS NOT NULL').all() as Array<{ user_id: string; email: string }>).map((a) => [a.email.toLowerCase(), a.user_id]),
   );
   for (const r of rows) {
     const cal = cals.get(r.calendar_id);
@@ -281,6 +294,7 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
       color: busy ? null : (tags.get(r.google_id)?.color ?? tags.get(r.recurring_event_id ?? '')?.color ?? null),
       category: busy ? null : (tags.get(r.google_id)?.category ?? tags.get(r.recurring_event_id ?? '')?.category ?? null),
       photo: busy ? null : (tags.get(r.google_id)?.photo ?? tags.get(r.recurring_event_id ?? '')?.photo ?? null),
+      creator: busy ? null : googleCreator(r),
     };
     if (!overlaps(e, fromUtc, toUtc, from, to)) continue;
     // Gleicher Termin in beiden Kalendern (Einladung, geteilter Kalender) → einmal anzeigen, beide Personen
@@ -297,6 +311,13 @@ function googleEvents(v: Viewer, from: string, to: string, fromUtc: number, toUt
     out.push(best);
   }
   return out;
+
+  function googleCreator(r: GRow): CalEvent['creator'] {
+    const c = json<{ email?: string | null; name?: string | null; at?: string | null } | null>(r.creator, null);
+    // in der App angelegt → wissen wir genau, sonst über die Google-Adresse
+    const uid = tags.get(r.google_id)?.created_by ?? tags.get(r.recurring_event_id ?? '')?.created_by ?? byMail.get(c?.email?.toLowerCase() ?? '') ?? null;
+    return creatorOf(uid, c?.name || c?.email || null, c?.at ?? null);
+  }
 
   function score(x: { e: CalEvent; mode: Mode }) {
     return (x.mode === 'full' ? 4 : 0) + (x.e.writable ? 2 : 0) + (x.e.ownerId === v.userId ? 1 : 0);
@@ -453,8 +474,8 @@ function setEventPhoto(key: string, photo: string | null, owner: string | null, 
 }
 
 function setTags(googleId: string, color: string | null, category: string | null) {
-  const keepPhoto = (db().prepare('SELECT photo FROM event_tags WHERE google_id = ?').get(googleId) as { photo: string | null } | undefined)?.photo;
-  if (!color && !category && !keepPhoto) db().prepare('DELETE FROM event_tags WHERE google_id = ?').run(googleId);
+  const cur = db().prepare('SELECT photo, created_by FROM event_tags WHERE google_id = ?').get(googleId) as { photo: string | null; created_by: string | null } | undefined;
+  if (!color && !category && !cur?.photo && !cur?.created_by) db().prepare('DELETE FROM event_tags WHERE google_id = ?').run(googleId);
   else
     db()
       .prepare('INSERT INTO event_tags (google_id, color, category) VALUES (?, ?, ?) ON CONFLICT(google_id) DO UPDATE SET color = excluded.color, category = excluded.category')
@@ -602,6 +623,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (!googleWritable(cal, by)) throw forbidden('In diesen Kalender darf nicht geschrieben werden', 'calendar_readonly');
     try {
       const created = await createEvent(cal, n);
+      if (created?.id && by) db().prepare('INSERT OR IGNORE INTO event_tags (google_id, created_by) VALUES (?, ?)').run(created.id, by);
       if (created?.id && (n.color || n.category)) setTags(created.id, n.color, n.category);
       if (created?.id && b.photo) setEventPhoto(`g:${cal.id}:${created.id}`, b.photo, by, !!n.private);
       logActivity(req, 'event', created?.id ?? 'google', 'create', `Termin (Google): ${n.title}`);

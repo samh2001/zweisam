@@ -44,6 +44,8 @@ export const HIDE_AREAS: HideArea[] = [
   { module: 'waste', features: [{ key: 'waste.types', label: 'Müllarten', icon: 'trash-2' }] },
   { module: 'meals', features: [{ key: 'meals.recipes', label: 'Rezepte', icon: 'book' }] },
   { module: 'stars', features: [] },
+  { module: 'rules', features: [] },
+  { module: 'goals', features: [] },
   {
     module: 'office',
     features: [

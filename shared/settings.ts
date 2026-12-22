@@ -9,6 +9,8 @@ export type ModuleKey =
   | 'waste'
   | 'meals'
   | 'stars'
+  | 'rules'
+  | 'goals'
   | 'office'
   | 'finance'
   | 'board'
@@ -24,6 +26,8 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   waste: { title: 'Müllkalender', short: 'Müll', icon: 'trash-2', path: '/muell' },
   meals: { title: 'Essensplanung', short: 'Essen', icon: 'utensils', path: '/essen' },
   stars: { title: 'Gute Nudel Board', short: 'Gute Nudel', icon: 'star', path: '/sterne' },
+  rules: { title: 'Regeln', short: 'Regeln', icon: 'scale', path: '/regeln' },
+  goals: { title: 'Ziele', short: 'Ziele', icon: 'target', path: '/ziele' },
   office: { title: 'Büro & Finanzen', short: 'Büro', icon: 'stamp', path: '/buero' },
   finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
@@ -41,6 +45,8 @@ export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
   waste: { emoji: '♻️' },
   meals: { emoji: '🍝' },
   stars: { emoji: '🍜' },
+  rules: { emoji: '📜' },
+  goals: { emoji: '🎯' },
   office: { emoji: '📮' },
   finance: { emoji: '💶' },
   board: { emoji: '📌' },
@@ -57,6 +63,8 @@ export const MODULE_ORDER: ModuleKey[] = [
   'waste',
   'meals',
   'stars',
+  'rules',
+  'goals',
   'office',
   'finance',
   'board',
@@ -365,7 +373,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge' | 'rule' | 'goal';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -383,6 +391,8 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   partner: { label: 'Was der andere macht', hint: 'Erledigt, eingekauft, Essen geplant, Ausgaben, Müll (kurz gesammelt)' },
   location: { label: 'Standort', hint: 'Wenn der andere wissen möchte, wo du bist' },
   nudge: { label: 'Anstupsen & Anfragen', hint: 'Wenn der andere dich anstupst oder etwas fragt – vibriert mehrmals' },
+  rule: { label: 'Regeln', hint: 'Neue Regel, Verstoß eingetragen, Strafe erledigt' },
+  goal: { label: 'Ziele', hint: 'Regelmäßige Erinnerung an deine Ziele, neues Ziel, Ziel erreicht' },
 };
 
 export interface ChannelSet {
@@ -439,6 +449,8 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       partner: { enabled: true, channels: ch(true, true) },
       location: { enabled: true, channels: ch(true, true) },
       nudge: { enabled: true, channels: ch(true, true) },
+      rule: { enabled: true, channels: ch(true, true) },
+      goal: { enabled: true, channels: ch(true, true) },
     },
     // Ruhezeit ab Werk aus: Push soll immer sofort kommen (einschaltbar)
     quiet: { enabled: false, from: '22:00', to: '07:00' },

@@ -1382,6 +1382,117 @@ export async function runScenarios(c) {
   });
 
   console.log('\nRobustheit');
+  await check('Regeln: Assistent (für beide, Strafe), Verstoß eintragen, andere Person hakt die Strafe ab', async () => {
+    await go(A, '/regeln');
+    await A.getByRole('button', { name: 'Neue Regel' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByLabel('Regel', { exact: true }).fill('Kein Handy am Esstisch');
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Beide' }).click();
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Abwasch machen' }).click();
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Regel anlegen' }).click();
+    const card = A.locator('.rule-card', { hasText: 'Kein Handy am Esstisch' });
+    await card.getByRole('button', { name: 'Nicht eingehalten' }).click();
+    const br = A.locator('.sheet').last();
+    await br.getByRole('button', { name: 'Sam' }).click();
+    await br.getByRole('button', { name: 'Eintragen' }).click();
+    await A.locator('.rule-due', { hasText: 'Abwasch machen' }).waitFor({ timeout: 5000 });
+    await shot(A, 'handy-regeln');
+    await go(B, '/regeln');
+    await B.locator('.rule-due').getByRole('button', { name: 'Erledigt' }).click();
+    await waitFor(async () => (await A.locator('.rule-due').count()) === 0, { msg: 'Strafe bei A noch offen' });
+  });
+
+  await check('Ziele: anlegen, zählen, beim Öffnen aufpoppen – einmal am Tag, abschaltbar', async () => {
+    await go(A, '/ziele');
+    await A.getByRole('button', { name: 'Neues Ziel' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByLabel('Ziel', { exact: true }).fill('Bücher lesen');
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Beide' }).click();
+    await wizNext(sh);
+    await sh.getByRole('switch', { name: 'Fortschritt zählen' }).click();
+    await sh.locator('.two-cols input').first().fill('12');
+    await sh.locator('.two-cols input').nth(1).fill('Bücher');
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Täglich' }).click();
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Ziel anlegen' }).click();
+    await A.getByRole('button', { name: 'Bücher lesen mehr' }).click();
+    await A.getByText('1 von 12 Bücher').first().waitFor({ timeout: 5000 });
+    // andere Person öffnet die App → Ziel poppt auf, am selben Tag nicht noch einmal
+    await go(B, '/');
+    const pop = B.locator('.goal-pop');
+    await pop.waitFor({ timeout: 8000 });
+    assert((await pop.innerText()).includes('Bücher lesen'), 'Ziel fehlt im Popup');
+    await shot(B, 'handy-ziel-popup');
+    await pop.getByRole('button', { name: 'Ich bleib dran' }).click();
+    await go(B, '/');
+    await B.waitForTimeout(1800);
+    assert((await pop.count()) === 0, 'poppt am selben Tag erneut auf');
+    // bei jedem Öffnen → wieder da; aus → weg
+    await api(B, 'PUT', '/api/goals/popup', { mode: 'always' });
+    await go(B, '/');
+    await pop.waitFor({ timeout: 8000 });
+    await pop.getByRole('button', { name: 'Ich bleib dran' }).click();
+    await go(B, '/ziele');
+    await B.locator('.goal-pop').waitFor({ timeout: 8000 });
+    await B.locator('.goal-pop').getByRole('button', { name: 'Ich bleib dran' }).click();
+    await B.getByRole('button', { name: 'Aufpoppen einstellen' }).click();
+    await B.getByRole('radio', { name: 'Aus' }).click();
+    await waitFor(async () => (await api(B, 'GET', '/api/goals')).json.popup === 'off', { msg: 'Aus nicht gespeichert' });
+    await go(B, '/');
+    await B.waitForTimeout(1800);
+    assert((await pop.count()) === 0, 'poppt trotz „Aus“ auf');
+    await api(A, 'PUT', '/api/goals/popup', { mode: 'off' });
+  });
+
+  await check('Finanzen: Monatsbudget festlegen, Karte zeigt, was übrig ist', async () => {
+    await go(A, '/finanzen');
+    await A.getByRole('button', { name: 'Budget festlegen' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.locator('input').first().fill('5000');
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await A.locator('.budget-left').first().waitFor({ timeout: 5000 });
+    assert((await api(A, 'GET', '/api/finance/summary')).json.total === 500000, 'Budget nicht gespeichert');
+    await shot(A, 'handy-budget');
+  });
+
+  await check('Stern, während die App zu war: beim Öffnen sichtbar (von wem, wofür), nur einmal', async () => {
+    await go(B, '/');
+    await B.waitForTimeout(1500);
+    const url = B.url();
+    await B.goto('about:blank');
+    const bid = (await api(A, 'GET', '/api/me')).json.members.find((m) => m.name === 'Sam').id;
+    const r = await api(A, 'POST', '/api/stars', { to: bid, reason: 'Hat den Keller aufgeräumt' });
+    assert(r.status === 200, `Stern ${r.status}`);
+    await B.goto(url);
+    await B.locator('.celebrate-from', { hasText: 'Hat den Keller aufgeräumt' }).waitFor({ timeout: 8000 });
+    await B.waitForTimeout(4500);
+    await B.reload();
+    await B.waitForTimeout(2000);
+    assert((await B.locator('.celebrate-pop').count()) === 0, 'Stern erscheint erneut');
+  });
+
+  await check('Handy: nur der Inhalt scrollt – Leiste und Kopfzeile bleiben fest, Zurück an alter Stelle', async () => {
+    await go(A, '/einstellungen');
+    const st = () =>
+      A.evaluate(() => ({ win: window.scrollY, main: document.getElementById('main').scrollTop, over: document.documentElement.scrollHeight - innerHeight, head: Math.round(document.querySelector('.page-head').getBoundingClientRect().top), nav: Math.round(innerHeight - document.querySelector('.bottom-nav').getBoundingClientRect().bottom) }));
+    await A.evaluate(() => document.getElementById('main').scrollTo(0, 300));
+    await A.waitForTimeout(200);
+    const a = await st();
+    assert(a.win === 0 && a.over <= 0 && a.main === 300 && a.head === 0 && a.nav === 0, JSON.stringify(a));
+    await A.evaluate(() => [...document.querySelectorAll('.main a[href="/einstellungen/module"]')][0].click());
+    await A.waitForURL(/module/);
+    await A.waitForTimeout(300);
+    assert((await st()).main === 0, 'neue Seite beginnt nicht oben');
+    await A.goBack();
+    await A.waitForTimeout(700);
+    assert(Math.abs((await st()).main - 300) < 3, `Zurück bei ${(await st()).main}`);
+  });
+
   await check('Offline am Handy: nichts als gespeichert vorgetäuscht, danach genau einmal übertragen', async () => {
     await go(A, '/einkauf');
     await c.ctxA.setOffline(true);

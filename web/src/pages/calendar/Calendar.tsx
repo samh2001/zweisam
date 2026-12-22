@@ -23,9 +23,10 @@ import {
 import { act } from '../../lib/actions';
 import { api, uuid } from '../../lib/api';
 import { invalidateTopics, useApi } from '../../lib/query';
+import { pageScroller } from '../../lib/scroll';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
-import { dayLabel, householdTz, today, timeOf } from '../../lib/format';
+import { dateOf, dayLabel, householdTz, today, timeOf } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
@@ -434,7 +435,7 @@ function MonthGrid({
     const fit = () => {
       const el = box.current;
       if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY;
+      const top = el.getBoundingClientRect().top + pageScroller().scrollTop;
       const nav = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
       const avail = window.innerHeight - top - nav - 24;
       const wide = window.innerWidth >= 760;
@@ -559,7 +560,7 @@ function Timeline({
     const fit = () => {
       const el = scroller.current;
       if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY;
+      const top = el.getBoundingClientRect().top + pageScroller().scrollTop;
       const nav = (document.querySelector('.bottom-nav') as HTMLElement | null)?.offsetHeight ?? 0;
       el.style.maxHeight = `${Math.max(320, window.innerHeight - top - nav - 16)}px`;
     };
@@ -918,6 +919,13 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
             </>
           )}
         </div>
+        {e.creator && (
+          <div className="row small muted">
+            <Avatar person={person(e.creator.userId)} size="small" title={e.creator.name ?? undefined} />
+            Angelegt von {person(e.creator.userId)?.name ?? e.creator.name}
+            {e.creator.at ? `, ${dayLabel(dateOf(e.creator.at))}` : ''}
+          </div>
+        )}
         {e.busyOnly && <div className="small muted">Nur als „Beschäftigt“ freigegeben.</div>}
         {e.htmlLink && (
           <a className="small" href={e.htmlLink} target="_blank" rel="noreferrer">

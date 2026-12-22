@@ -56,7 +56,7 @@ export function subscriptionCount(userId: string): number {
 /** Sendet an alle Geräte der Person. Ergebnis: Anzahl erfolgreich angenommener Zustellungen. */
 export async function sendPush(
   userId: string,
-  payload: { title: string; body: string; link?: string | null; tag?: string; group?: string; area?: string; emoji?: string; areaLink?: string; taskId?: string; strong?: boolean },
+  payload: { title: string; body: string; line?: string; link?: string | null; tag?: string; group?: string; area?: string; areaLink?: string; taskId?: string; strong?: boolean; alert?: boolean },
 ): Promise<{ ok: number; failed: number; error: string | null; noDevice?: boolean }> {
   init();
   const subs = db().prepare('SELECT * FROM push_subs WHERE user_id = ?').all(userId) as Array<{

@@ -71,13 +71,13 @@ export const getChatMessage = (id: string, viewer: string) => {
 
 const PREVIEW: Record<ChatMessage['kind'], string> = {
   text: '',
-  image: '📷 Bild',
-  video: '🎬 Video',
-  drawing: '🎨 Zeichnung',
-  audio: '🎤 Sprachnachricht',
-  ref: '🔗',
-  poll: '🗳️ Abstimmung:',
-  location: '📍 Standort',
+  image: 'Bild',
+  video: 'Video',
+  drawing: 'Zeichnung',
+  audio: 'Sprachnachricht',
+  ref: '',
+  poll: 'Abstimmung:',
+  location: 'Standort',
 };
 
 export const zChatPost = z.object({
@@ -170,11 +170,11 @@ export function postChat(uid: string, b: ChatPost): ChatMessage {
     notify({
       userId: to,
       type: 'chat',
-      title: `💬 ${memberName(uid)}`,
+      title: memberName(uid),
       body: body.slice(0, 300),
       link: '/chat',
       dedupe: `chat:${b.id}`,
-      reduced: { title: `💬 ${memberName(uid)}`, body: 'Neue Nachricht' },
+      reduced: { title: memberName(uid), body: 'Neue Nachricht' },
       // Chat hat eigene Ungelesen-Zahl – nicht zusätzlich in der Hinweis-Liste stapeln
       channels: { app: false },
     });
@@ -204,11 +204,11 @@ export function votePoll(uid: string, id: string, option: number | null): ChatMe
     notify({
       userId: m.from_user,
       type: 'chat',
-      title: `🗳️ ${memberName(uid)} hat abgestimmt`,
+      title: `${memberName(uid)} hat abgestimmt`,
       body: `${poll.question} → ${poll.options[option]}`.slice(0, 300),
       link: '/chat',
       dedupe: `vote:${id}:${uid}:${option}`,
-      reduced: { title: '🗳️ Neue Stimme', body: 'In der App ansehen' },
+      reduced: { title: 'Neue Stimme', body: 'In der App ansehen' },
       channels: { app: false },
     });
   }

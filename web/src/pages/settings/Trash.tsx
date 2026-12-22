@@ -20,6 +20,8 @@ const RESTORE: Record<TrashType, (id: string) => [string, unknown, string[]]> = 
   doc: (id) => [`/api/documents/${id}/restore`, {}, ['documents']],
   case: (id) => [`/api/cases/${id}/restore`, {}, ['cases']],
   tx: (id) => [`/api/finance/tx/${id}/restore`, {}, ['finance']],
+  rule: (id) => [`/api/rules/${id}/restore`, {}, ['rules']],
+  aim: (id) => [`/api/goals/${id}/restore`, {}, ['goals']],
   receipt: (id) => [`/api/finance/receipts/${id}/restore`, {}, ['finance']],
 };
 
@@ -34,6 +36,8 @@ const KIND: Record<TrashType, string> = {
   case: 'Vorgang',
   tx: 'Buchung',
   receipt: 'Beleg',
+  rule: 'Regel',
+  aim: 'Ziel',
 };
 
 const FEW = 6;

@@ -40,7 +40,7 @@ export function flushShopping(onlyBy?: string) {
       notify({
         userId: uid,
         type: 'shopping',
-        title: n === 1 ? `🛒 ${memberName(by)}: ${p.names[0]}` : `🛒 ${memberName(by)} hat ${n} Sachen auf die Liste gesetzt`,
+        title: n === 1 ? `${memberName(by)}: ${p.names[0]}` : `${memberName(by)} hat ${n} Sachen auf die Liste gesetzt`,
         body: n === 1 ? 'Neu auf der Einkaufsliste' : list,
         link: '/einkauf',
         dedupe: `shop:${by}:${Date.now()}`,
@@ -57,9 +57,9 @@ export function taskAssigned(by: string | null | undefined, task: { id: string; 
     notify({
       userId: uid,
       type: 'assigned',
-      title: `✅ ${memberName(by)} hat dir eine Aufgabe gegeben`,
+      title: `${memberName(by)} hat dir eine Aufgabe gegeben`,
       body: task.title,
-      reduced: { title: '✅ Neue Aufgabe für dich', body: 'In der App ansehen' },
+      reduced: { title: 'Neue Aufgabe für dich', body: 'In der App ansehen' },
       link: `/aufgaben?t=${task.id}`,
       dedupe: `assigned:${task.id}:${uid}:${version}`,
     });
@@ -73,9 +73,9 @@ export function eventCreated(by: string | null | undefined, ev: { id: string; ti
     notify({
       userId: uid,
       type: 'partner_event',
-      title: `📅 Neuer Termin von ${memberName(by)}`,
+      title: `Neuer Termin von ${memberName(by)}`,
       body: `${ev.title} · ${ev.when}`,
-      reduced: { title: '📅 Neuer Termin', body: 'In der App ansehen' },
+      reduced: { title: 'Neuer Termin', body: 'In der App ansehen' },
       link: '/kalender',
       dedupe: `event-new:${ev.id}`,
     });
@@ -85,12 +85,12 @@ export function eventCreated(by: string | null | undefined, ev: { id: string; ti
 // ---------------------------------------------------------------- „Was der andere gemacht hat“ (gesammelt)
 
 type PartnerKind = 'done' | 'bought' | 'meal' | 'money' | 'waste';
-const PARTNER: Record<PartnerKind, { emoji: string; one: string; many: (n: number) => string; link: string }> = {
-  done: { emoji: '✅', one: 'hat erledigt', many: (n) => `hat ${n} Aufgaben erledigt`, link: '/aufgaben' },
-  bought: { emoji: '🛍️', one: 'hat eingekauft', many: (n) => `hat ${n} Sachen eingekauft`, link: '/einkauf' },
-  meal: { emoji: '🍝', one: 'hat Essen geplant', many: (n) => `hat ${n} Essen geplant`, link: '/essen' },
-  money: { emoji: '💶', one: 'hat eine Ausgabe eingetragen', many: (n) => `hat ${n} Buchungen eingetragen`, link: '/finanzen/buchungen' },
-  waste: { emoji: '♻️', one: 'hat den Müll rausgebracht', many: (n) => `hat ${n}× Müll rausgebracht`, link: '/muell' },
+const PARTNER: Record<PartnerKind, { one: string; many: (n: number) => string; link: string }> = {
+  done: { one: 'hat erledigt', many: (n) => `hat ${n} Aufgaben erledigt`, link: '/aufgaben' },
+  bought: { one: 'hat eingekauft', many: (n) => `hat ${n} Sachen eingekauft`, link: '/einkauf' },
+  meal: { one: 'hat Essen geplant', many: (n) => `hat ${n} Essen geplant`, link: '/essen' },
+  money: { one: 'hat eine Ausgabe eingetragen', many: (n) => `hat ${n} Buchungen eingetragen`, link: '/finanzen/buchungen' },
+  waste: { one: 'hat den Müll rausgebracht', many: (n) => `hat ${n}× Müll rausgebracht`, link: '/muell' },
 };
 const partnerPending = new Map<string, { by: string; kind: PartnerKind; lines: string[]; timer: NodeJS.Timeout | null }>();
 
@@ -119,9 +119,9 @@ export function flushPartner(onlyKey?: string) {
       notify({
         userId: uid,
         type: 'partner',
-        title: `${d.emoji} ${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`,
+        title: `${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`,
         body: p.lines.slice(0, 6).join(', ') + (n > 6 ? ` und ${n - 6} weitere` : ''),
-        reduced: { title: `${d.emoji} ${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`, body: 'In der App ansehen' },
+        reduced: { title: `${memberName(p.by)} ${n === 1 ? d.one : d.many(n)}`, body: 'In der App ansehen' },
         link: d.link,
         dedupe: `partner:${key}:${Date.now()}`,
       });

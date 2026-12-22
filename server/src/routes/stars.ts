@@ -66,7 +66,7 @@ export function giveStar(input: {
   notify({
     userId: input.to,
     type: 'star',
-    title: `⭐ Stern von ${memberName(input.from)}`,
+    title: input.from ? `${memberName(input.from)} hat dir einen Stern gegeben` : 'Du hast einen Stern bekommen',
     body: input.reason || input.message || 'Einfach so – weil du eine gute Nudel bist.',
     link: '/sterne',
     dedupe: `star:${id}`,
@@ -77,7 +77,7 @@ export function giveStar(input: {
       notify({
         userId: uid,
         type: 'star',
-        title: `🎁 ${milestone.at} Sterne für ${memberName(input.to)}!`,
+        title: `${milestone.at} Sterne für ${memberName(input.to)}!`,
         body: milestone.label,
         link: '/sterne',
         dedupe: `milestone:${input.to}:${star.date.slice(0, 7)}:${milestone.at}:${uid}`,

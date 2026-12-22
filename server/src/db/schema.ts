@@ -682,4 +682,59 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX shopping_trips_open ON shopping_trips(ended_at);
   `,
+  // 14: Regeln (mit Verstößen/Strafen), Ziele (mit Erinnerung + Aufpoppen), Ersteller von Google-Terminen
+  `
+  CREATE TABLE rules (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    note TEXT,
+    icon TEXT NOT NULL,
+    color TEXT NOT NULL,
+    who TEXT NOT NULL,
+    penalty TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE TABLE rule_breaks (
+    id TEXT PRIMARY KEY,
+    rule_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    note TEXT,
+    penalty TEXT,
+    settled_at TEXT,
+    settled_by TEXT,
+    created_by TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX rule_breaks_rule ON rule_breaks(rule_id, created_at);
+  CREATE TABLE life_goals (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    note TEXT,
+    icon TEXT NOT NULL,
+    color TEXT NOT NULL,
+    who TEXT NOT NULL,
+    until TEXT,
+    target REAL,
+    unit TEXT,
+    value REAL NOT NULL DEFAULT 0,
+    remind TEXT NOT NULL DEFAULT 'weekly',
+    remind_time TEXT NOT NULL DEFAULT '18:00',
+    remind_day INTEGER NOT NULL DEFAULT 7,
+    popup INTEGER NOT NULL DEFAULT 1,
+    done_at TEXT,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  ALTER TABLE cal_events ADD COLUMN creator TEXT;
+  ALTER TABLE event_tags ADD COLUMN created_by TEXT;
+  -- nächster Abgleich lädt die Ersteller nach
+  UPDATE calendars SET sync_hash = NULL WHERE source = 'google';
+  `,
 ];

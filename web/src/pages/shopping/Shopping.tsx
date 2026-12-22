@@ -6,6 +6,7 @@ import { autoSplit, formatQty, guessCategory, parseQuickInput, UNITS } from '@sh
 import { act } from '../../lib/actions';
 import { fileUrl, get, uuid } from '../../lib/api';
 import { addToList, patchInList, removeFromList, useApi } from '../../lib/query';
+import { scrollPageTop } from '../../lib/scroll';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { ago } from '../../lib/format';
@@ -26,7 +27,7 @@ const KEY = ['shopping'];
 
 function focusQuick() {
   const el = document.getElementById('shop-quick') as HTMLInputElement | null;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollPageTop(true);
   el?.focus({ preventScroll: true });
 }
 

@@ -16,7 +16,7 @@ import type { TrashItem, TrashType } from '@shared/types';
 
 export const TRASH_DAYS = 30;
 
-const TYPES = ['task', 'event', 'dish', 'shopping', 'pin', 'countdown', 'doc', 'case', 'tx', 'receipt'] as const satisfies readonly TrashType[];
+const TYPES = ['task', 'event', 'dish', 'shopping', 'pin', 'countdown', 'doc', 'case', 'tx', 'receipt', 'rule', 'aim'] as const satisfies readonly TrashType[];
 
 const AREA: Record<TrashType, ModuleKey> = {
   task: 'tasks',
@@ -29,6 +29,8 @@ const AREA: Record<TrashType, ModuleKey> = {
   case: 'office',
   tx: 'finance',
   receipt: 'finance',
+  rule: 'rules',
+  aim: 'goals',
 };
 
 /** Themen, die nach einer Änderung neu geladen werden */
@@ -43,6 +45,8 @@ const TOPICS: Record<TrashType, string[]> = {
   case: ['cases'],
   tx: ['finance'],
   receipt: ['finance'],
+  rule: ['rules'],
+  aim: ['goals'],
 };
 
 interface Row {
@@ -70,6 +74,8 @@ const LIST: Record<TrashType, string> = {
   receipt: `SELECT r.id, COALESCE(r.merchant, 'Beleg') AS title, r.date AS sub, r.deleted_at FROM fin_receipts r
             LEFT JOIN fin_tx t ON t.id = r.tx_id
             WHERE r.deleted_at > @cut AND (t.id IS NULL OR t.visibility <> 'private' OR t.owner_id IS NULL OR t.owner_id = @me)`,
+  rule: `SELECT id, title, deleted_at FROM rules WHERE deleted_at > @cut`,
+  aim: `SELECT id, title, until AS sub, deleted_at FROM life_goals WHERE deleted_at > @cut`,
 };
 
 const TABLE: Record<TrashType, string> = {
@@ -83,6 +89,8 @@ const TABLE: Record<TrashType, string> = {
   case: 'cases',
   tx: 'fin_tx',
   receipt: 'fin_receipts',
+  rule: 'rules',
+  aim: 'life_goals',
 };
 
 const since = (now = Date.now()) => new Date(now - TRASH_DAYS * 86400_000).toISOString();
@@ -120,6 +128,7 @@ export function purge(type: TrashType, id: string) {
   if (type === 'case') d.prepare('DELETE FROM case_comments WHERE case_id = ?').run(id);
   if (type === 'tx') d.prepare('UPDATE fin_receipts SET tx_id = NULL WHERE tx_id = ?').run(id);
   if (type === 'receipt') d.prepare('UPDATE fin_tx SET receipt_id = NULL WHERE receipt_id = ?').run(id);
+  if (type === 'rule') d.prepare('DELETE FROM rule_breaks WHERE rule_id = ?').run(id);
   dropLinks(type, id);
   d.prepare(`DELETE FROM ${TABLE[type]} WHERE id = ? AND deleted_at IS NOT NULL`).run(id);
 }

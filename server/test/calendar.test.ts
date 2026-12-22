@@ -17,6 +17,8 @@ interface GEv {
   visibility?: string;
   status?: string;
   recurrence?: string[];
+  created?: string;
+  creator?: { email?: string; displayName?: string };
 }
 const tokens: Record<string, string> = { 'code-anna': 'anna', 'code-ben': 'ben' };
 const cals: Record<string, Array<{ id: string; summary: string; accessRole: string; primary?: boolean; backgroundColor: string }>> = {
@@ -215,6 +217,8 @@ describe('Google Kalender (Attrappe)', () => {
     expect(ev.start.dateTime).toMatch(/T08:30:00/);
     expect(ev.start.timeZone).toBe('Europe/Berlin');
     const list = (await h.b.get(`/api/calendar/events?${range}`)).body as Ev[];
+    // wer hat ihn angelegt? (für beide sichtbar)
+    expect((list.find((e) => e.title === 'Zahnarzt') as unknown as { creator: { userId: string } }).creator.userId).toBe(h.aId);
     expect(list.some((e) => e.title === 'Zahnarzt')).toBe(true);
     // Ändern
     const p = await h.a.patch(`/api/calendar/events/${encodeURIComponent(r.body.key)}`, { title: 'Zahnarzt Kontrolle' });
@@ -237,6 +241,8 @@ describe('Google Kalender (Attrappe)', () => {
       etag: '"1"',
       iCalUID: 'friseur@zweisam.example',
       summary: 'Friseur',
+      created: '2026-12-01T10:00:00.000Z',
+      creator: { email: 'oma@zweisam.example', displayName: 'Oma Erna' },
       start: { date: addDays(today(), 4) },
       end: { date: addDays(today(), 5) },
     });
@@ -246,6 +252,7 @@ describe('Google Kalender (Attrappe)', () => {
     const list = (await h.b.get(`/api/calendar/events?${range}`)).body as Ev[];
     const fr = list.find((e) => e.title === 'Friseur')!;
     expect(fr.allDay).toBe(true);
+    expect((fr as unknown as { creator: unknown }).creator).toEqual({ userId: null, name: 'Oma Erna', at: '2026-12-01T10:00:00.000Z' });
     expect(fr.start).toBe(addDays(today(), 4));
     expect(list.some((e) => e.title.startsWith('Hochzeit Lisa'))).toBe(true);
     // In Google gelöscht → verschwindet

@@ -1,6 +1,8 @@
 /** Symbole (lucide). Gespeichert wird nur der Schlüssel, z. B. 'shopping-cart'. */
 import type { LucideIcon } from 'lucide-react';
 import {
+  Scale,
+  Gavel,
   ArrowUp,
   Shovel,
   Aperture,
@@ -525,6 +527,8 @@ export const ICONS: Record<string, LucideIcon> = {
   'thumbs-down': ThumbsDown,
   'cloud-upload': CloudUpload,
   'share-chat': MessageSquareShare,
+  scale: Scale,
+  gavel: Gavel,
 };
 
 /** Auswahl für Symbol-Picker (Kategorien, Formulare, Countdowns …) */

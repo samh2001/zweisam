@@ -91,7 +91,7 @@ export async function locationRoutes(app: FastifyInstance) {
     notify({
       userId: to,
       type: 'location',
-      title: `📍 ${memberName(uid)} möchte wissen, wo du bist`,
+      title: `${memberName(uid)} möchte wissen, wo du bist`,
       body: on ? 'Antippen, um deinen Standort zu senden' : 'Antippen, um Standort teilen einzuschalten',
       link: '/standort?senden=1',
       dedupe: `locask:${uid}:${Date.now()}`,

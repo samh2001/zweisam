@@ -13,6 +13,8 @@ export interface Summary {
   hidden: boolean;
   month?: string;
   spent?: Cents;
+  /** Gesamtbudget im Monat (null = keins) */
+  total?: Cents | null;
   budgets?: Array<{ categoryId: string; name: string; color: string; budget: Cents; spent: Cents }>;
   net?: Record<string, Cents>;
   owes?: Owes | null;

@@ -90,7 +90,7 @@ describe('Hinweise an die andere Person', () => {
     flushShopping();
     const forB = await mine(h.b, 'partner');
     const titles = forB.map((n) => n.title);
-    expect(titles).toContain('✅ Anna hat 2 Aufgaben erledigt');
+    expect(titles).toContain('Anna hat 2 Aufgaben erledigt');
     expect(titles.some((t) => t.includes('hat eingekauft'))).toBe(true);
     expect(forB.find((n) => n.title.includes('Essen geplant'))?.body).toMatch(/^Lasagne \(/);
     expect(await mine(h.a, 'partner')).toHaveLength(0);

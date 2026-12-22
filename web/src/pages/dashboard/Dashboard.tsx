@@ -7,6 +7,7 @@ import { act } from '../../lib/actions';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
+import { pageScroller } from '../../lib/scroll';
 import { useModules } from '../../shell/Shell';
 import { useNavigate } from 'react-router-dom';
 import { Fab } from '../../ui/Fab';
@@ -78,9 +79,12 @@ const MODULE_OF: Partial<Record<WidgetType, ModuleKey>> = {
   pins: 'board',
   countdowns: 'board',
   finance: 'office',
+  budget: 'office',
+  rules: 'rules',
+  goals: 'goals',
 };
 /** Widgets, die zu einem ausblendbaren Teil gehören (Einstellungen → Ausblenden) */
-const PART_OF: Partial<Record<WidgetType, string>> = { office: 'office.cases', finance: 'office.finance', countdowns: 'board.countdowns' };
+const PART_OF: Partial<Record<WidgetType, string>> = { office: 'office.cases', finance: 'office.finance', budget: 'office.finance', countdowns: 'board.countdowns' };
 
 /** Widget passt zu den sichtbaren Bereichen und ist nicht für sich ausgeblendet */
 function useWidgetOn(): (t: WidgetType) => boolean {
@@ -90,7 +94,8 @@ function useWidgetOn(): (t: WidgetType) => boolean {
   return (t) => {
     const m = MODULE_OF[t];
     // Finanzen gehören zum Büro – am Wandtablet ggf. als eigener Bereich
-    if (t === 'finance') {
+    if (t === 'finance' || t === 'budget') {
+      if (t === 'budget' && hidden('finance.plan')) return false;
       if (!modules.includes('office') && !modules.includes('finance')) return false;
       if (isWall && wall?.modules.finance === false) return false;
     } else if (m && !modules.includes(m)) return false;
@@ -213,8 +218,8 @@ export default function Dashboard() {
       setOver(o);
       if (o) navigator.vibrate?.(4);
     }
-    if (e.clientY < 70) window.scrollBy(0, -14);
-    else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14);
+    if (e.clientY < 70) pageScroller().scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 90) pageScroller().scrollBy(0, 14);
   };
   const gripUp = () => {
     const d = pdrag.current;

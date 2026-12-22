@@ -43,7 +43,9 @@ export function setupKeyboard() {
     document.body.classList.toggle('kb-open', open);
     if (!open) {
       // iPhone: nach dem Schließen der Tastatur liegen feste Elemente (Plus, Leiste) sonst verrutscht
-      window.scrollTo(window.scrollX, window.scrollY);
+      // (am Handy scrollt nur der Inhalt → das Dokument gehört immer ganz nach oben)
+      const inner = getComputedStyle(root).overflowY === 'hidden';
+      window.scrollTo(inner ? 0 : window.scrollX, inner ? 0 : window.scrollY);
     }
     for (const f of subs) f();
   };

@@ -24,6 +24,7 @@ import Tasks from './pages/tasks/Tasks';
 import Waste from './pages/waste/Waste';
 import Meals from './pages/meals/Meals';
 import Stars from './pages/stars/Stars';
+import Goals from './pages/goals/Goals';
 import Office, { OfficeDocuments } from './pages/office/Office';
 import Board from './pages/board/Board';
 
@@ -39,6 +40,7 @@ const loaders = {
   welcome: () => import('./pages/auth/Welcome'),
   chat: () => import('./pages/chat/Chat'),
   location: () => import('./pages/location/Location'),
+  rules: () => import('./pages/rules/Rules'),
 };
 const Shopping = lazy(loaders.shopping);
 const Chat = lazy(loaders.chat);
@@ -48,6 +50,7 @@ const FormEditor = lazy(loaders.formEditor);
 const Finance = lazy(loaders.finance);
 const Notifications = lazy(loaders.notifications);
 const Settings = lazy(loaders.settings);
+const Rules = lazy(loaders.rules);
 const Welcome = lazy(loaders.welcome);
 
 function preloadChunks() {
@@ -168,6 +171,8 @@ function Gate() {
           <Route path="muell" element={<Lazy el={<Waste />} />} />
           <Route path="essen" element={<Lazy el={<Meals />} />} />
           <Route path="sterne" element={<Lazy el={<Stars />} />} />
+          <Route path="regeln" element={<Lazy el={<Rules />} />} />
+          <Route path="ziele" element={<Lazy el={<Goals />} />} />
           <Route path="buero" element={<Lazy el={<Office />} />} />
           <Route path="buero/dokumente" element={<Lazy el={<OfficeDocuments />} />} />
           <Route path="buero/formulare" element={<Lazy el={<FormEditor />} />} />

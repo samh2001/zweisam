@@ -110,7 +110,9 @@ describe('Benachrichtigungen', () => {
     const msg = sent.at(-1)!;
     expect(msg.to).toBe('491512345678');
     expect(msg.template).toBe('zweisam_hinweis');
-    expect(msg.params[0]).toContain('Testnachricht');
+    // oben die Kategorie, darunter der Inhalt
+    expect(msg.params[0]).toBe('Zweisam');
+    expect(msg.params[1]).toContain('Testnachricht');
 
     // Webhook-Prüfung durch Meta
     const v = await h.app.inject({ method: 'GET', url: '/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-token-123&hub.challenge=4711' });
@@ -141,7 +143,7 @@ describe('Benachrichtigungen', () => {
     await processDeliveries();
     const msg = sent.at(-1)!;
     expect(msg.params.join(' ')).not.toContain('Duschkopf');
-    expect(msg.params[0]).toContain('Haushaltsbüro');
+    expect(msg.params[0]).toBe('Büro');
   });
 
   it('Ruhezeit: Push/WhatsApp warten bis zum Ende, App-Hinweis sofort', async () => {

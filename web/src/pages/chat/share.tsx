@@ -1,6 +1,6 @@
 /**
  * Einträge der App im Chat teilen (Aufgabe, Termin, Rezept, Einkauf/Einkaufszettel, Notiz, Countdown, Dokument, Antrag,
- * Buchung, Sparziel, Müll): Verweis-Karte, Knopf „Im Chat teilen“ (rund, im Kopf neben „Schließen“)
+ * Buchung, Sparziel, Müll, Regel, Ziel): Verweis-Karte, Knopf „Im Chat teilen“ (rund, im Kopf neben „Schließen“)
  * und Blatt mit Vorschau + Nachricht dazu. Gesendet wird erst auf „Senden“.
  */
 import { useState, type CSSProperties } from 'react';
@@ -31,6 +31,8 @@ export const REF_META: Record<ChatRefType, { icon: string; label: string; share:
   tx: { icon: 'wallet', label: 'Buchung', share: 'Buchung teilen', done: 'storniert' },
   goal: { icon: 'piggy-bank', label: 'Sparziel', share: 'Sparziel teilen', done: 'erreicht' },
   waste: { icon: 'trash-2', label: 'Müll', share: 'Müllabholung teilen', done: 'rausgestellt' },
+  rule: { icon: 'scale', label: 'Regel', share: 'Regel teilen', done: 'pausiert' },
+  aim: { icon: 'target', label: 'Ziel', share: 'Ziel teilen', done: 'erreicht' },
 };
 
 /** Einziger Einkaufszettel des Haushalts (Verweis-ID, wie im Server) */

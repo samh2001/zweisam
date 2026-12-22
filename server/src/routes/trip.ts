@@ -70,7 +70,7 @@ export async function tripRoutes(app: FastifyInstance) {
       notify({
         userId: uid,
         type: 'shopping',
-        title: b.mode === 'split' ? `🛒 ${memberName(by)} hat den Einkauf aufgeteilt` : `🛒 ${memberName(by)} startet den Einkauf`,
+        title: b.mode === 'split' ? `${memberName(by)} hat den Einkauf aufgeteilt` : `${memberName(by)} startet den Einkauf`,
         body: b.mode === 'split' ? (mine.length ? `Du übernimmst: ${mine.join(', ')}` : 'Alles übernimmt die andere Person') : 'Gemeinsame Liste ist offen',
         link: '/einkauf',
         dedupe: `trip:${id}`,
