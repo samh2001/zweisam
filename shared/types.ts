@@ -652,6 +652,8 @@ export interface HouseRule {
   /** was passiert, wenn man sich nicht daran hält */
   penalty: string | null;
   active: boolean;
+  /** Eingehalten je Person: Anzahl Tage und zuletzt */
+  kept: Record<string, { n: number; last: DateStr }>;
   createdBy: string | null;
   createdAt: string;
 }

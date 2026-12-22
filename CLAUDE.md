@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 198 Servertests
+npx vitest run                      # 202 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 80/80.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 85/85.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -272,6 +272,14 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 9zv. **Belegerkennung über OpenAI:** `openaiReceipt` in `services/ocr.ts` (Responses-API per `fetch`, `store:false`, gleiches Schema und
    gleiche Auswertung `fromAi` wie Claude). Modelle fest in `OPENAI_MODELS` (`lib/settings.ts`, erstes = Standard); vor einem Wechsel
    die Abkündigungsseite von OpenAI prüfen. Schlüssel `openai.apiKey` verschlüsselt, Karte `OpenAiCard` unter Verbindungen.
+9zw. **Runde 15:** Regeln „Eingehalten“ (Migration 15 `rule_keeps`, je Regel/Person/Tag einmal, `POST /api/rules/:id/keep`; ein Verstoß am
+   selben Tag hebt es auf; `HouseRule.kept`). Links „Nicht eingehalten“ als Text (`.rule-broke`), rechts der Knopf.
+   **Finanzen:** eine gemeinsame Übersicht, keine Bereichsleiste mehr; Bereiche, Monat/Jahr und Filter im Drei-Punkte-Menü (`FinHead`,
+   `pages/finance/Head.tsx`). **Mehr-Blatt:** Hinweise vorletzter, Einstellungen letzter Eintrag. **Woche:** `.tl-now` in jeder Spalte
+   (Punkt nur bei heute), `dayTint` färbt Tage mehrtägiger Termine, ab zwei schraffiert. **Termin-Kategorien:** `CategoryEditor` auch
+   im Assistenten (Stift neben der Schnellauswahl), Reihenfolge = Reihenfolge in `calendar.categories`.
+   **Chat:** Plus links, Emoji-Knopf im Feld öffnet `EmojiPanel` (eigene Auswahl, System-Emoji-Tastatur ist aus dem Web nicht
+   aufrufbar); meistbenutzte je Person am Gerät (`zw.emoji.<uid>`, `lib/emojis.ts`, gezählt beim Senden).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

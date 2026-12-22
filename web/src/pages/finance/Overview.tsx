@@ -1,6 +1,6 @@
 /** Finanzen – Übersicht: Was kam rein, was ging raus, was blieb übrig. Monat oder Jahr, mit Verlauf und Kategorien. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { FinAnalysis, FinCategory, Tx } from '@shared/types';
 import type { Cents } from '@shared/money';
 import { MONTHS_LONG, MONTHS_SHORT } from '@shared/dates';
@@ -9,8 +9,9 @@ import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { money, today } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { ErrorBox, IconButton, Progress, Segmented, Skeleton } from '../../ui/kit';
-import { useBalance, useCategories, useReceipts, useSummary } from './fin';
+import { ErrorBox, IconButton, Progress, Skeleton } from '../../ui/kit';
+import { useBalance, useCategories, useGoals, useReceipts, useSummary, useTxList } from './fin';
+import { FinHead } from './Head';
 import { BudgetCard } from './Budget';
 import { SettleSheet, TxRow, TxSheet } from './TxSheet';
 
@@ -61,78 +62,128 @@ export function FinOverview() {
 
   const d = q.data;
   return (
-    <div className="fin-overview">
-      <div className="fin-period">
-        <IconButton icon="chevron-left" label="Zurück" onClick={() => setKey(shiftKey(key, -1))} />
-        <div className="fin-period-label">{keyLabel(key)}</div>
-        <IconButton icon="chevron-right" label="Weiter" disabled={isFuture(shiftKey(key, 1))} onClick={() => setKey(shiftKey(key, 1))} />
-        <Segmented<Period>
-          value={period}
-          onChange={switchPeriod}
-          label="Zeitraum"
-          options={[
-            { value: 'month', label: 'Monat' },
-            { value: 'year', label: 'Jahr' },
-          ]}
-        />
-      </div>
-
-      {q.error && !d && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
-      {!d && !q.error && <Skeleton rows={6} />}
-      {d && (
-        <div className="fin-grid2">
-          {openReceipts.length > 0 && !hidden('finance.receipts') && (
-            <button type="button" className="banner fin-wide" onClick={() => nav('/finanzen/belege')} style={{ cursor: 'pointer', textAlign: 'left' }}>
-              <Icon name="receipt" size={18} />
-              <span className="grow">
-                {openReceipts.length} {openReceipts.length === 1 ? 'Beleg wartet' : 'Belege warten'} auf Prüfung
-              </span>
-              <Icon name="chevron-right" size={16} />
-            </button>
-          )}
-
-          <Hero d={d} />
-          {period === 'month' && key === nowMonth && !hidden('finance.plan') && <BudgetCard />}
-
-          <div className="card fin-wide">
-            <div className="fin-card-head">
-              <h3>Verlauf</h3>
-              <Legend />
-            </div>
-            <TrendChart d={d} onPick={period === 'month' ? (k) => !isFuture(k) && setKey(k) : (k) => (setPeriod('month'), sessionStorage.setItem('zw.fin.period', 'month'), setKey(k))} />
-          </div>
-
-          <CategoryCard d={d} cats={cats.data} onPick={(id) => nav(`/finanzen/buchungen?kat=${id ?? 'none'}&von=${d.from}&bis=${d.to}`)} />
-
-          <div className="col" style={{ gap: 'var(--gap)' }}>
-            <FixedCard d={d} />
-            {d.incomeByCategory.length > 0 && <IncomeCard d={d} cats={cats.data} />}
-          </div>
-
-          {d.largest.length > 0 && (
-            <div className="card">
-              <h3 style={{ marginBottom: 6 }}>Größte Ausgaben</h3>
-              {d.largest.map((t) => (
-                <TxRow key={t.id} t={t} cats={cats.data} onOpen={setOpen} />
-              ))}
-            </div>
-          )}
-
-          <SettleRow />
-
-          {period === 'year' && (
-            <div className="row wrap fin-wide">
-              <a className="btn ghost" href={`/api/finance/export.csv?from=${d.from}&to=${d.to}`} download>
-                <Icon name="download" size={18} /> CSV {key}
-              </a>
-              <a className="btn ghost" href={`/api/finance/receipts.zip?from=${d.from}&to=${d.to}`} download>
-                <Icon name="download" size={18} /> Belege {key}
-              </a>
-            </div>
-          )}
+    <>
+      <FinHead
+        items={[
+          { label: 'Monat', icon: period === 'month' ? 'check' : 'calendar', sep: true, onClick: () => period !== 'month' && switchPeriod('month') },
+          { label: 'Jahr', icon: period === 'year' ? 'check' : 'calendar-days', onClick: () => period !== 'year' && switchPeriod('year') },
+        ]}
+      />
+      <div className="fin-overview">
+        <div className="fin-period">
+          <IconButton icon="chevron-left" label="Zurück" onClick={() => setKey(shiftKey(key, -1))} />
+          <div className="fin-period-label">{keyLabel(key)}</div>
+          <IconButton icon="chevron-right" label="Weiter" disabled={isFuture(shiftKey(key, 1))} onClick={() => setKey(shiftKey(key, 1))} />
         </div>
-      )}
-      {open && <TxSheet tx={open} onClose={() => setOpen(null)} />}
+
+        {q.error && !d && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
+        {!d && !q.error && <Skeleton rows={6} />}
+        {d && (
+          <div className="fin-grid2">
+            {openReceipts.length > 0 && !hidden('finance.receipts') && (
+              <button type="button" className="banner fin-wide" onClick={() => nav('/finanzen/belege')} style={{ cursor: 'pointer', textAlign: 'left' }}>
+                <Icon name="receipt" size={18} />
+                <span className="grow">
+                  {openReceipts.length} {openReceipts.length === 1 ? 'Beleg wartet' : 'Belege warten'} auf Prüfung
+                </span>
+                <Icon name="chevron-right" size={16} />
+              </button>
+            )}
+
+            <Hero d={d} />
+            {period === 'month' && key === nowMonth && !hidden('finance.plan') && <BudgetCard />}
+
+            <div className="card fin-wide">
+              <div className="fin-card-head">
+                <h3>Verlauf</h3>
+                <Legend />
+              </div>
+              <TrendChart d={d} onPick={period === 'month' ? (k) => !isFuture(k) && setKey(k) : (k) => (setPeriod('month'), sessionStorage.setItem('zw.fin.period', 'month'), setKey(k))} />
+            </div>
+
+            <CategoryCard d={d} cats={cats.data} onPick={(id) => nav(`/finanzen/buchungen?kat=${id ?? 'none'}&von=${d.from}&bis=${d.to}`)} />
+
+            <div className="col" style={{ gap: 'var(--gap)' }}>
+              <FixedCard d={d} />
+              {d.incomeByCategory.length > 0 && <IncomeCard d={d} cats={cats.data} />}
+            </div>
+
+            <RecentCard from={d.from} to={d.to} cats={cats.data} onOpen={setOpen} />
+            {!hidden('finance.plan') && <SavingsCard />}
+
+            {d.largest.length > 0 && (
+              <div className="card">
+                <h3 style={{ marginBottom: 6 }}>Größte Ausgaben</h3>
+                {d.largest.map((t) => (
+                  <TxRow key={t.id} t={t} cats={cats.data} onOpen={setOpen} />
+                ))}
+              </div>
+            )}
+
+            <SettleRow />
+
+            {period === 'year' && (
+              <div className="row wrap fin-wide">
+                <a className="btn ghost" href={`/api/finance/export.csv?from=${d.from}&to=${d.to}`} download>
+                  <Icon name="download" size={18} /> CSV {key}
+                </a>
+                <a className="btn ghost" href={`/api/finance/receipts.zip?from=${d.from}&to=${d.to}`} download>
+                  <Icon name="download" size={18} /> Belege {key}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+        {open && <TxSheet tx={open} onClose={() => setOpen(null)} />}
+      </div>
+    </>
+  );
+}
+
+function CardLink({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className="small fin-more">
+      {label} <Icon name="chevron-right" size={14} />
+    </Link>
+  );
+}
+
+function RecentCard({ from, to, cats, onOpen }: { from: string; to: string; cats?: FinCategory[]; onOpen: (t: Tx) => void }) {
+  const list = useTxList(true, from, to).data ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="card">
+      <div className="fin-card-head">
+        <h3>Letzte Buchungen</h3>
+        <CardLink to="/finanzen/buchungen" label="Alle" />
+      </div>
+      {list.slice(0, 5).map((t) => (
+        <TxRow key={t.id} t={t} cats={cats} onOpen={onOpen} />
+      ))}
+    </div>
+  );
+}
+
+function SavingsCard() {
+  const goals = (useGoals().data ?? []).filter((g) => !g.archived);
+  if (!goals.length) return null;
+  return (
+    <div className="card col" style={{ gap: 12 }}>
+      <div className="fin-card-head" style={{ marginBottom: 0 }}>
+        <h3>Sparziele</h3>
+        <CardLink to={`/finanzen/planen?ziel=${goals[0].id}`} label="Alle" />
+      </div>
+      {goals.slice(0, 3).map((g) => (
+        <div key={g.id} className="col" style={{ gap: 4 }}>
+          <div className="row small">
+            <span className="grow ellipsis strong">{g.name}</span>
+            <span className="muted">
+              {money(g.saved)} / {money(g.target)}
+            </span>
+          </div>
+          <Progress value={g.saved} max={g.target} color={g.color} />
+        </div>
+      ))}
     </div>
   );
 }

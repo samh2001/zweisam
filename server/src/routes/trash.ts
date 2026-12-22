@@ -128,7 +128,10 @@ export function purge(type: TrashType, id: string) {
   if (type === 'case') d.prepare('DELETE FROM case_comments WHERE case_id = ?').run(id);
   if (type === 'tx') d.prepare('UPDATE fin_receipts SET tx_id = NULL WHERE tx_id = ?').run(id);
   if (type === 'receipt') d.prepare('UPDATE fin_tx SET receipt_id = NULL WHERE receipt_id = ?').run(id);
-  if (type === 'rule') d.prepare('DELETE FROM rule_breaks WHERE rule_id = ?').run(id);
+  if (type === 'rule') {
+    d.prepare('DELETE FROM rule_breaks WHERE rule_id = ?').run(id);
+    d.prepare('DELETE FROM rule_keeps WHERE rule_id = ?').run(id);
+  }
   dropLinks(type, id);
   d.prepare(`DELETE FROM ${TABLE[type]} WHERE id = ? AND deleted_at IS NOT NULL`).run(id);
 }

@@ -1394,6 +1394,12 @@ export async function runScenarios(c) {
     await wizNext(sh);
     await sh.getByRole('button', { name: 'Regel anlegen' }).click();
     const card = A.locator('.rule-card', { hasText: 'Kein Handy am Esstisch' });
+    const keep = card.getByRole('button', { name: 'Eingehalten', exact: true });
+    const [no, yes] = [await card.getByRole('button', { name: 'Nicht eingehalten' }).boundingBox(), await keep.boundingBox()];
+    assert(no.x + no.width <= yes.x, '„Nicht eingehalten“ steht nicht links');
+    await keep.click();
+    await card.getByText('1× eingehalten').waitFor({ timeout: 5000 });
+    assert((await keep.getAttribute('aria-pressed')) === 'true', 'Eingehalten nicht markiert');
     await card.getByRole('button', { name: 'Nicht eingehalten' }).click();
     const br = A.locator('.sheet').last();
     await br.getByRole('button', { name: 'Sam' }).click();
@@ -1458,6 +1464,83 @@ export async function runScenarios(c) {
     await A.locator('.budget-left').first().waitFor({ timeout: 5000 });
     assert((await api(A, 'GET', '/api/finance/summary')).json.total === 500000, 'Budget nicht gespeichert');
     await shot(A, 'handy-budget');
+  });
+
+  await check('Finanzen: eine Ansicht, Bereiche und Filter im Drei-Punkte-Menü', async () => {
+    await go(A, '/finanzen');
+    assert((await A.locator('.fin-nav').count()) === 0, 'Bereichsleiste noch da');
+    await A.getByText('Letzte Buchungen').waitFor({ timeout: 5000 });
+    await calView(A, 'Jahr');
+    await A.locator('.fin-period-label, .fin-period').getByText(isoToday().slice(0, 4), { exact: true }).first().waitFor({ timeout: 5000 });
+    await calView(A, 'Monat');
+    await calView(A, 'Buchungen');
+    await calView(A, 'Filtern');
+    await A.locator('.sheet').last().getByRole('button', { name: 'Einnahmen' }).first().click();
+    await A.locator('.sheet').last().getByRole('button', { name: 'Anzeigen' }).click();
+    await A.locator('.chip.on', { hasText: 'Einnahmen' }).click();
+    await A.locator('.page-head').getByRole('button', { name: 'Zurück' }).or(A.locator('.page-head').getByRole('link', { name: 'Zurück' })).first().click();
+    await A.waitForURL(/\/finanzen$/);
+  });
+
+  await check('Mehr: Hinweise vorletzter, Einstellungen letzter Eintrag', async () => {
+    await go(A, '/finanzen');
+    await A.locator('.bottom-nav button', { hasText: 'Mehr' }).click();
+    const names = (await A.locator('.more-grid a').allInnerTexts()).map((t) => t.replace(/\d+/g, '').trim());
+    assert(names.at(-1) === 'Einstellungen', `letzter: ${names.at(-1)}`);
+    assert(/^Hinweise/.test(names.at(-2)), `vorletzter: ${names.at(-2)}`);
+    await A.keyboard.press('Escape');
+  });
+
+  await check('Woche: Uhrzeit-Strich über alle Tage, mehrtägige Termine färben den Tag, mehrere schraffieren', async () => {
+    const add = (title, from, to, category) => api(A, 'POST', '/api/calendar/events', { calendarId: 'local', title, allDay: true, startDate: isoToday(from), endDate: isoToday(to), category });
+    await add('Messe', -1, 1, 'arbeit');
+    await add('Besuch', 0, 1);
+    await go(A, '/kalender');
+    await calView(A, 'Woche');
+    await A.locator('.tl-now').first().waitFor({ state: 'attached', timeout: 6000 });
+    assert((await A.locator('.tl-now').count()) === 7 && (await A.locator('.tl-now.today').count()) === 1, 'Strich nicht durchgehend');
+    await waitFor(async () => (await A.locator('.tl-col').evaluateAll((l) => l.filter((e) => e.style.background.includes('repeating-linear-gradient')).length)) >= 1, { msg: 'keine Schraffur' });
+    await shot(A, 'handy-woche-mehrtaegig');
+    await calView(A, 'Monat');
+  });
+
+  await check('Termin-Assistent: Kategorien umsortieren und anlegen – Schnellauswahl folgt', async () => {
+    await go(A, '/kalender?neu=1');
+    const chips = A.locator('.sheet .cat-pick .chips button');
+    await chips.first().waitFor({ timeout: 6000 });
+    const before = (await chips.allInnerTexts()).map((t) => t.trim());
+    await A.getByRole('button', { name: 'Kategorien bearbeiten' }).click();
+    const ed = A.locator('.sheet').last();
+    await ed.getByRole('button', { name: `${before[1]} nach oben` }).click();
+    await waitFor(async () => (await chips.first().innerText()).trim() === before[1], { msg: 'Reihenfolge nicht übernommen' });
+    await shot(A, 'handy-kategorien');
+    await ed.getByRole('button', { name: 'Kategorie', exact: true }).click();
+    const one = A.locator('.sheet').last();
+    await one.locator('input').first().fill('Verein');
+    await one.getByRole('button', { name: 'Speichern' }).click();
+    await waitFor(async () => (await chips.allInnerTexts()).some((t) => t.trim() === 'Verein'), { msg: 'neue Kategorie fehlt' });
+  });
+
+  await check('Chat: Plus links, Emoji-Auswahl im Feld, meistbenutzte vorne', async () => {
+    await go(A, '/chat');
+    const box = A.locator('.compose-input');
+    const [plus, field, smile] = [await A.locator('.compose-plus').boundingBox(), await box.boundingBox(), await A.locator('.compose-emoji').boundingBox()];
+    assert(plus.x + plus.width <= field.x, 'Plus nicht links');
+    assert(smile.x > field.x && smile.x + smile.width <= field.x + field.width + 1, 'Emoji-Knopf nicht im Feld');
+    await box.fill('Heute Pizza ');
+    await A.getByRole('button', { name: 'Emojis', exact: true }).click();
+    const panel = A.locator('.emoji-panel');
+    await panel.getByRole('button', { name: 'Essen & Trinken' }).click();
+    await panel.locator('[data-g="food"]').getByRole('button', { name: '🍕' }).click();
+    await panel.locator('[data-g="food"]').getByRole('button', { name: '🥗' }).click();
+    await panel.getByRole('button', { name: 'Zeichen löschen' }).click();
+    assert((await box.inputValue()) === 'Heute Pizza 🍕', `Feld: ${await box.inputValue()}`);
+    await shot(A, 'handy-chat-emoji');
+    await A.getByRole('button', { name: 'Senden' }).click();
+    await B.waitForTimeout(300);
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Emojis', exact: true }).click();
+    assert((await A.locator('.emoji-panel [data-g="top"] button').allInnerTexts()).includes('🍕'), 'nicht gemerkt');
   });
 
   await check('Belegerkennung mit ChatGPT: Schlüssel speichern → zustimmen → aktiv, Schlüssel entfernen → wieder lokal', async () => {

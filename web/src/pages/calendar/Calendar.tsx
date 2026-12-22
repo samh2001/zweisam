@@ -583,6 +583,20 @@ function Timeline({
   };
   const topBars = days.length === 7 ? weekBars(days, events.filter(multi), tz) : [];
   const topLanes = topBars.reduce((n, b) => Math.max(n, b.lane + 1), 0);
+  // Tage, über die ein mehrtägiger Termin läuft, leicht in dessen Farbe – bei mehreren schraffiert
+  const dayTint = (d: DateStr): CSSProperties | undefined => {
+    const over = events.filter((e) => {
+      const { first, last } = eventDays(e, tz);
+      return first !== last && first <= d && last >= d;
+    });
+    const colors = [...new Set(over.map(colorOf))].slice(0, 4);
+    if (!colors.length) return undefined;
+    const c = colors.map((x) => `color-mix(in srgb, ${x} ${colors.length > 1 ? 17 : 11}%, transparent)`);
+    // mehrere Termine in derselben Farbe: kräftig/hell im Wechsel
+    if (c.length === 1 && over.length > 1) c.push(`color-mix(in srgb, ${colors[0]} 24%, transparent)`);
+    if (c.length === 1) return { background: c[0] };
+    return { background: `repeating-linear-gradient(135deg, ${c.map((x, i) => `${x} ${i * 9}px ${(i + 1) * 9}px`).join(', ')})` };
+  };
   const cols = days.map((d) => {
     const timed = events
       .filter((e) => !multi(e) && onDay(e, d, tz))
@@ -657,6 +671,7 @@ function Timeline({
           <div
             key={c.d}
             className="tl-col"
+            style={dayTint(c.d)}
             onClick={(ev) => {
               if (ev.target !== ev.currentTarget) return;
               const y = ev.nativeEvent.offsetY;
@@ -690,7 +705,8 @@ function Timeline({
                 {e.location && bottom - top >= 110 && <div className="tiny muted">{e.location}</div>}
               </div>
             ))}
-            {c.d === t && <div className="tl-now" style={{ top: (now.minutes / 60) * HOUR }} />}
+            {/* Uhrzeit-Strich durchgehend über alle Tage, Punkt bei heute */}
+            {days.includes(t) && <div className={`tl-now${c.d === t ? ' today' : ''}`} style={{ top: (now.minutes / 60) * HOUR }} />}
           </div>
         ))}
       </div>
@@ -979,6 +995,7 @@ export function EventSheet({
   const localEdit = existing && 'version' in existing.edit ? (existing.edit as LocalEdit) : null;
   const seriesEditable = ev?.source === 'local' ? !!ev.rule : !!(existing && 'seriesEditable' in existing.edit && existing.edit.seriesEditable);
 
+  const [catEdit, setCatEdit] = useState(false);
   const writableCals = (info?.calendars ?? []).filter((c) => c.writable && (c.source === 'local' || c.selected));
   const defaultCal = writableCals.find((c) => c.isDefault && c.ownerId === acting)?.id ?? 'local';
 
@@ -1120,8 +1137,8 @@ export function EventSheet({
           content: (
             <>
               <input className="input wiz-big" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Zahnarzt" aria-label="Titel" maxLength={200} />
-              {cats.length > 0 && (
-                <Field label="Kategorie">
+              <Field label="Kategorie">
+                <div className="cat-pick">
                   <div className="chips scroll">
                     {cats.map((c) => (
                       <button key={c.id} type="button" className="chip" aria-pressed={f.category === c.id} onClick={() => set('category', f.category === c.id ? null : c.id)}>
@@ -1130,7 +1147,13 @@ export function EventSheet({
                       </button>
                     ))}
                   </div>
-                </Field>
+                  <IconButton icon="pencil" size="small" label="Kategorien bearbeiten" onClick={() => setCatEdit(true)} />
+                </div>
+              </Field>
+              {catEdit && (
+                <Sheet open onClose={() => setCatEdit(false)} title="Kategorien">
+                  <CategoryEditor bare />
+                </Sheet>
               )}
               <Field label="Ort">
                 <input className="input" value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="optional" maxLength={300} />
@@ -1424,27 +1447,40 @@ export function CalendarSettings() {
 const CAT_ICONS = ['briefcase', 'heart', 'users', 'stethoscope', 'dumbbell', 'plane', 'cake', 'home', 'graduation', 'music', 'car', 'baby', 'dog', 'utensils', 'party-popper', 'gift', 'star', 'book', 'gamepad', 'tent', 'shopping-cart', 'wrench', 'flag', 'sparkles'];
 
 function saveCategories(categories: EventCategory[], ok = 'Kategorien gespeichert') {
-  return act('PATCH', '/api/settings/household', { calendar: { categories } }, { topics: ['settings', 'me'], label: 'Kategorien', ok });
+  return act('PATCH', '/api/settings/household', { calendar: { categories } }, { topics: ['settings', 'me'], label: 'Kategorien', ok: ok || undefined });
 }
 
-function CategoryEditor() {
-  const cats = useCategories();
+function CategoryEditor({ bare }: { bare?: boolean }) {
+  const saved = useCategories();
+  // sofort umsortieren, auch wenn mehrmals schnell getippt wird
+  const [cats, setCats] = useState(saved);
+  useEffect(() => setCats(saved), [saved]);
   const [edit, setEdit] = useState<EventCategory | 'new' | null>(null);
+  const move = async (i: number, dir: -1 | 1) => {
+    const l = [...cats];
+    [l[i], l[i + dir]] = [l[i + dir], l[i]];
+    setCats(l);
+    const r = await saveCategories(l, '');
+    if (!r.ok) setCats(saved);
+  };
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="row">
-        <h3 className="grow">Kategorien</h3>
-        <Help>Kategorien färben Termine ein und lassen sich im Kalender filtern. Eine eigene Farbe am Termin hat Vorrang.</Help>
+        {bare ? <span className="grow" /> : <h3 className="grow">Kategorien</h3>}
+        <Help>Reihenfolge wie in der Schnellauswahl beim Anlegen, für euch beide gleich. Kategorien färben Termine ein und lassen sich im Kalender filtern. Eine eigene Farbe am Termin hat Vorrang.</Help>
       </div>
       <div className="card cat-list">
-        {cats.map((c) => (
-          <button key={c.id} type="button" className="cat-row" onClick={() => setEdit(c)}>
-            <span className="cat-ic" style={{ '--pc': c.color } as CSSProperties}>
-              <Icon name={c.icon} size={17} />
-            </span>
-            <span className="grow ellipsis">{c.name}</span>
-            <Icon name="chevron-right" size={16} className="muted" />
-          </button>
+        {cats.map((c, i) => (
+          <div key={c.id} className="row cat-line">
+            <button type="button" className="cat-row" onClick={() => setEdit(c)}>
+              <span className="cat-ic" style={{ '--pc': c.color } as CSSProperties}>
+                <Icon name={c.icon} size={17} />
+              </span>
+              <span className="grow ellipsis">{c.name}</span>
+            </button>
+            <IconButton icon="chevron-up" size="small" label={`${c.name} nach oben`} disabled={i === 0} onClick={() => void move(i, -1)} />
+            <IconButton icon="chevron-down" size="small" label={`${c.name} nach unten`} disabled={i === cats.length - 1} onClick={() => void move(i, 1)} />
+          </div>
         ))}
         {cats.length === 0 && <div className="small muted" style={{ padding: 8 }}>Keine Kategorien</div>}
       </div>

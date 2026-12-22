@@ -737,4 +737,15 @@ export const MIGRATIONS: string[] = [
   -- nächster Abgleich lädt die Ersteller nach
   UPDATE calendars SET sync_hash = NULL WHERE source = 'google';
   `,
+  // 15: Regeln „Eingehalten“ – je Person und Tag höchstens einmal
+  `
+  CREATE TABLE rule_keeps (
+    rule_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (rule_id, user_id, date)
+  );
+  `,
 ];

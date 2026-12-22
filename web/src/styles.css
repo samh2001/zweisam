@@ -1737,13 +1737,14 @@ p {
 }
 .tl-now {
   position: absolute;
-  left: 0;
+  pointer-events: none;
+  left: -1px;
   right: 0;
   height: 2px;
   background: var(--danger);
   z-index: 1;
 }
-.tl-now::before {
+.tl-now.today::before {
   content: '';
   position: absolute;
   left: -4px;
@@ -4724,9 +4725,6 @@ html.draw-open, html.draw-open body { overflow: hidden; }
 /* Büro & Finanzen: ein Bereich mit zwei Teilen */
 .hub-switch { width: 100%; }
 .hub-switch a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
-.fin-nav { margin-bottom: 14px; text-decoration: none; }
-.fin-nav a.chip { text-decoration: none; }
-.fin-nav a.chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 .money-tiles { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed var(--line); }
 
 /* ---------------------------------------------------------------- Standort */
@@ -4783,9 +4781,8 @@ html.draw-open, html.draw-open body { overflow: hidden; }
 /* ---------------------------------------------------------------- Finanzen: Übersicht (Einnahmen/Ausgaben) */
 .fin-overview { --fin-in: #257de0; --fin-out: #f47230; --fin-fix: #6a4ce2; --fin-var: #00b894; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 :root[data-theme='dark'] .fin-overview { --fin-in: #338ced; --fin-out: #e76624; --fin-fix: #9887ef; --fin-var: #00a888; }
-.fin-period { display: flex; align-items: center; gap: 2px; }
-.fin-period-label { font-weight: 750; font-size: 1rem; flex: 1; min-width: 0; max-width: 170px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fin-period .segmented { flex: none; margin-left: auto; }
+.fin-period { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.fin-period-label { font-weight: 750; font-size: 1rem; flex: none; width: 170px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fin-grid2 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; grid-auto-flow: row dense; }
 .fin-wide { grid-column: 1 / -1; }
 .fin-card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
@@ -5146,10 +5143,6 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
 }
 
 /* Finanzen: vier Reiter passen am Handy in eine Zeile, mittig */
-.fin-nav { gap: 4px; }
-.fin-nav a.chip { padding: 0 10px; }
-.fin-nav > :first-child { margin-left: auto; }
-.fin-nav > :last-child { margin-right: auto; }
 
 /* Runde 9: Auswahl mit drei Knöpfen (Verwerfen / Abbrechen / Speichern) */
 .choice-foot { display: flex; gap: 8px; width: 100%; }
@@ -5619,3 +5612,29 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
 .budget-left.over { color: var(--danger); }
 .budget-cats { display: grid; gap: 8px; }
 .budget-in { width: 130px; flex: none; }
+
+/* Runde 15 */
+.menu-item.sep { margin-top: 6px; position: relative; }
+.menu-item.sep::before { content: ''; position: absolute; left: 8px; right: 8px; top: -3px; height: 1px; background: var(--line); }
+.fin-more { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-text); font-weight: 700; text-decoration: none; }
+.rule-broke { border: 0; background: none; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--muted); min-height: 40px; padding: 0 6px; margin-left: -6px; cursor: pointer; }
+.rule-broke:hover { color: var(--text); }
+.cat-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cat-pick .chips.scroll { flex: 1; min-width: 0; margin-right: 0; padding-right: 6px; }
+.cat-pick .icon-btn { flex: none; }
+.cat-line { gap: 0; flex-wrap: nowrap; }
+.cat-line .cat-row { flex: 1; min-width: 0; width: auto; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.cat-line .cat-row:hover { background: var(--surface-2); }
+.compose-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.compose-field .compose-input { padding-right: 46px; }
+.compose-emoji { position: absolute; right: 2px; bottom: 0; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--text); opacity: 0.45; cursor: pointer; }
+.compose-emoji[aria-expanded='true'], .compose-emoji:hover { opacity: 0.8; }
+.emoji-panel { margin-top: 8px; display: flex; flex-direction: column; height: min(290px, 42vh); }
+.emoji-tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.emoji-tabs > button { flex: 1; min-width: 0; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--text); font-size: 1.15rem; opacity: 0.55; cursor: pointer; }
+.emoji-tabs > button[aria-pressed='true'] { opacity: 1; background: var(--surface-2); }
+.emoji-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.emoji-scroll section { padding-top: 8px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+.emoji-grid button { height: 42px; border: 0; border-radius: 10px; background: none; font-size: 1.6rem; line-height: 1; padding: 0; cursor: pointer; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.emoji-grid button:active { background: var(--surface-2); transform: scale(1.15); }

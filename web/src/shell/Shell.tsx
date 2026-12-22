@@ -217,6 +217,17 @@ function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<
   const hintCount = hints.data?.unread ?? 0;
   const moreActive = others.some((k) => navOn(k, loc.pathname.startsWith(MODULES[k].path), loc.pathname)) || loc.pathname.startsWith('/benachrichtigungen');
   useEffect(() => setMore(false), [loc.pathname]);
+  const tile = (k: ModuleKey) => (
+    <NavLink key={k} to={path(k)} style={{ position: 'relative' }}>
+      <ModIcon k={k} size={22} className="ico" />
+      {MODULES[k].short}
+      {!!badges[k] && (
+        <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
+          {badges[k]}
+        </span>
+      )}
+    </NavLink>
+  );
   return (
     <>
       <nav className="bottom-nav" aria-label="Navigation" data-n={main.length + 1}>
@@ -235,17 +246,7 @@ function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<
       </nav>
       <Sheet open={more} onClose={() => setMore(false)} title="Mehr">
         <div className="more-grid">
-          {others.map((k) => (
-            <NavLink key={k} to={path(k)} style={{ position: 'relative' }}>
-              <ModIcon k={k} size={22} className="ico" />
-              {MODULES[k].short}
-              {!!badges[k] && (
-                <span className="count-dot" style={{ position: 'absolute', top: 8, right: 14 }}>
-                  {badges[k]}
-                </span>
-              )}
-            </NavLink>
-          ))}
+          {others.filter((k) => k !== 'settings').map(tile)}
           {me.kind === 'user' && (
             <NavLink to="/benachrichtigungen" style={{ position: 'relative' }}>
               <span className="nico ico">
@@ -259,6 +260,8 @@ function BottomNav({ modules, badges }: { modules: ModuleKey[]; badges: Partial<
               )}
             </NavLink>
           )}
+          {/* Hinweise und Einstellungen stehen immer am Ende */}
+          {others.includes('settings') && tile('settings')}
         </div>
         {me.kind === 'user' && (
           <NavLink to="/einstellungen/design" className="tiny muted more-edit">

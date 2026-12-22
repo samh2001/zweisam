@@ -50,6 +50,12 @@ const ruleDto = (r: RuleRow): HouseRule => ({
   who: r.who,
   penalty: r.penalty,
   active: !!r.active,
+  kept: Object.fromEntries(
+    (db().prepare('SELECT user_id, COUNT(*) AS n, MAX(date) AS last FROM rule_keeps WHERE rule_id = ? GROUP BY user_id').all(r.id) as Array<{ user_id: string; n: number; last: string }>).map((k) => [
+      k.user_id,
+      { n: k.n, last: k.last },
+    ]),
+  ),
   createdBy: r.created_by,
   createdAt: r.created_at,
 });
@@ -178,6 +184,31 @@ export async function ruleRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- Eingehalten (heute, je Person einmal; erneutes Tippen nimmt es zurück)
+  app.post('/api/rules/:id/keep', async (req) => {
+    auth(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ userIds: z.array(zId).min(1).max(10), kept: z.boolean() }), req.body);
+    const rule = getRule(id);
+    if (!rule) throw notFound();
+    if (!b.userIds.every(isMember)) throw badRequest('Unbekannte Person');
+    if (rule.who !== 'both' && b.userIds.some((u) => u !== rule.who)) throw badRequest('Die Regel gilt nicht für diese Person');
+    const date = todayIn(householdTz());
+    const by = actor(req);
+    tx(() => {
+      for (const uid of new Set(b.userIds)) {
+        if (b.kept && db().prepare('SELECT 1 FROM rule_breaks WHERE rule_id = ? AND user_id = ? AND date = ?').get(id, uid, date))
+          throw badRequest(`Für ${memberName(uid)} ist heute schon ein Verstoß eingetragen`);
+        const r = b.kept
+          ? db().prepare('INSERT OR IGNORE INTO rule_keeps (rule_id, user_id, date, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(id, uid, date, by, nowIso())
+          : db().prepare('DELETE FROM rule_keeps WHERE rule_id = ? AND user_id = ? AND date = ?').run(id, uid, date);
+        if (r.changes) logActivity(req, 'rule', id, b.kept ? 'keep' : 'unkeep', `${b.kept ? 'Eingehalten' : 'Eingehalten zurückgenommen'} (${memberName(uid)})`);
+      }
+    })();
+    emit(['rules']);
+    return ruleDto(getRule(id)!);
+  });
+
   // ---------- Verstöße
   app.post('/api/rules/:id/breaks', async (req) => {
     auth(req);
@@ -196,6 +227,8 @@ export async function ruleRoutes(app: FastifyInstance) {
         .prepare('INSERT INTO rule_breaks (id, rule_id, user_id, date, note, penalty, settled_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         // ohne Strafe gibt es nichts abzuhaken
         .run(bid, id, b.userId, b.date ?? todayIn(householdTz()), b.note || null, rule.penalty, rule.penalty ? null : nowIso(), by, nowIso());
+      // am selben Tag gilt die Regel damit nicht mehr als eingehalten
+      db().prepare('DELETE FROM rule_keeps WHERE rule_id = ? AND user_id = ? AND date = ?').run(id, b.userId, b.date ?? todayIn(householdTz()));
       logActivity(req, 'rule', id, 'break', `Nicht eingehalten von ${memberName(b.userId)}${b.note ? `: ${b.note}` : ''}`);
       for (const uid of memberIds()) {
         if (uid === by) continue;

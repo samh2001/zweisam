@@ -25,6 +25,8 @@ import { RefAttachment, type RefTarget } from './share';
 import { canRecord, fmtSeconds, useRecorder, type Recording } from './recorder';
 import { useKeyboardOpen } from '../../lib/keyboard';
 import { clearTyping, useTyping } from '../../lib/typing';
+import { countEmojis, graphemes } from '../../lib/emojis';
+import { EmojiPanel } from './EmojiPanel';
 
 const DrawEditor = lazy(() => import('./Draw').then((m) => ({ default: m.DrawEditor })));
 
@@ -110,6 +112,10 @@ export default function Chat() {
   const [view, setView] = useState<ChatMessage | null>(null);
   const [typing, setTyping] = useState(false);
   const [plus, setPlus] = useState(false);
+  /** Emoji-Tastatur offen (am Handy statt der Bildschirmtastatur) */
+  const [emoji, setEmoji] = useState(false);
+  /** Schreibmarke merken: beim Öffnen der Emoji-Tastatur verliert das Feld am Handy den Fokus */
+  const caret = useRef<number | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [picker, setPicker] = useState<ChatRefType | null>(null);
   /** gewählter Verweis, der mit der nächsten Nachricht mitgeht */
@@ -154,8 +160,8 @@ export default function Chat() {
   // nach „Tastatur zu per Zurück“ verschwunden)
   const kb = useKeyboardOpen();
   useEffect(() => {
-    document.body.classList.toggle('chat-typing', (typing && (kb || !coarse)) || rec.state !== 'idle');
-  }, [typing, kb, rec.state]);
+    document.body.classList.toggle('chat-typing', (typing && (kb || !coarse)) || emoji || rec.state !== 'idle');
+  }, [typing, kb, emoji, rec.state]);
 
   // ------------------------------------------------------------ „schreibt …“ der anderen Person (lib/typing, app-weit)
   const partnerTyping = useTyping(partner?.id);
@@ -281,6 +287,8 @@ export default function Chat() {
       return;
     }
     if (!t) return;
+    caret.current = null;
+    countEmojis(uid, t);
     if (editing) {
       const r = await act('PATCH', `/api/chat/${editing.id}`, { text: t }, { topics: ['chat'], label: 'Nachricht ändern' });
       if (r.ok) {
@@ -297,7 +305,8 @@ export default function Chat() {
     optimistic(blank(id, uid, 'text', { text: t, replyTo }));
     buzz(6);
     await act('POST', '/api/chat', { id, kind: 'text', text: t, replyTo }, { topics: ['chat'], label: 'Nachricht', queue: true });
-    ta.current?.focus();
+    // Emoji-Tastatur offen: Bildschirmtastatur nicht dazwischenschieben
+    if (!emoji || !coarse) ta.current?.focus();
   };
 
   /** Abstimmung, Standort, Verweis: kleine Nachricht ohne Datei */
@@ -430,6 +439,43 @@ export default function Chat() {
     } else if (!v.trim() && lastTypingSent.current) {
       lastTypingSent.current = 0;
       void api('POST', '/api/chat/typing', { active: false }).catch(() => undefined);
+    }
+  };
+
+  // ------------------------------------------------------------ Emoji-Tastatur
+  const grow = () =>
+    requestAnimationFrame(() => {
+      const el = ta.current;
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(140, el.scrollHeight)}px`;
+      if (document.activeElement === el && caret.current !== null) el.setSelectionRange(caret.current, caret.current);
+    });
+  const caretAt = () => Math.min(caret.current ?? text.length, text.length);
+  const putEmoji = (e: string) => {
+    const i = caretAt();
+    const next = text.slice(0, i) + e + text.slice(i);
+    if (next.length > 4000) return;
+    caret.current = i + e.length;
+    onType(next);
+    grow();
+  };
+  const backspace = () => {
+    const i = caretAt();
+    const last = graphemes(text.slice(0, i)).pop();
+    if (!last) return;
+    caret.current = i - last.length;
+    onType(text.slice(0, i - last.length) + text.slice(i));
+    grow();
+  };
+  const toggleEmoji = () => {
+    if (emoji) {
+      setEmoji(false);
+      ta.current?.focus();
+    } else {
+      setEmoji(true);
+      if (coarse) ta.current?.blur();
+      else ta.current?.focus();
     }
   };
 
@@ -600,38 +646,48 @@ export default function Chat() {
           </div>
         ) : (
           <div className="compose-row">
-            <textarea
-              ref={ta}
-              className="compose-input"
-              rows={1}
-              value={text}
-              placeholder="Nachricht"
-              aria-label="Nachricht"
-              maxLength={4000}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
-              onChange={(e) => {
-                onType(e.target.value);
-                const el = e.currentTarget;
-                el.style.height = 'auto';
-                el.style.height = `${Math.min(140, el.scrollHeight)}px`;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !coarse) {
-                  e.preventDefault();
-                  void sendText();
-                }
-              }}
-            />
             {!editing && (
               <IconButton
                 icon="plus"
                 label="Anhängen"
                 className="compose-btn compose-plus"
                 onPointerDown={(e) => e.preventDefault()}
-                onClick={() => setPlus(true)}
+                onClick={() => (setEmoji(false), setPlus(true))}
               />
             )}
+            <div className="compose-field">
+              <textarea
+                ref={ta}
+                className="compose-input"
+                rows={1}
+                value={text}
+                placeholder="Nachricht"
+                aria-label="Nachricht"
+                maxLength={4000}
+                onFocus={() => {
+                  setTyping(true);
+                  if (coarse) setEmoji(false);
+                }}
+                onSelect={(e) => (caret.current = e.currentTarget.selectionEnd)}
+                onBlur={() => setTyping(false)}
+                onChange={(e) => {
+                  caret.current = e.target.selectionEnd;
+                  onType(e.target.value);
+                  const el = e.currentTarget;
+                  el.style.height = 'auto';
+                  el.style.height = `${Math.min(140, el.scrollHeight)}px`;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !coarse) {
+                    e.preventDefault();
+                    void sendText();
+                  }
+                }}
+              />
+              <button type="button" className="compose-emoji" aria-label={emoji ? 'Emojis schließen' : 'Emojis'} aria-expanded={emoji} onPointerDown={(e) => e.preventDefault()} onClick={toggleEmoji}>
+                <Icon name={emoji && coarse ? 'keyboard' : 'smile'} size={22} />
+              </button>
+            </div>
             {canSend || editing || !voiceOk ? (
               <button
                 type="button"
@@ -650,6 +706,7 @@ export default function Chat() {
             )}
           </div>
         )}
+        {emoji && rec.state === 'idle' && <EmojiPanel uid={uid} onPick={putEmoji} onBackspace={backspace} />}
         <input
           ref={fileIn}
           type="file"

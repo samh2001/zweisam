@@ -385,6 +385,8 @@ export interface MenuItem {
   danger?: boolean;
   onClick: () => void;
   hidden?: boolean;
+  /** Trennlinie darüber */
+  sep?: boolean;
 }
 /** Zahl mit − / + (z. B. Portionen) */
 export function Stepper({ value, onChange, min = 1, max = 99, label, unit }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string; unit?: (v: number) => string }) {
@@ -480,7 +482,7 @@ export function Menu({ items, icon = 'more', label = 'Mehr', size }: { items: Me
             key={i.label}
             type="button"
             role="menuitem"
-            className={`menu-item${i.danger ? ' danger' : ''}`}
+            className={`menu-item${i.danger ? ' danger' : ''}${i.sep ? ' sep' : ''}`}
             onClick={(e) => {
               e.stopPropagation();
               setOpen(false);

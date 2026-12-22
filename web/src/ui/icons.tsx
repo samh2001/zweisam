@@ -262,6 +262,8 @@ import {
   BatteryCharging,
   LocateFixed,
   Map as MapIcon,
+  Delete,
+  Keyboard,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -310,6 +312,8 @@ export const ICONS: Record<string, LucideIcon> = {
   'plus': Plus,
   'minus': Minus,
   'x': X,
+  'backspace': Delete,
+  'keyboard': Keyboard,
   'check': Check,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,

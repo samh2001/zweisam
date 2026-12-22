@@ -34,6 +34,27 @@ export function settleBreak(b: RuleBreak, done = true) {
   });
 }
 
+/** Heute eingehalten: gilt für die Person der Regel, bei „beide“ für die, die gerade tippt (Wandtablet ohne Auswahl: alle) */
+function useKeep(r: HouseRule) {
+  const { acting, members } = useSession();
+  const ids = r.who !== 'both' ? [r.who] : acting ? [acting] : members.map((m) => m.id);
+  const kept = ids.every((u) => r.kept[u]?.last === today());
+  const toggle = () => {
+    if (!kept) sounds.done();
+    void act('POST', `/api/rules/${r.id}/keep`, { userIds: ids, kept: !kept }, { topics: ['rules'], label: 'Regel', ok: kept ? 'Zurückgenommen' : 'Heute eingehalten' });
+  };
+  return { kept, toggle };
+}
+
+function KeepButton({ r, size }: { r: HouseRule; size?: 'small' }) {
+  const { kept, toggle } = useKeep(r);
+  return (
+    <Button size={size} variant={kept ? 'soft' : 'primary'} icon={kept ? 'check-circle' : 'check'} aria-pressed={kept} onClick={toggle}>
+      Eingehalten
+    </Button>
+  );
+}
+
 const RULE_ICONS = ['scale', 'gavel', 'bell-off', 'hand-coins', ...PICKABLE.filter((i) => !['fuel', 'bus', 'train', 'stamp'].includes(i))];
 const PENALTIES = ['Abwasch machen', 'Müll rausbringen', '5 € in die Kasse', 'Massage geben', 'Frühstück ans Bett', 'Kochen'];
 
@@ -97,6 +118,8 @@ export default function Rules() {
 }
 
 function RuleCard({ r, n, onOpen, onBroke }: { r: HouseRule; n: number; onOpen: () => void; onBroke: () => void }) {
+  const keeps = Object.values(r.kept).reduce((s, k) => s + k.n, 0);
+  const counts = [keeps > 0 && `${keeps}× eingehalten`, n > 0 && plural(n, 'Verstoß', 'Verstöße')].filter(Boolean).join(' · ');
   return (
     <div className={`card rule-card${r.active ? '' : ' cancelled'}`} style={{ '--pc': r.color } as CSSProperties}>
       <button type="button" className="rule-main" onClick={onOpen}>
@@ -110,15 +133,17 @@ function RuleCard({ r, n, onOpen, onBroke }: { r: HouseRule; n: number; onOpen: 
               <Icon name="gavel" size={14} /> {r.penalty}
             </span>
           )}
+          {counts && <span className="small muted">{counts}</span>}
         </span>
         <WhoAvatar who={r.who} />
       </button>
       {r.active && (
         <div className="rule-foot">
-          <span className="small muted grow">{n > 0 && plural(n, 'Verstoß', 'Verstöße')}</span>
-          <Button size="small" variant="ghost" icon="alert" onClick={onBroke}>
+          <button type="button" className="rule-broke" onClick={onBroke}>
             Nicht eingehalten
-          </Button>
+          </button>
+          <span className="spacer" />
+          <KeepButton r={r} size="small" />
         </div>
       )}
     </div>
@@ -206,6 +231,7 @@ function RuleDetail({ rule, breaks, onClose, onEdit, onBroke }: { rule: HouseRul
           <ShareButton type="rule" id={rule.id} />
           <Menu
             items={[
+              { label: 'Bearbeiten', icon: 'pencil', onClick: onEdit },
               { label: rule.active ? 'Pausieren' : 'Gilt wieder', icon: rule.active ? 'pause' : 'play', onClick: toggle },
               { label: 'Löschen', icon: 'trash-2', danger: true, onClick: () => void remove() },
             ]}
@@ -214,15 +240,19 @@ function RuleDetail({ rule, breaks, onClose, onEdit, onBroke }: { rule: HouseRul
       }
       footer={
         <div className="row" style={{ width: '100%' }}>
-          {rule.active && (
-            <Button icon="alert" onClick={onBroke}>
-              Nicht eingehalten
+          {rule.active ? (
+            <>
+              <button type="button" className="rule-broke" onClick={onBroke}>
+                Nicht eingehalten
+              </button>
+              <span className="spacer" />
+              <KeepButton r={rule} />
+            </>
+          ) : (
+            <Button block icon="play" onClick={toggle}>
+              Gilt wieder
             </Button>
           )}
-          <span className="spacer" />
-          <Button variant="primary" icon="pencil" onClick={onEdit}>
-            Bearbeiten
-          </Button>
         </div>
       }
     >
@@ -244,6 +274,17 @@ function RuleDetail({ rule, breaks, onClose, onEdit, onBroke }: { rule: HouseRul
         <div className="row small muted">
           <WhoAvatar who={rule.createdBy} size="small" /> Angelegt von {person(rule.createdBy)?.name}, {fmtDate(rule.createdAt.slice(0, 10), { short: true, year: true })}
         </div>
+      )}
+      {Object.keys(rule.kept).length > 0 && (
+        <Field label="Eingehalten">
+          <div className="row wrap" style={{ gap: 14 }}>
+            {Object.entries(rule.kept).map(([uid, k]) => (
+              <span key={uid} className="row small" style={{ gap: 6 }}>
+                <WhoAvatar who={uid} size="small" /> {k.n}× · zuletzt {dayLabel(k.last)}
+              </span>
+            ))}
+          </div>
+        </Field>
       )}
       {breaks.length > 0 && (
         <Field label="Verstöße">

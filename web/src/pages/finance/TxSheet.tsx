@@ -36,7 +36,7 @@ export function TxRow({ t, cats, onOpen }: { t: Tx; cats?: FinCategory[]; onOpen
           {t.kind === 'settlement' ? `${person(payers[0])?.name ?? '?'} → ${person(to)?.name ?? '?'}` : t.description}
         </div>
         <div className="small muted row" style={{ gap: 6 }}>
-          <span>{fmtDate(t.date, { short: true })}</span>
+          <span style={{ whiteSpace: 'nowrap', flex: 'none' }}>{fmtDate(t.date, { short: true })}</span>
           {t.kind !== 'expense' && <span>· {KIND_LABEL[t.kind]}</span>}
           {cat && t.kind !== 'settlement' && <span className="ellipsis">· {cat.name}</span>}
           {t.receiptId && <Icon name="paperclip" size={13} />}
