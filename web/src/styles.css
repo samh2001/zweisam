@@ -5404,9 +5404,9 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
   .cm-num { width: 26px; height: 26px; font-size: .9rem; }
 }
 /* Woche: kleinere Stunden, mehrtägige Termine oben als durchgehende Balken */
-.tl-hour { height: 32px; }
+.tl-hour { height: var(--hour, 32px); }
 .tl-allday-label { border-bottom: 1px solid var(--line); display: grid; align-content: center; text-align: right; padding-right: 6px; }
-.tl-topbars { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; padding: 3px 0; border-bottom: 1px solid var(--line); --lane: 20px; }
+.tl-topbars { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr)); row-gap: 2px; padding: 3px 0; border-bottom: 1px solid var(--line); --lane: 20px; }
 .tl-topbars .cm-bar { pointer-events: auto; cursor: pointer; }
 .timeline.narrow .tl-ev { padding: 1px 3px 1px 4px; }
 
@@ -5638,3 +5638,11 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
 .emoji-grid button { height: 42px; border: 0; border-radius: 10px; background: none; font-size: 1.6rem; line-height: 1; padding: 0; cursor: pointer; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .emoji-grid button:active { background: var(--surface-2); transform: scale(1.15); }
+
+/* Kalender: Wischen (Seiten nebeneinander) und Zoomen */
+.cal-pager { margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); overflow-x: clip; }
+.cal-track { position: relative; }
+.cal-pane.prev, .cal-pane.next { position: absolute; top: 0; left: 0; width: 100%; pointer-events: none; }
+.cal-pane.prev { transform: translateX(calc(-100% - 2 * var(--pad))); }
+.cal-pane.next { transform: translateX(calc(100% + 2 * var(--pad))); }
+.tl-scroll { touch-action: pan-y; }

@@ -1499,8 +1499,46 @@ export async function runScenarios(c) {
     await calView(A, 'Woche');
     await A.locator('.tl-now').first().waitFor({ state: 'attached', timeout: 6000 });
     assert((await A.locator('.tl-now').count()) === 7 && (await A.locator('.tl-now.today').count()) === 1, 'Strich nicht durchgehend');
-    await waitFor(async () => (await A.locator('.tl-col').evaluateAll((l) => l.filter((e) => e.style.background.includes('repeating-linear-gradient')).length)) >= 1, { msg: 'keine Schraffur' });
+    await waitFor(async () => (await A.locator('.tl-col').evaluateAll((l) => l.filter((e) => e.style.backgroundImage.includes('repeating-linear-gradient')).length)) >= 1, { msg: 'keine Schraffur' });
     await shot(A, 'handy-woche-mehrtaegig');
+    await calView(A, 'Monat');
+  });
+
+  await check('Kalender: Monat, Woche und Tag wischen, Woche und Tag mit zwei Fingern zoomen', async () => {
+    const cdp = await A.context().newCDPSession(A);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const drag = async (from, to) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= 8; i++) {
+        await touch('touchMove', from.map(([x, y], k) => [x + ((to[k][0] - x) * i) / 8, y + ((to[k][1] - y) * i) / 8]));
+        await A.waitForTimeout(16);
+      }
+      await touch('touchEnd', []);
+      await A.waitForTimeout(350);
+    };
+    const title = () => A.locator('.cal-nav .strong').innerText();
+    await go(A, '/kalender');
+    for (const v of ['Monat', 'Woche', 'Tag']) {
+      await calView(A, v);
+      const before = await title();
+      await drag([[330, 450]], [[130, 450]]);
+      assert((await title()) !== before, `${v}: Wischen blättert nicht`);
+      await drag([[60, 450]], [[260, 450]]);
+      assert((await title()) === before, `${v}: zurück ${await title()} statt ${before}`);
+      await drag([[60, 450]], [[100, 450]]);
+      assert((await title()) === before, `${v}: kurzes Ziehen blättert`);
+      assert((await A.locator('.cal-pane').count()) === 1, 'Nachbarn hängen noch');
+      if (v === 'Monat') continue;
+      const hour = () => A.locator('.tl-hour').nth(3).evaluate((e) => e.getBoundingClientRect().height);
+      const h0 = await hour();
+      await drag([[200, 330], [200, 570]], [[200, 390], [200, 510]]);
+      const h1 = await hour();
+      assert(h1 < h0 * 0.7, `${v}: rauszoomen ${h0} → ${h1}`);
+      await drag([[200, 390], [200, 510]], [[200, 330], [200, 570]]);
+      assert((await hour()) > h1 * 1.5, `${v}: reinzoomen ${h1} → ${await hour()}`);
+      assert((await title()) === before, `${v}: Zoomen hat geblättert`);
+    }
+    await shot(A, 'handy-kalender-tag');
     await calView(A, 'Monat');
   });
 

@@ -32,7 +32,7 @@ npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 85/85.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 86/86.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -280,6 +280,10 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    im Assistenten (Stift neben der Schnellauswahl), Reihenfolge = Reihenfolge in `calendar.categories`.
    **Chat:** Plus links, Emoji-Knopf im Feld öffnet `EmojiPanel` (eigene Auswahl, System-Emoji-Tastatur ist aus dem Web nicht
    aufrufbar); meistbenutzte je Person am Gerät (`zw.emoji.<uid>`, `lib/emojis.ts`, gezählt beim Senden).
+9zx. **Kalender wischen/zoomen:** `Pager.tsx` hängt Nachbar-Zeitraum beim Ziehen daneben (nur dann im DOM; `key` = Beginn, wird zur aktuellen
+   Seite), Nachbarn werden vorab geladen. Ansicht „Tag“ = `Timeline` mit einem Tag (ausgeblendet mit `calendar.week`). Zoom in Woche/Tag:
+   CSS-Variable `--hour` (16–96 px, `zw.cal.hour`), zwei Finger oder Strg + Mausrad. Schraffur: ein Muster über die ganze Woche
+   (`dayTint`, `STRIPES`), jeder Tag zeigt seinen Ausschnitt – nie je Spalte neu beginnen lassen.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
