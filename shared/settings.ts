@@ -215,7 +215,7 @@ export interface HouseholdSettings {
     defaultSplit: 'equal' | 'percent';
     defaultPercent: Record<string, number> | null;
   };
-  receipts: { engine: 'local' | 'claude' | 'off' };
+  receipts: { engine: 'local' | 'claude' | 'openai' | 'off' };
   documents: { enabled: boolean };
   /** Kategorien für Termine (Farbe + Symbol), z. B. Arbeit, Arzt, Familie */
   calendar: { categories: EventCategory[] };

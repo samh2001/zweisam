@@ -132,6 +132,8 @@ oder endgültig löschen. Danach räumt Zweisam es automatisch weg. Private Eint
 - **Claude (optional):** genauer bei schwierigen Belegen. Dafür wird das Belegbild an Anthropic übertragen.
   Schlüssel unter *Einstellungen → Verbindungen* (oder `ANTHROPIC_API_KEY` in `.env`), Auswahl unter
   *Einstellungen → Module → Belegerkennung*.
+- **ChatGPT (optional):** ebenso über einen OpenAI-API-Schlüssel (*Einstellungen → Verbindungen* oder `OPENAI_API_KEY`).
+  „Günstig“ = `gpt-6-luna` (Standard), „Genauer“ = `gpt-6.1-terra`. Das API-Guthaben ist unabhängig vom ChatGPT-Abo.
 
 Erkannte Werte werden immer erst zur Prüfung angezeigt und nie automatisch gebucht.
 
@@ -176,6 +178,7 @@ jederzeit trennen. Was die KI liest, geht an den jeweiligen Anbieter (Anthropic 
 | Open-Meteo (DWD-Vorhersagemodell) | Wetter-Widget, Ortssuche (nur Deutschland) | ungefährer Ort (Koordinaten des Haushalts), Suchbegriff |
 | Meta WhatsApp | nur wenn eingerichtet und eingewilligt | Telefonnummer + Hinweistext |
 | Anthropic (Claude) | nur wenn als Belegerkennung gewählt | Belegbild |
+| OpenAI (ChatGPT) | nur wenn als Belegerkennung gewählt | Belegbild |
 | Push-Dienst des Browsers | wenn Push aktiv | verschlüsselte Mitteilung |
 | Claude / ChatGPT (KI-Assistent) | nur wenn eine Person einen Zugang anlegt und dort nutzt | was die KI für die Person abfragt |
 | WebDAV-Speicher (zweiter Speicher) | nur wenn eingerichtet | jede Sicherungsdatei (Daten beider Personen) |

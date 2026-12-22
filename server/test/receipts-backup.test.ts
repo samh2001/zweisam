@@ -8,7 +8,7 @@ import { parseReceiptText } from '../src/services/ocr';
 let h: Household;
 let mock: http.Server;
 const requests: Array<{ headers: http.IncomingHttpHeaders; body: any; url: string }> = [];
-let nextReply: 'ok' | 'refusal' | 'unreadable' | 'auth' = 'ok';
+let nextReply: 'ok' | 'refusal' | 'unreadable' | 'auth' | 'quota' = 'ok';
 
 beforeAll(async () => {
   mock = http.createServer(async (req, res) => {
@@ -16,6 +16,11 @@ beforeAll(async () => {
     for await (const c of req) chunks.push(c as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
     requests.push({ headers: req.headers, body, url: req.url! });
+    const oai = req.url!.startsWith('/v1/responses');
+    if (oai && nextReply === 'quota') {
+      res.writeHead(429, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } }));
+    }
     if (nextReply === 'auth') {
       res.writeHead(401, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
@@ -38,6 +43,16 @@ beforeAll(async () => {
             warnings: [],
           };
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (oai)
+      return res.end(
+        JSON.stringify({
+          status: 'completed',
+          output: [
+            { type: 'reasoning', summary: [] },
+            { type: 'message', content: [nextReply === 'refusal' ? { type: 'refusal', refusal: 'nein' } : { type: 'output_text', text: JSON.stringify(out) }] },
+          ],
+        }),
+      );
     res.end(
       JSON.stringify({
         id: 'msg_test',
@@ -53,6 +68,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => mock.listen(0, '127.0.0.1', r));
   config.anthropic.baseUrl = `http://127.0.0.1:${(mock.address() as { port: number }).port}`;
+  config.openai.baseUrl = config.anthropic.baseUrl;
   h = await household();
 });
 afterAll(async () => {
@@ -217,6 +233,45 @@ describe('Belege: hochladen, erkennen, prüfen, buchen', () => {
     const au = await h.a.post(`/api/finance/receipts/${r.body.id}/recognize`, { engine: 'claude', force: true });
     expect(au.body.message).toMatch(/ungültig/);
     nextReply = 'ok';
+    config.offline = true;
+  });
+
+  it('ChatGPT-Erkennung: günstigstes Modell als Standard, Bild/PDF, nichts gespeichert, ehrliche Fehlermeldungen', async () => {
+    const f = await upload(h.a, '/api/files', {}, { name: 'bon2.png', type: 'image/png', data: Buffer.concat([PNG_1PX, Buffer.from('oai')]) });
+    const r = await h.a.post('/api/finance/receipts', { fileId: f.body.id });
+    const rec = () => h.a.post(`/api/finance/receipts/${r.body.id}/recognize`, { engine: 'openai', force: true });
+    expect((await rec()).status).toBe(503);
+    expect((await h.a.put('/api/settings/integrations/openai', { apiKey: 'quatsch' })).status).toBe(400);
+    const key = 'sk-proj-test_key-1234567890';
+    expect((await h.a.put('/api/settings/integrations/openai', { apiKey: key })).body.model).toBe('gpt-6-luna');
+    const ig = await h.a.get('/api/settings/integrations');
+    expect(ig.body.receipts.openai).toMatchObject({ configured: true, model: 'gpt-6-luna' });
+    expect(JSON.stringify(ig.body)).not.toContain(key);
+    config.offline = false;
+    nextReply = 'ok';
+    const o = await rec();
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+    const q = requests.at(-1)!;
+    expect(q.url).toBe('/v1/responses');
+    expect(q.headers.authorization).toBe(`Bearer ${key}`);
+    expect(q.body).toMatchObject({ model: 'gpt-6-luna', store: false, text: { format: { type: 'json_schema', strict: true } } });
+    expect(q.body.input[0].content[1].image_url).toMatch(/^data:image\/png;base64,/);
+    expect(o.body).toMatchObject({ merchant: 'Bäckerei Krume', total: 735 });
+    expect(o.body.ocr.engine).toBe('openai');
+    expect(o.body.ocr.items[1]).toMatchObject({ name: 'Croissant', uncertain: true });
+
+    for (const [reply, msg] of [['refusal', /abgelehnt/], ['auth', /ungültig/], ['quota', /Guthaben/]] as const) {
+      nextReply = reply;
+      const e = await rec();
+      expect(e.status).toBe(400);
+      expect(e.body.message).toMatch(msg);
+    }
+    nextReply = 'ok';
+    expect((await h.a.put('/api/settings/integrations/openai', { model: 'gpt-6.1-terra' })).status).toBe(200);
+    await rec();
+    expect(requests.at(-1)!.body.model).toBe('gpt-6.1-terra');
+    expect((await h.a.put('/api/settings/integrations/openai', { apiKey: null })).status).toBe(200);
+    expect((await rec()).status).toBe(503);
     config.offline = true;
   });
 

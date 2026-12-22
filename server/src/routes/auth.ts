@@ -96,6 +96,7 @@ export function buildMe(req: FastifyRequest): Me {
       whatsapp: !!(ig.whatsapp.phoneNumberId && ig.whatsapp.token),
       push: !!vapidPublicKey(),
       receiptsClaude: !!ig.anthropic.apiKey,
+      receiptsOpenai: !!ig.openai.apiKey,
       receiptsLocal: localOcrAvailable(),
       publicUrl: config.publicUrl,
     },

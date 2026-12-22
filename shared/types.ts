@@ -34,6 +34,7 @@ export interface Features {
   whatsapp: boolean;
   push: boolean;
   receiptsClaude: boolean;
+  receiptsOpenai: boolean;
   receiptsLocal: boolean;
   publicUrl: string;
 }
@@ -471,7 +472,7 @@ export interface OcrValue<T> {
 }
 
 export interface ReceiptOcr {
-  engine: 'local' | 'claude' | 'pdf-text';
+  engine: 'local' | 'claude' | 'openai' | 'pdf-text';
   merchant: OcrValue<string>;
   date: OcrValue<DateStr>;
   total: OcrValue<Cents>;

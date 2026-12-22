@@ -1155,7 +1155,7 @@ export async function financeRoutes(app: FastifyInstance) {
   app.post('/api/finance/receipts/:id/recognize', async (req) => {
     finAccess(req);
     const { id } = parse(idParam, req.params);
-    const b = parse(z.object({ engine: z.enum(['local', 'claude']).optional(), force: z.boolean().optional() }), req.body ?? {});
+    const b = parse(z.object({ engine: z.enum(['local', 'claude', 'openai']).optional(), force: z.boolean().optional() }), req.body ?? {});
     const r = db().prepare('SELECT * FROM fin_receipts WHERE id = ? AND deleted_at IS NULL').get(id) as ReceiptRow | undefined;
     if (!r) throw notFound();
     if (r.ocr && !b.force) return receiptDto(r);
@@ -1163,6 +1163,7 @@ export async function financeRoutes(app: FastifyInstance) {
     const engine = b.engine ?? (configured === 'off' ? null : configured);
     if (!engine) throw badRequest('Belegerkennung ist ausgeschaltet', 'ocr_off');
     if (engine === 'claude' && !integrations().anthropic.apiKey) throw unavailable('Für Claude ist kein Schlüssel hinterlegt', 'ocr_unavailable');
+    if (engine === 'openai' && !integrations().openai.apiKey) throw unavailable('Für ChatGPT ist kein Schlüssel hinterlegt', 'ocr_unavailable');
     if (engine === 'local' && !localOcrAvailable()) throw unavailable('Lokale Texterkennung ist nicht verfügbar', 'ocr_unavailable');
     const f = fileInfo(r.file_id);
     const buf = readFileBuf(r.file_id);

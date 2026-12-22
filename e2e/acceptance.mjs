@@ -36,11 +36,13 @@ const appEnv = {
   WHATSAPP_PHONE_NUMBER_ID: '100000000000001',
   WHATSAPP_TOKEN: 'e2e-nur-fuer-tests',
   ANTHROPIC_BASE_URL: mock.base,
+  OPENAI_BASE_URL: mock.base,
   RECIPE_IMPORT_ALLOW_LOCAL: '1',
   MAP_TILE_URL: `${mock.base}/tiles/{z}/{x}/{y}.png`,
 };
 const env = { ...process.env, ...appEnv };
 delete env.ANTHROPIC_API_KEY;
+delete env.OPENAI_API_KEY;
 // E2E_IMAGE=zweisam:test → Abnahme gegen den fertigen Container (schreibgeschützt, wie auf dem Server)
 const IMAGE = process.env.E2E_IMAGE;
 if (IMAGE) fs.chownSync(dataDir, 1000, 1000);

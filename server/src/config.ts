@@ -48,6 +48,10 @@ export const config = {
     apiKey: env.ANTHROPIC_API_KEY || null,
     baseUrl: env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
   },
+  openai: {
+    apiKey: env.OPENAI_API_KEY || null,
+    baseUrl: env.OPENAI_BASE_URL || 'https://api.openai.com',
+  },
   productDb: {
     bases: (env.PRODUCT_DB_BASES ||
       'https://de.openfoodfacts.org,https://world.openfoodfacts.org,https://de.openbeautyfacts.org,https://world.openbeautyfacts.org,https://world.openproductsfacts.org,https://world.openpetfoodfacts.org')

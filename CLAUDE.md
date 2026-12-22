@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 197 Servertests
+npx vitest run                      # 198 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 79/79.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 80/80.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -43,7 +43,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Details oder „Beschäftigt“. Am Wandtablet: `acting`-Person (Header), private Aktionen verlangen PIN (`person_required`/`pin_required`).
 4. **Eingaben per zod** (`parse(schema, …)`), Fehler mit `badRequest/forbidden/notFound/unavailable` + Code.
 5. **Schema nur additiv** als neuer Eintrag am Ende von `MIGRATIONS` (`server/src/db/schema.ts`).
-6. **Geheimnisse** (Google-/WhatsApp-Token, Claude-Schlüssel, VAPID) nur verschlüsselt (`encryptSecret`, `setSecret`);
+6. **Geheimnisse** (Google-/WhatsApp-Token, Claude-/OpenAI-Schlüssel, VAPID) nur verschlüsselt (`encryptSecret`, `setSecret`);
    Hauptschlüssel `APP_SECRET` bzw. `DATA_DIR/.app-secret`. Codes/Tokens nur als Hash.
 7. **Ehrlicher Status:** Push/WhatsApp nie als „gesendet“ zeigen, wenn nicht angenommen. Ohne Gerät → `skipped` + Grund.
 8. **UI-Bausteine wiederverwenden** (`ui/kit.tsx`: Button, Field, Sheet, Segmented, Chips, Toggle, MoneyInput, PersonPicker …).
@@ -269,6 +269,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Sterne melden sich immer (`alert`), und kommen beim Öffnen als Feier nach, wenn die App zu war (`Celebrations`, `zw.starSeen.<uid>`).
 9zu. **Scrollen am Handy:** nicht das Dokument, sondern `#main` scrollt (`html.in-app`, < 760 px) – sonst zieht das iPhone die untere Leiste
    mit. Nie `window.scrollY`/`scrollTo` benutzen, sondern `pageScroller()`/`scrollPageTop()` aus `lib/scroll.ts`.
+9zv. **Belegerkennung über OpenAI:** `openaiReceipt` in `services/ocr.ts` (Responses-API per `fetch`, `store:false`, gleiches Schema und
+   gleiche Auswertung `fromAi` wie Claude). Modelle fest in `OPENAI_MODELS` (`lib/settings.ts`, erstes = Standard); vor einem Wechsel
+   die Abkündigungsseite von OpenAI prüfen. Schlüssel `openai.apiKey` verschlüsselt, Karte `OpenAiCard` unter Verbindungen.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

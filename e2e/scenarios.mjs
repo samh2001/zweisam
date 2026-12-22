@@ -1460,6 +1460,24 @@ export async function runScenarios(c) {
     await shot(A, 'handy-budget');
   });
 
+  await check('Belegerkennung mit ChatGPT: Schlüssel speichern → zustimmen → aktiv, Schlüssel entfernen → wieder lokal', async () => {
+    await go(A, '/einstellungen/verbindungen');
+    const card = A.locator('.card', { hasText: 'Belegerkennung mit ChatGPT' });
+    await card.locator('input').first().fill('sk-e2e-nur-fuer-tests');
+    await card.getByRole('button', { name: 'Speichern' }).click();
+    await A.getByRole('button', { name: 'Einverstanden' }).click();
+    await card.getByText('wird für Belege genutzt').waitFor({ timeout: 5000 });
+    await card.scrollIntoViewIfNeeded();
+    await shot(A, 'handy-chatgpt');
+    const engine = async () => (await api(A, 'GET', '/api/me')).json.household.receipts.engine;
+    assert((await engine()) === 'openai', 'nicht aktiv');
+    await go(A, '/einstellungen/module');
+    await shot(A, 'handy-module-ki');
+    await go(A, '/einstellungen/verbindungen');
+    await card.getByRole('button', { name: 'Schlüssel entfernen' }).click();
+    await waitFor(async () => (await engine()) === 'local', { msg: 'nicht zurück auf lokal' });
+  });
+
   await check('Stern, während die App zu war: beim Öffnen sichtbar (von wem, wofür), nur einmal', async () => {
     await go(B, '/');
     await B.waitForTimeout(1500);

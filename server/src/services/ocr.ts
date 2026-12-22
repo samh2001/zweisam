@@ -1,10 +1,11 @@
 /**
  * Belegerkennung.
  *
- * Drei Wege, alle liefern dasselbe Ergebnis (ReceiptOcr):
+ * Vier Wege, alle liefern dasselbe Ergebnis (ReceiptOcr):
  *  - 'pdf-text': PDF mit eingebettetem Text (Online-Rechnungen) → Text auslesen, lokal auswerten.
  *  - 'local':    Foto → Tesseract (läuft auf dem eigenen Server, keine Daten verlassen das Haus).
  *  - 'claude':   Foto/PDF → Claude (nur wenn in den Einstellungen gewählt und ein Schlüssel hinterlegt ist).
+ *  - 'openai':   Foto/PDF → ChatGPT-Modell über die OpenAI-API (ebenso).
  *
  * Grundsatz: nichts erfinden. Was nicht sicher gelesen wurde, wird als unsicher markiert
  * oder leer gelassen; die Oberfläche zeigt das zur Prüfung an.
@@ -289,7 +290,7 @@ export function parseReceiptText(text: string, engine: ReceiptOcr['engine'], qua
   };
 }
 
-// ---------------------------------------------------------------- Claude
+// ---------------------------------------------------------------- KI (Claude / OpenAI): gemeinsames Schema
 
 const nullable = (t: Record<string, unknown>) => ({ anyOf: [t, { type: 'null' }] });
 
@@ -336,12 +337,64 @@ Regeln:
 - warnings: kurze deutsche Hinweise, z. B. wenn die Positionen nicht zum Gesamtbetrag passen oder der Beleg abgeschnitten ist.
 - Ist es kein Beleg oder gar nicht lesbar: readable=false.`;
 
+export class OcrError extends Error {}
+
+interface AiReceipt {
+  readable: boolean;
+  merchant: string | null;
+  merchant_certain: boolean;
+  date: string | null;
+  date_certain: boolean;
+  total_cents: number | null;
+  total_certain: boolean;
+  items: Array<{ name: string; amount_cents: number; qty: number | null; kind: ReceiptOcr['items'][number]['kind']; certain: boolean }>;
+  warnings: string[];
+}
+
+/** Antwort der KI prüfen und in das gemeinsame Ergebnis übersetzen */
+function fromAi(text: string, engine: 'claude' | 'openai'): ReceiptOcr {
+  let out: AiReceipt;
+  try {
+    out = JSON.parse(text);
+  } catch {
+    throw new OcrError(`Antwort von ${engine === 'openai' ? 'OpenAI' : 'Claude'} war unvollständig`);
+  }
+  if (!out.readable) {
+    return {
+      engine,
+      merchant: { value: null, confidence: 'low' },
+      date: { value: null, confidence: 'low' },
+      total: { value: null, confidence: 'low' },
+      items: [],
+      warnings: ['Kein lesbarer Beleg erkannt', ...(out.warnings ?? [])],
+    };
+  }
+  const date = out.date && /^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : null;
+  const items = (out.items ?? [])
+    .filter((i) => i.name && Number.isInteger(i.amount_cents) && Math.abs(i.amount_cents) < 1_000_000)
+    .slice(0, 200)
+    .map((i) => ({ name: String(i.name).slice(0, 80), amount: i.amount_cents, qty: i.qty ?? null, kind: i.kind, uncertain: !i.certain }));
+  const total = Number.isInteger(out.total_cents) ? (out.total_cents as number) : null;
+  const sum = items.reduce((s, i) => s + i.amount, 0);
+  const warnings = [...(out.warnings ?? [])].map((w) => String(w).slice(0, 200)).slice(0, 10);
+  if (total !== null && items.length && sum !== total && !warnings.some((w) => /positionen/i.test(w)))
+    warnings.push(`Positionen ergeben ${(sum / 100).toFixed(2).replace('.', ',')} €, Beleg sagt ${(total / 100).toFixed(2).replace('.', ',')} €`);
+  return {
+    engine,
+    merchant: { value: out.merchant?.slice(0, 80) ?? null, confidence: out.merchant && out.merchant_certain ? 'high' : 'low' },
+    date: { value: date, confidence: date && out.date_certain ? 'high' : 'low' },
+    total: { value: total, confidence: total !== null && out.total_certain ? 'high' : 'low' },
+    items,
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------- Claude
+
 /** Server-seitiger Fallback ist nur für einige Modelle erlaubt. */
 function supportsFallback(model: string) {
   return /^claude-(opus-5|fable-5|mythos-5|sonnet-5-5)/.test(model);
 }
-
-export class OcrError extends Error {}
 
 export async function claudeReceipt(buf: Buffer, mime: string): Promise<ReceiptOcr> {
   const ig = integrations().anthropic;
@@ -377,67 +430,77 @@ export async function claudeReceipt(buf: Buffer, mime: string): Promise<ReceiptO
   if (res.stop_reason === 'max_tokens') throw new OcrError('Beleg zu lang für die automatische Erkennung');
   const textBlock = res.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text');
   if (!textBlock) throw new OcrError('Keine Antwort von Claude');
-  let out: {
-    readable: boolean;
-    merchant: string | null;
-    merchant_certain: boolean;
-    date: string | null;
-    date_certain: boolean;
-    total_cents: number | null;
-    total_certain: boolean;
-    items: Array<{ name: string; amount_cents: number; qty: number | null; kind: ReceiptOcr['items'][number]['kind']; certain: boolean }>;
-    warnings: string[];
-  };
+  return fromAi(textBlock.text, 'claude');
+}
+
+// ---------------------------------------------------------------- OpenAI (ChatGPT)
+
+interface OpenAiResponse {
+  status?: string;
+  incomplete_details?: { reason?: string } | null;
+  output?: Array<{ type: string; content?: Array<{ type: string; text?: string }> }>;
+  error?: { code?: string | null; message?: string } | null;
+}
+
+export async function openaiReceipt(buf: Buffer, mime: string): Promise<ReceiptOcr> {
+  const ig = integrations().openai;
+  if (!ig.apiKey) throw new OcrError('Kein Schlüssel für die Belegerkennung mit ChatGPT hinterlegt');
+  if (config.offline) throw new OcrError('Server ist im Offline-Modus');
+  const url = `data:${mime};base64,${buf.toString('base64')}`;
+  const doc =
+    mime === 'application/pdf'
+      ? { type: 'input_file', filename: 'beleg.pdf', file_data: url }
+      : { type: 'input_image', image_url: url, detail: 'auto' }; // Standard des Modells (neuere Modelle: volle Auflösung)
+  let res: Response;
+  let out: OpenAiResponse;
   try {
-    out = JSON.parse(textBlock.text);
-  } catch {
-    throw new OcrError('Antwort von Claude war unvollständig');
+    res = await fetch(`${config.openai.baseUrl}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${ig.apiKey}` },
+      body: JSON.stringify({
+        model: ig.model,
+        store: false, // Beleg nicht als Verlauf bei OpenAI ablegen
+        reasoning: { effort: 'low' },
+        max_output_tokens: 16000,
+        input: [{ role: 'user', content: [{ type: 'input_text', text: PROMPT }, doc] }],
+        text: { format: { type: 'json_schema', name: 'beleg', strict: true, schema: RECEIPT_SCHEMA } },
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    out = (await res.json().catch(() => ({}))) as OpenAiResponse;
+  } catch (e) {
+    throw new OcrError((e as Error).name === 'TimeoutError' ? 'ChatGPT hat zu lange gebraucht – bitte noch einmal versuchen' : 'OpenAI ist nicht erreichbar');
   }
-  if (!out.readable) {
-    return {
-      engine: 'claude',
-      merchant: { value: null, confidence: 'low' },
-      date: { value: null, confidence: 'low' },
-      total: { value: null, confidence: 'low' },
-      items: [],
-      warnings: ['Kein lesbarer Beleg erkannt', ...(out.warnings ?? [])],
-    };
+  if (!res.ok) {
+    const code = out.error?.code ?? '';
+    if (res.status === 401) throw new OcrError('Schlüssel für OpenAI ist ungültig');
+    if (code === 'insufficient_quota') throw new OcrError('Kein Guthaben bei OpenAI – bitte unter platform.openai.com aufladen');
+    if (res.status === 429) throw new OcrError('OpenAI ist gerade ausgelastet – bitte später erneut versuchen');
+    if (res.status === 403 || res.status === 404) throw new OcrError(`Dein OpenAI-Schlüssel darf das Modell ${ig.model} nicht nutzen`);
+    if (res.status === 400) throw new OcrError(`OpenAI hat die Datei abgelehnt: ${(out.error?.message ?? '').slice(0, 200)}`);
+    throw new OcrError(`Fehler bei OpenAI (${res.status})`);
   }
-  const date = out.date && /^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : null;
-  const items = (out.items ?? [])
-    .filter((i) => i.name && Number.isInteger(i.amount_cents) && Math.abs(i.amount_cents) < 1_000_000)
-    .slice(0, 200)
-    .map((i) => ({ name: String(i.name).slice(0, 80), amount: i.amount_cents, qty: i.qty ?? null, kind: i.kind, uncertain: !i.certain }));
-  const total = Number.isInteger(out.total_cents) ? (out.total_cents as number) : null;
-  const sum = items.reduce((s, i) => s + i.amount, 0);
-  const warnings = [...(out.warnings ?? [])].map((w) => String(w).slice(0, 200)).slice(0, 10);
-  if (total !== null && items.length && sum !== total && !warnings.some((w) => /positionen/i.test(w)))
-    warnings.push(`Positionen ergeben ${(sum / 100).toFixed(2).replace('.', ',')} €, Beleg sagt ${(total / 100).toFixed(2).replace('.', ',')} €`);
-  return {
-    engine: 'claude',
-    merchant: { value: out.merchant?.slice(0, 80) ?? null, confidence: out.merchant && out.merchant_certain ? 'high' : 'low' },
-    date: { value: date, confidence: date && out.date_certain ? 'high' : 'low' },
-    total: { value: total, confidence: total !== null && out.total_certain ? 'high' : 'low' },
-    items,
-    warnings,
-  };
+  if (out.incomplete_details?.reason === 'max_output_tokens') throw new OcrError('Beleg zu lang für die automatische Erkennung');
+  const parts = (out.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []);
+  if (parts.some((c) => c.type === 'refusal') || out.incomplete_details?.reason === 'content_filter') throw new OcrError('ChatGPT hat die Erkennung dieses Belegs abgelehnt');
+  const text = parts
+    .filter((c) => c.type === 'output_text')
+    .map((c) => c.text ?? '')
+    .join('');
+  if (!text) throw new OcrError('Keine Antwort von OpenAI');
+  return fromAi(text, 'openai');
 }
 
 // ---------------------------------------------------------------- Einstieg
 
-export async function recognizeReceipt(buf: Buffer, mime: string, engine: 'local' | 'claude'): Promise<ReceiptOcr> {
-  if (mime === 'application/pdf') {
-    let text = '';
-    try {
-      text = await pdfText(buf);
-    } catch {
-      text = '';
-    }
-    if (text.replace(/\s/g, '').length > 30 && engine !== 'claude') return parseReceiptText(text, 'pdf-text');
-    if (engine === 'claude') return claudeReceipt(buf, mime);
-    throw new OcrError('PDF enthält keinen lesbaren Text – bitte als Foto hochladen oder Claude-Erkennung nutzen');
-  }
+export async function recognizeReceipt(buf: Buffer, mime: string, engine: 'local' | 'claude' | 'openai'): Promise<ReceiptOcr> {
   if (engine === 'claude') return claudeReceipt(buf, mime);
+  if (engine === 'openai') return openaiReceipt(buf, mime);
+  if (mime === 'application/pdf') {
+    const text = await pdfText(buf).catch(() => '');
+    if (text.replace(/\s/g, '').length > 30) return parseReceiptText(text, 'pdf-text');
+    throw new OcrError('PDF enthält keinen lesbaren Text – bitte als Foto hochladen oder die KI-Erkennung nutzen');
+  }
   if (!localOcrAvailable()) throw new OcrError('Lokale Texterkennung ist nicht verfügbar');
   if (mime === 'image/gif') throw new OcrError('GIF-Bilder werden nicht erkannt – bitte JPG oder PNG');
   const r = await tesseract(buf);

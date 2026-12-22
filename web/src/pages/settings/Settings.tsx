@@ -985,20 +985,22 @@ function Modules() {
               )}
             </Field>
           )}
-          <Field label="Belegerkennung" help="Lokal: Texterkennung auf dem eigenen Server, nichts verlässt das Haus. Claude: genauer, das Belegbild wird dafür an Anthropic übertragen. Erkannte Werte werden immer erst zur Prüfung angezeigt.">
+          <Field label="Belegerkennung" help="Lokal: Texterkennung auf dem eigenen Server, nichts verlässt das Haus. ChatGPT oder Claude: genauer, das Belegbild wird dafür an OpenAI bzw. Anthropic übertragen. Erkannte Werte werden immer erst zur Prüfung angezeigt.">
             <Segmented
               value={h.receipts.engine}
               onChange={async (engine) => {
                 if (engine === 'claude' && !(await confirmDialog({ title: 'Belege mit Claude erkennen?', text: 'Belegbilder werden dann zur Erkennung an Anthropic (Claude) übertragen.', ok: 'Einverstanden' }))) return;
+                if (engine === 'openai' && !(await confirmDialog({ title: 'Belege mit ChatGPT erkennen?', text: 'Belegbilder werden dann zur Erkennung an OpenAI (ChatGPT) übertragen.', ok: 'Einverstanden' }))) return;
                 void saveHousehold({ receipts: { engine } });
               }}
               options={[
                 { value: 'local', label: 'Lokal' },
+                { value: 'openai', label: 'ChatGPT' },
                 { value: 'claude', label: 'Claude' },
                 { value: 'off', label: 'Aus' },
               ]}
             />
-            {h.receipts.engine === 'claude' && !me.features.receiptsClaude && <div className="small" style={{ color: 'var(--warn)' }}>Noch kein Schlüssel hinterlegt (Verbindungen).</div>}
+            {((h.receipts.engine === 'claude' && !me.features.receiptsClaude) || (h.receipts.engine === 'openai' && !me.features.receiptsOpenai)) && <div className="small" style={{ color: 'var(--warn)' }}>Noch kein Schlüssel hinterlegt (Verbindungen).</div>}
             {h.receipts.engine === 'local' && !me.features.receiptsLocal && <div className="small" style={{ color: 'var(--warn)' }}>Lokale Erkennung ist auf diesem Server nicht installiert.</div>}
           </Field>
         </>,

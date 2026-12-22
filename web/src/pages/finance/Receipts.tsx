@@ -125,7 +125,7 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
   const started = useRef(false);
   const dups = useApi<Tx[]>(['finance', 'receipts', 'dup', live.id, live.total ?? 0, live.date ?? ''], live.total && live.date && live.status !== 'booked' ? `/api/finance/receipts/${live.id}/duplicates` : null);
 
-  const recognize = async (force = false, eng?: 'local' | 'claude') => {
+  const recognize = async (force = false, eng?: 'claude' | 'openai') => {
     setRecognizing(true);
     const r = await act<Receipt>('POST', `/api/finance/receipts/${live.id}/recognize`, { force, engine: eng }, { topics: ['finance'], label: 'Beleg erkennen', silent: false });
     setRecognizing(false);
@@ -208,7 +208,7 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
           {ocr && (
             <div className="small muted row wrap" style={{ gap: 6 }}>
               <Icon name="sparkles" size={14} />
-              {ocr.engine === 'claude' ? 'Erkannt mit Claude' : ocr.engine === 'pdf-text' ? 'Aus PDF-Text gelesen' : 'Lokal erkannt'} – bitte prüfen
+              {ocr.engine === 'openai' ? 'Erkannt mit ChatGPT' : ocr.engine === 'claude' ? 'Erkannt mit Claude' : ocr.engine === 'pdf-text' ? 'Aus PDF-Text gelesen' : 'Lokal erkannt'} – bitte prüfen
             </div>
           )}
           {ocr?.warnings.map((w) => (
@@ -261,6 +261,19 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
               {engine !== 'off' && (
                 <Button size="small" variant="ghost" icon="refresh" onClick={() => void recognize(true)} disabled={recognizing}>
                   Neu erkennen
+                </Button>
+              )}
+              {engine === 'local' && me.features.receiptsOpenai && (
+                <Button
+                  size="small"
+                  variant="ghost"
+                  icon="sparkles"
+                  disabled={recognizing}
+                  onClick={async () => {
+                    if (await confirmDialog({ title: 'Mit ChatGPT erkennen?', text: 'Das Belegbild wird dafür an OpenAI (ChatGPT) übertragen.', ok: 'Übertragen' })) void recognize(true, 'openai');
+                  }}
+                >
+                  Mit ChatGPT erkennen
                 </Button>
               )}
               {engine === 'local' && me.features.receiptsClaude && (

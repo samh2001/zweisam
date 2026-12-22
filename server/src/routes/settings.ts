@@ -6,7 +6,7 @@ import { db, json, nowIso, tx } from '../db/db';
 import { verifyPassword } from '../lib/crypto';
 import { emit, emitTo } from '../lib/bus';
 import { auth, badRequest, conflict, forbidden, parse, requireSensitive, requireUser, unauthorized, zColor, zTime } from '../lib/http';
-import { getHousehold, getMeta, getSecret, integrations, setHousehold, setMeta, setSecret, setUserSetting } from '../lib/settings';
+import { OPENAI_MODELS, getHousehold, getMeta, getSecret, integrations, setHousehold, setMeta, setSecret, setUserSetting } from '../lib/settings';
 import { balanceNow } from './finance';
 import { memberIds } from '../lib/auth';
 import { logActivity } from '../lib/activity';
@@ -73,7 +73,7 @@ const zHousehold = z.object({
     defaultSplit: z.enum(['equal', 'percent']),
     defaultPercent: z.record(z.string(), z.number().min(0).max(100)).nullable(),
   }),
-  receipts: z.object({ engine: z.enum(['local', 'claude', 'off']) }),
+  receipts: z.object({ engine: z.enum(['local', 'claude', 'openai', 'off']) }),
   documents: z.object({ enabled: z.boolean() }),
   calendar: z.object({
     categories: z
@@ -277,6 +277,7 @@ export async function settingsRoutes(app: FastifyInstance) {
         claudeConfigured: !!ig.anthropic.apiKey,
         fromEnv: ig.anthropic.fromEnv,
         model: ig.anthropic.model,
+        openai: { configured: !!ig.openai.apiKey, fromEnv: ig.openai.fromEnv, model: ig.openai.model },
         localAvailable: localOcrAvailable(),
       },
       productLookup: { enabled: getHousehold().shopping.productLookup, offline: config.offline },
@@ -344,6 +345,23 @@ export async function settingsRoutes(app: FastifyInstance) {
     logActivity(req, 'settings', 'claude', 'update', 'Belegerkennung (Claude) geändert');
     emit(['me', 'settings']);
     return { ok: true, model: integrations().anthropic.model };
+  });
+
+  app.put('/api/settings/integrations/openai', async (req) => {
+    requireUser(req);
+    requireSensitive(req, 'settings');
+    const b = parse(
+      z.object({ apiKey: z.string().trim().regex(/^sk-[\w-]{10,290}$/, 'Der Schlüssel beginnt mit „sk-“').nullable().optional(), model: z.enum(OPENAI_MODELS).optional() }),
+      req.body,
+    );
+    if (b.apiKey !== undefined) {
+      if (integrations().openai.fromEnv) throw badRequest('Schlüssel ist über die Serverkonfiguration gesetzt');
+      setSecret('openai.apiKey', b.apiKey ?? '');
+    }
+    if (b.model) setMeta('openai.model', b.model);
+    logActivity(req, 'settings', 'openai', 'update', 'Belegerkennung (ChatGPT) geändert');
+    emit(['me', 'settings']);
+    return { ok: true, model: integrations().openai.model };
   });
 
   // ---------- Sicherung & Wiederherstellung

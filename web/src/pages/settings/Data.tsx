@@ -1,4 +1,4 @@
-/** Verbindungen (Google, WhatsApp, Claude) und Daten (Sicherung, Wiederherstellung, Export, Speicher, Konto löschen). */
+/** Verbindungen (Google, WhatsApp, ChatGPT, Claude) und Daten (Sicherung, Wiederherstellung, Export, Speicher, Konto löschen). */
 import { useRef, useState } from 'react';
 import { act } from '../../lib/actions';
 import { api, errorText } from '../../lib/api';
@@ -7,7 +7,8 @@ import { useSession } from '../../lib/session';
 import { toast, toastError } from '../../lib/toast';
 import { bytes, when } from '../../lib/format';
 import { Icon } from '../../ui/icons';
-import { Button, ErrorBox, Field, Help, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
+import { Button, ErrorBox, Field, Help, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
+import { saveHousehold } from './Settings';
 import type { BackupSettings } from '@shared/settings';
 import { PasswordInput } from '../auth/PasswordInput';
 
@@ -24,7 +25,7 @@ interface Integrations {
     templateLang: string;
     webhookUrl: string;
   };
-  receipts: { claudeConfigured: boolean; fromEnv: boolean; model: string; localAvailable: boolean };
+  receipts: { claudeConfigured: boolean; fromEnv: boolean; model: string; openai: { configured: boolean; fromEnv: boolean; model: string }; localAvailable: boolean };
   productLookup: { enabled: boolean; offline: boolean };
   publicUrl: string;
 }
@@ -57,6 +58,7 @@ export function IntegrationsSettings() {
     <div className="col" style={{ gap: 16 }}>
       <GoogleCard d={d} />
       <WhatsAppCard d={d} />
+      <OpenAiCard d={d} />
       <ClaudeCard d={d} />
     </div>
   );
@@ -176,6 +178,79 @@ function WhatsAppCard({ d }: { d: Integrations }) {
   );
 }
 
+function OpenAiCard({ d }: { d: Integrations }) {
+  const { me } = useSession();
+  const o = d.receipts.openai;
+  const [key, setKey] = useState('');
+  const put = (body: Record<string, unknown>, ok: string) => act('PUT', '/api/settings/integrations/openai', body, { topics: ['settings', 'me'], label: 'ChatGPT', ok });
+  const active = me.household.receipts.engine === 'openai';
+  const activate = async () => {
+    if (await confirmDialog({ title: 'Belege mit ChatGPT erkennen?', text: 'Belegbilder werden dann zur Erkennung an OpenAI (ChatGPT) übertragen.', ok: 'Einverstanden' }))
+      await saveHousehold({ receipts: { engine: 'openai' } });
+  };
+  return (
+    <div className="card col" style={{ gap: 10 }}>
+      <div className="row">
+        <Icon name="sparkles" size={22} />
+        <span className="grow strong">Belegerkennung mit ChatGPT</span>
+        <Help>
+          Liest Händler, Datum, Summe und Positionen aus dem Beleg. Das Bild wird dafür an OpenAI übertragen, erkannte Werte werden immer zur Prüfung angezeigt. Den Schlüssel gibt es auf platform.openai.com
+          unter „API keys“; das API-Guthaben ist unabhängig vom ChatGPT-Abo. Günstig (GPT-6 Luna) kostet weit unter einem Cent je Beleg, Genauer (GPT-6.1 Terra) etwa das Zehnfache.
+        </Help>
+      </div>
+      <div className="row wrap" style={{ gap: 6 }}>
+        <Status ok={o.configured} text={o.configured ? 'Schlüssel hinterlegt' : 'kein Schlüssel'} />
+        {o.configured && <Status ok={active} text={active ? 'wird für Belege genutzt' : 'nicht aktiv'} />}
+      </div>
+      {o.fromEnv ? (
+        <div className="small muted">Schlüssel über die Serverkonfiguration gesetzt.</div>
+      ) : (
+        <Field label="OpenAI-API-Schlüssel">
+          <PasswordInput value={key} onChange={setKey} autoComplete="off" placeholder={o.configured ? '•••••• (gespeichert)' : 'sk-…'} />
+        </Field>
+      )}
+      <Field label="Modell">
+        <Segmented
+          value={o.model}
+          onChange={(model) => void put({ model }, 'Gespeichert')}
+          options={[
+            { value: 'gpt-6-luna', label: 'Günstig' },
+            { value: 'gpt-6.1-terra', label: 'Genauer' },
+          ]}
+        />
+      </Field>
+      <div className="row wrap">
+        {!o.fromEnv && (
+          <Button
+            variant="primary"
+            disabled={!key.trim()}
+            onClick={async () => {
+              const r = await put({ apiKey: key.trim() }, 'Gespeichert');
+              if (!r.ok) return;
+              setKey('');
+              if (!active) await activate();
+            }}
+          >
+            Speichern
+          </Button>
+        )}
+        {o.configured && !active && !key && <Button onClick={() => void activate()}>Für Belege nutzen</Button>}
+        {o.configured && !o.fromEnv && (
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              const r = await put({ apiKey: null }, 'Schlüssel entfernt');
+              if (r.ok && active) await saveHousehold({ receipts: { engine: 'local' } });
+            }}
+          >
+            Schlüssel entfernen
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ClaudeCard({ d }: { d: Integrations }) {
   const [key, setKey] = useState('');
   const [model, setModel] = useState(d.receipts.model);
@@ -183,7 +258,7 @@ function ClaudeCard({ d }: { d: Integrations }) {
     <div className="card col" style={{ gap: 10 }}>
       <div className="row">
         <Icon name="sparkles" size={22} />
-        <span className="grow strong">Belegerkennung</span>
+        <span className="grow strong">Belegerkennung mit Claude</span>
         <Help>
           Lokal: Texterkennung auf dem eigenen Server, nichts verlässt das Haus. Claude (Anthropic): erkennt Positionen deutlich zuverlässiger; das Belegbild wird dafür an Anthropic übertragen. Nur wenn unter Module → Finanzen „Claude“ gewählt ist oder du es beim Beleg ausdrücklich bestätigst. Erkannte Werte werden immer zur Prüfung angezeigt.
         </Help>

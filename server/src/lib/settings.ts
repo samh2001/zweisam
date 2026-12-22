@@ -102,6 +102,10 @@ export function setSecret(key: string, value: string | null) {
 
 // ---------------------------------------------------------------- Integrationen (ENV hat Vorrang)
 
+/** Belegerkennung über OpenAI: erstes = Standard (günstigstes mit Bildverständnis), zweites = genauer */
+export const OPENAI_MODELS = ['gpt-6-luna', 'gpt-6.1-terra'] as const;
+export type OpenAiModel = (typeof OPENAI_MODELS)[number];
+
 export interface IntegrationConfig {
   google: { clientId: string | null; clientSecret: string | null; fromEnv: boolean };
   whatsapp: {
@@ -114,6 +118,7 @@ export interface IntegrationConfig {
     templateLang: string;
   };
   anthropic: { apiKey: string | null; model: string; fromEnv: boolean };
+  openai: { apiKey: string | null; model: OpenAiModel; fromEnv: boolean };
 }
 
 export function integrations(): IntegrationConfig {
@@ -137,6 +142,11 @@ export function integrations(): IntegrationConfig {
       apiKey: config.anthropic.apiKey ?? getSecret('anthropic.apiKey'),
       model: getMeta('anthropic.model') || process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
       fromEnv: !!config.anthropic.apiKey,
+    },
+    openai: {
+      apiKey: config.openai.apiKey ?? (getSecret('openai.apiKey') || null),
+      model: OPENAI_MODELS.find((m) => m === getMeta('openai.model')) ?? OPENAI_MODELS[0],
+      fromEnv: !!config.openai.apiKey,
     },
   };
 }
