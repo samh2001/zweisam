@@ -114,7 +114,7 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
         setFiring(true);
         if (!front) await light(true);
         // Belichtung braucht einen Moment
-        await new Promise((r) => window.setTimeout(r, 650));
+        await new Promise((r) => window.setTimeout(r, front ? 1000 : 650));
       }
       const blob = el.current ? await snapshot(el.current) : null;
       if (lit) {
@@ -148,12 +148,13 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   };
 
   return createPortal(
-    <div className={`spicy-full${!shot && front && flash && (video || firing) ? ' lit' : ''}`} role="dialog" aria-modal="true" aria-label="Kamera">
+    <div className={`spicy-full${!shot && front && flash ? ' lit' : ''}`} role="dialog" aria-modal="true" aria-label="Kamera">
       {shot ? (
         shot.meta.kind === 'image' ? <img src={shot.url} alt="Aufnahme" /> : <video src={shot.url} controls playsInline autoPlay loop />
       ) : (
         <video ref={el} className={`cam${front ? ' mirror' : ''}`} muted playsInline />
       )}
+      {firing && front && <div className="spicy-burst" aria-hidden="true" />}
       <div className="spicy-top">
         <IconButton icon="x" label="Schließen" disabled={!!busy} onClick={onClose} />
         {sec !== null && (

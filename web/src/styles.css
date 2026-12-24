@@ -5809,7 +5809,9 @@ a.btn { text-decoration: none; }
 .spicy-top .icon-btn.flash-on { background: #ffd43b; color: #221c00; }
 /* Frontkamera mit Blitz: der Bildschirm selbst ist das Licht */
 .spicy-full.lit { background: #fff; color: #111; }
-.spicy-full.lit > video.cam { inset: calc(env(safe-area-inset-top) + 84px) 34px calc(env(safe-area-inset-bottom) + 190px); width: calc(100% - 68px); height: calc(100% - 274px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 26px; }
+.spicy-full.lit > video.cam { inset: calc(env(safe-area-inset-top) + 104px) auto auto 50%; translate: -50% 0; width: min(56vw, 300px); height: min(44vh, 400px); border-radius: 30px; }
+/* Moment des Fotos: alles weiß, das Kamerabild läuft darunter weiter */
+.spicy-burst { position: absolute; inset: 0; z-index: 5; background: #fff; }
 .spicy-full.lit :is(.spicy-top, .spicy-bottom) { background: none; }
 .spicy-full.lit .spicy-top .icon-btn:not(.flash-on) { background: #0001; color: #111; }
 .spicy-full.lit .spicy-shutter { border-color: #111; }
