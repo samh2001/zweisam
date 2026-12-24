@@ -10,12 +10,17 @@ import {
   limitFail,
   limitHit,
   limitReset,
+  limitUndo,
   members,
   memberIds,
   MAX_MEMBERS,
   wallSettings,
 } from '../lib/auth';
+import { newTotpSecret, verifyTotp } from '../lib/totp';
+import { notify } from '../services/notify';
 import {
+  decryptSecret,
+  encryptSecret,
   hashPassword,
   hashPin,
   passwordProblem,
@@ -27,7 +32,7 @@ import {
   verifyPassword,
   verifyPin,
 } from '../lib/crypto';
-import { auth, badRequest, forbidden, notFound, parse, requireUser, tooMany, unauthorized, zColor, zIcon, zId, zName } from '../lib/http';
+import { AppError, auth, badRequest, forbidden, notFound, parse, requireUser, tooMany, unauthorized, zColor, zIcon, zId, zName } from '../lib/http';
 import { getHousehold, setHousehold, getMeta, setMeta, integrations, userDesign, userStartPage, userHidden } from '../lib/settings';
 import { dropSession, emit } from '../lib/bus';
 import { logActivity } from '../lib/activity';
@@ -41,6 +46,8 @@ import { isValidTimeZone as isValidTz } from '@shared/dates';
 import type { Me } from '@shared/types';
 
 const PERSON_COLORS = ['#e8684a', '#3f7fe0', '#2f9e6b', '#9b59d0', '#d9468a', '#d08a1c'];
+
+const pending2fa = new Map<string, { secret: string; until: number }>();
 
 let generatedSetupToken: string | null = null;
 export function setupToken(): string {
@@ -91,6 +98,7 @@ export function buildMe(req: FastifyRequest): Me {
     design: a.kind === 'user' && a.userId ? userDesign(a.userId) : null,
     startPage: a.kind === 'user' && a.userId ? userStartPage(a.userId) : null,
     hidden: a.kind === 'user' && a.userId ? userHidden(a.userId) : [],
+    twoFactor: a.kind === 'user' && a.userId ? hasTotp(a.userId) : false,
     features: {
       google: !!(ig.google.clientId && ig.google.clientSecret),
       whatsapp: !!(ig.whatsapp.phoneNumberId && ig.whatsapp.token),
@@ -110,6 +118,92 @@ function deviceDto(id: string) {
   const d = db().prepare('SELECT id, name FROM devices WHERE id = ?').get(id) as { id: string; name: string } | undefined;
   if (!d) return null;
   return { id: d.id, name: d.name, settings: wallSettings(id) };
+}
+
+// ---------------------------------------------------------------- Anmeldung prüfen
+
+const hasTotp = (uid: string) => !!(db().prepare('SELECT totp_secret FROM users WHERE id = ?').get(uid) as { totp_secret: string | null } | undefined)?.totp_secret;
+
+/** Zweiter Faktor: Code aus der Authenticator-App (jeder nur einmal) oder ein Notfallcode (danach verbraucht) */
+function checkSecondFactor(uid: string, raw: string): boolean {
+  return tx(() => {
+    const u = db().prepare('SELECT totp_secret, totp_step, totp_recovery FROM users WHERE id = ?').get(uid) as {
+      totp_secret: string | null;
+      totp_step: number;
+      totp_recovery: string | null;
+    };
+    const secret = decryptSecret(u.totp_secret);
+    const code = raw.replace(/[\s-]/g, '').toUpperCase();
+    if (secret && /^\d{6}$/.test(code)) {
+      const step = verifyTotp(secret, code, u.totp_step);
+      if (step === null) return false;
+      db().prepare('UPDATE users SET totp_step = ? WHERE id = ?').run(step, uid);
+      return true;
+    }
+    const list = JSON.parse(u.totp_recovery || '[]') as string[];
+    const h = secretHash(`recovery:${code}`);
+    if (!list.includes(h)) return false;
+    db().prepare('UPDATE users SET totp_recovery = ? WHERE id = ?').run(JSON.stringify(list.filter((x) => x !== h)), uid);
+    return true;
+  })();
+}
+
+/**
+ * Anmeldename + Passwort (+ zweiter Faktor) prüfen. Versuche werden VOR der Prüfung gezählt – so hilft es auch nicht,
+ * viele Anfragen gleichzeitig zu schicken.
+ */
+async function checkLogin(req: FastifyRequest, b: { username: string; password: string; code?: string }): Promise<string> {
+  const keyU = `login:${b.username.toLowerCase()}`;
+  const keyIp = `loginip:${req.ip}`;
+  if (limitHit(keyU, 8) || limitHit(keyIp, 30)) throw tooMany('Zu viele Fehlversuche – bitte 15 Minuten warten');
+  limitFail(keyU, 8);
+  limitFail(keyIp, 30);
+  const u = db().prepare('SELECT id, password_hash, disabled FROM users WHERE username = ?').get(b.username) as
+    | { id: string; password_hash: string; disabled: number }
+    | undefined;
+  const ok = u && !u.disabled ? await verifyPassword(b.password, u.password_hash) : (await hashPassword('x'), false);
+  if (!ok || !u) throw unauthorized('Anmeldename oder Passwort falsch');
+  if (hasTotp(u.id)) {
+    if (!b.code) {
+      // Passwort stimmt, Code fehlt noch → kein Fehlversuch
+      limitUndo(keyU);
+      limitUndo(keyIp);
+      throw new AppError(401, 'code_required', 'Code aus der Authenticator-App eingeben');
+    }
+    if (!checkSecondFactor(u.id, b.code)) throw new AppError(401, 'bad_code', 'Code stimmt nicht');
+  }
+  limitReset(keyU);
+  limitUndo(keyIp);
+  return u.id;
+}
+
+/** Eigenes Passwort zur Bestätigung (mit Begrenzung) */
+async function confirmOwnPassword(uid: string, password: string) {
+  const key = `pw:${uid}`;
+  if (limitHit(key, 6)) throw tooMany();
+  limitFail(key, 6);
+  const u = db().prepare('SELECT password_hash FROM users WHERE id = ?').get(uid) as { password_hash: string };
+  if (!(await verifyPassword(password, u.password_hash))) throw forbidden('Passwort stimmt nicht', 'bad_password');
+  limitReset(key);
+}
+
+function deviceLabel(ua: string | undefined): string {
+  const s = ua ?? '';
+  const os = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Windows/.test(s) ? 'Windows' : /Mac OS/.test(s) ? 'Mac' : /Linux/.test(s) ? 'Linux' : 'Unbekanntes Gerät';
+  const br = /Edg\//.test(s) ? 'Edge' : /Firefox\//.test(s) ? 'Firefox' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : null;
+  return br ? `${os}, ${br}` : os;
+}
+
+/** Bescheid auf den schon angemeldeten Geräten – wer sich fremd anmeldet, fällt sofort auf */
+function tellNewLogin(req: FastifyRequest, uid: string) {
+  notify({
+    userId: uid,
+    type: 'security',
+    title: 'Neue Anmeldung',
+    body: `${deviceLabel(req.headers['user-agent'])} – warst du das nicht, hier abmelden und Passwort ändern`,
+    link: '/einstellungen/sitzungen',
+    dedupe: `login:${uid}:${Date.now()}`,
+  });
 }
 
 export async function authRoutes(app: FastifyInstance) {
@@ -162,20 +256,9 @@ export async function authRoutes(app: FastifyInstance) {
 
   // ------------------------------------------------------------ Anmeldung
   app.post('/api/auth/login', async (req, reply) => {
-    const b = parse(z.object({ username: z.string().trim().min(1).max(80), password: z.string().min(1).max(200) }), req.body);
-    const keyU = `login:${b.username.toLowerCase()}`;
-    const keyIp = `loginip:${req.ip}`;
-    if (limitHit(keyU, 8) || limitHit(keyIp, 30)) throw tooMany('Zu viele Fehlversuche – bitte 15 Minuten warten');
-    const u = db().prepare('SELECT id, password_hash, disabled FROM users WHERE username = ?').get(b.username) as
-      | { id: string; password_hash: string; disabled: number }
-      | undefined;
-    const ok = u && !u.disabled ? await verifyPassword(b.password, u.password_hash) : (await hashPassword('x'), false);
-    if (!ok || !u) {
-      limitFail(keyU, 8);
-      limitFail(keyIp, 30);
-      throw unauthorized('Anmeldename oder Passwort falsch');
-    }
-    limitReset(keyU);
+    const b = parse(z.object({ username: z.string().trim().min(1).max(80), password: z.string().min(1).max(200), code: z.string().trim().max(40).optional() }), req.body);
+    const u = { id: await checkLogin(req, b) };
+    tellNewLogin(req, u.id);
     createSession(reply, 'user', u.id, null, req.headers['user-agent']);
     req.auth = { sessionId: '', kind: 'user', userId: u.id, deviceId: null, acting: u.id, wall: null, elevated: new Set() };
     return buildMe(req);
@@ -279,10 +362,11 @@ export async function authRoutes(app: FastifyInstance) {
       password_hash: string;
     };
     if (limitHit(`pw:${uid}`, 6)) throw tooMany();
+    limitFail(`pw:${uid}`, 6);
     if (!(await verifyPassword(b.current, u.password_hash))) {
-      limitFail(`pw:${uid}`, 6);
       throw forbidden('Aktuelles Passwort stimmt nicht', 'bad_password');
     }
+    limitReset(`pw:${uid}`);
     const prob = passwordProblem(b.next, u.username);
     if (prob) throw badRequest(prob, 'weak_password');
     const hash = await hashPassword(b.next);
@@ -298,11 +382,52 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/api/me/pin', async (req) => {
     const uid = requireUser(req);
     const b = parse(z.object({ pin: z.string().regex(/^\d{4,8}$/, '4–8 Ziffern').nullable(), password: z.string().min(1) }), req.body);
-    const u = db().prepare('SELECT password_hash FROM users WHERE id = ?').get(uid) as { password_hash: string };
-    if (!(await verifyPassword(b.password, u.password_hash))) throw forbidden('Passwort stimmt nicht', 'bad_password');
+    await confirmOwnPassword(uid, b.password);
     const hash = b.pin ? await hashPin(b.pin) : null;
     db().prepare('UPDATE users SET pin_hash = ?, pin_fails = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?').run(hash, nowIso(), uid);
     emit(['users']);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ Zwei-Faktor-Anmeldung
+  /** Schritt 1: Schlüssel erzeugen (gilt erst nach Bestätigung; 10 Minuten nur im Arbeitsspeicher) */
+  app.post('/api/me/2fa/start', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ password: z.string().min(1).max(200) }), req.body);
+    await confirmOwnPassword(uid, b.password);
+    if (hasTotp(uid)) throw badRequest('Zwei-Faktor-Anmeldung ist schon an');
+    const secret = newTotpSecret();
+    pending2fa.set(uid, { secret, until: Date.now() + 10 * 60_000 });
+    const name = (db().prepare('SELECT username FROM users WHERE id = ?').get(uid) as { username: string }).username;
+    return { secret, uri: `otpauth://totp/${encodeURIComponent(`Zweisam:${name}`)}?secret=${secret}&issuer=Zweisam` };
+  });
+
+  /** Schritt 2: ersten Code bestätigen → an; Antwort enthält einmalig die Notfallcodes */
+  app.post('/api/me/2fa/confirm', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ code: z.string().trim().regex(/^\d{3}\s?\d{3}$/, '6 Ziffern') }), req.body);
+    const p = pending2fa.get(uid);
+    if (!p || p.until < Date.now()) throw badRequest('Bitte neu beginnen', 'expired');
+    if (limitHit(`2fa:${uid}`, 10)) throw tooMany();
+    limitFail(`2fa:${uid}`, 10);
+    const step = verifyTotp(p.secret, b.code.replace(/\s/g, ''), 0);
+    if (step === null) throw badRequest('Code stimmt nicht', 'bad_code');
+    limitReset(`2fa:${uid}`);
+    pending2fa.delete(uid);
+    const codes = Array.from({ length: 8 }, () => shortCode(10));
+    db()
+      .prepare('UPDATE users SET totp_secret = ?, totp_step = ?, totp_recovery = ?, updated_at = ? WHERE id = ?')
+      .run(encryptSecret(p.secret), step, JSON.stringify(codes.map((c) => secretHash(`recovery:${c}`))), nowIso(), uid);
+    emit(['me']);
+    return { recovery: codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`) };
+  });
+
+  app.post('/api/me/2fa/off', async (req) => {
+    const uid = requireUser(req);
+    const b = parse(z.object({ password: z.string().min(1).max(200) }), req.body);
+    await confirmOwnPassword(uid, b.password);
+    db().prepare('UPDATE users SET totp_secret = NULL, totp_step = 0, totp_recovery = NULL, updated_at = ? WHERE id = ?').run(nowIso(), uid);
+    emit(['me']);
     return { ok: true };
   });
 
@@ -437,11 +562,8 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/api/wall/leave', async (req, reply) => {
     const a = auth(req);
     if (a.kind !== 'wall') throw badRequest('Kein Wandtablet');
-    const b = parse(z.object({ username: z.string().min(1), password: z.string().min(1), removeDevice: z.boolean().default(false) }), req.body);
-    const u = db().prepare('SELECT id, password_hash FROM users WHERE username = ? AND disabled = 0').get(b.username) as
-      | { id: string; password_hash: string }
-      | undefined;
-    if (!u || !(await verifyPassword(b.password, u.password_hash))) throw unauthorized('Anmeldename oder Passwort falsch');
+    const b = parse(z.object({ username: z.string().min(1), password: z.string().min(1), code: z.string().trim().max(40).optional(), removeDevice: z.boolean().default(false) }), req.body);
+    const u = { id: await checkLogin(req, b) };
     destroySession(req);
     if (b.removeDevice && a.deviceId) {
       db().prepare('DELETE FROM sessions WHERE device_id = ?').run(a.deviceId);

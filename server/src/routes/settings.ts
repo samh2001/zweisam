@@ -5,10 +5,10 @@ import { zipSync, strToU8 } from 'fflate';
 import { db, json, nowIso, tx } from '../db/db';
 import { verifyPassword } from '../lib/crypto';
 import { emit, emitTo } from '../lib/bus';
-import { auth, badRequest, conflict, forbidden, parse, requireSensitive, requireUser, unauthorized, zColor, zTime } from '../lib/http';
+import { auth, badRequest, conflict, forbidden, parse, requireSensitive, requireUser, tooMany, unauthorized, zColor, zTime } from '../lib/http';
 import { OPENAI_MODELS, getHousehold, getMeta, getSecret, integrations, setHousehold, setMeta, setSecret, setUserSetting } from '../lib/settings';
 import { balanceNow } from './finance';
-import { memberIds } from '../lib/auth';
+import { limitFail, limitHit, limitReset, memberIds } from '../lib/auth';
 import { logActivity } from '../lib/activity';
 import { MAX_FILE } from '../lib/files';
 import { backupPath, backupSlots, createBackup, createFullBackup, fullBackupZip, listBackups, pruneBackups, restoreFrom, testOffsite, uploadOffsite } from '../services/backup';
@@ -166,8 +166,11 @@ function scopeAllowed(req: FastifyRequest, scope: string, write: boolean): void 
 // ---------------------------------------------------------------- Bestätigung per Passwort
 
 async function confirmPassword(uid: string, password: string) {
+  if (limitHit(`pw:${uid}`, 6)) throw tooMany();
+  limitFail(`pw:${uid}`, 6);
   const u = db().prepare('SELECT password_hash FROM users WHERE id = ?').get(uid) as { password_hash: string } | undefined;
   if (!u || !password || !(await verifyPassword(password, u.password_hash))) throw unauthorized('Passwort stimmt nicht');
+  limitReset(`pw:${uid}`);
 }
 
 // ---------------------------------------------------------------- Routen

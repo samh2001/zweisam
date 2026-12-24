@@ -5,7 +5,8 @@ Dateien: `deploy/server/` (install.sh, update.sh, docker-compose.yml, Caddyfile)
 
 ## Server
 Kleinster Hetzner-Cloud-Server reicht (2 vCPU, 4 GB RAM, 40 GB), z. B. **CAX11** (ARM) oder **CX22/CX23** (Intel/AMD).
-Abbild **Ubuntu 24.04**, Standort Nürnberg oder Falkenstein. Firewall (optional): eingehend 22, 80, 443 (TCP) und 443 (UDP).
+Abbild **Ubuntu 24.04**, Standort Nürnberg oder Falkenstein. Firewall (optional): eingehend 22, 80, 443, 3478 (TCP) und 443, 3478 (UDP).
+Port 3478 ist für Anrufe im Chat: ohne ihn klappen sie nur, wenn sich die Handys direkt finden (z. B. im selben WLAN).
 
 ## Adresse
 - Eigene Domain: beim Domain-Anbieter einen **A-Eintrag** auf die Server-IP setzen, z. B. `zuhause.meinedomain.de`.

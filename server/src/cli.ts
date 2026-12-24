@@ -6,6 +6,7 @@
  *   backup                         Sicherung jetzt anlegen
  *   restore <datei>                Sicherung einspielen (.db, .db.gz oder .zip) – Server vorher stoppen
  *   reset-password <benutzername>  Neues Passwort setzen (wird abgefragt bzw. aus NEW_PASSWORD gelesen)
+ *   reset-2fa <benutzername>       Zwei-Faktor-Anmeldung ausschalten (Handy verloren)
  *   reset-pin <benutzername>       PIN entfernen und Sperre aufheben
  */
 import fs from 'node:fs';
@@ -69,6 +70,12 @@ async function main() {
       console.log(`Passwort für ${u.name} geändert. Alle Anmeldungen dieser Person wurden beendet.`);
       break;
     }
+    case 'reset-2fa': {
+      if (!arg) throw new Error('Benutzername fehlt');
+      const r = db().prepare('UPDATE users SET totp_secret = NULL, totp_step = 0, totp_recovery = NULL WHERE username = ?').run(arg);
+      console.log(r.changes ? 'Zwei-Faktor-Anmeldung ausgeschaltet.' : 'Person nicht gefunden');
+      break;
+    }
     case 'reset-pin': {
       if (!arg) throw new Error('Benutzername fehlt');
       const r = db().prepare('UPDATE users SET pin_hash = NULL, pin_fails = 0, pin_locked_until = NULL WHERE username = ?').run(arg);
@@ -76,7 +83,7 @@ async function main() {
       break;
     }
     default:
-      console.log('Befehle: status | setup-code | backup | restore <datei> | reset-password <benutzername> | reset-pin <benutzername>');
+      console.log('Befehle: status | setup-code | backup | restore <datei> | reset-password <benutzername> | reset-2fa <benutzername> | reset-pin <benutzername>');
   }
 }
 

@@ -2,6 +2,7 @@
  * Bausteine des Chats: Plus-Menü, Verweis-Karten (Aufgabe, Termin, Rezept …), Abstimmung, Standort, Sprachnachricht,
  * Auswahl zum Teilen und Suche.
  */
+import { audioSession, playableUrl } from '../../lib/voice';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CalEvent, Case, ChatMessage, ChatRef, ChatRefType, Countdown, Dish, DocumentItem, Goal, Person, Pin, ShoppingItem, Task, Tx, WasteData, HouseRule, LifeGoal } from '@shared/types';
@@ -276,12 +277,38 @@ let playing: HTMLAudioElement | null = null;
 export function AudioPlayer({ m }: { m: ChatMessage }) {
   const a = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [pos, setPos] = useState(0);
+  const [src, setSrc] = useState<string>();
   const total = m.duration ?? 0;
+  const fileId = m.file!.id;
+  const load = () => playableUrl(fileId, fileUrl(fileId)!);
+  // sobald sichtbar vorbereiten – dann spielt der erste Tipp sofort (iPhone erlaubt Ton nur direkt beim Tippen)
   useEffect(() => {
     const el = a.current;
     if (!el) return;
-    const t = () => setPos(el.currentTime);
+    const io = new IntersectionObserver((e) => {
+      if (!e.some((x) => x.isIntersecting)) return;
+      io.disconnect();
+      void load().then(setSrc, () => undefined);
+    });
+    io.observe(el.parentElement!);
+    return () => io.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId]);
+  useEffect(() => {
+    const el = a.current;
+    if (!el) return;
+    const t = () => {
+      // Notbremse: läuft weiter, obwohl die Nachricht längst zu Ende sein müsste
+      if (total && el.currentTime > total + 3) {
+        el.pause();
+        el.currentTime = 0;
+        setPos(0);
+        return;
+      }
+      setPos(el.currentTime);
+    };
     const end = () => {
       setOn(false);
       setPos(0);
@@ -294,9 +321,10 @@ export function AudioPlayer({ m }: { m: ChatMessage }) {
       el.removeEventListener('timeupdate', t);
       el.removeEventListener('ended', end);
       el.removeEventListener('pause', pause);
+      el.pause();
     };
-  }, []);
-  const toggle = () => {
+  }, [total]);
+  const toggle = async () => {
     const el = a.current!;
     if (on) {
       el.pause();
@@ -304,17 +332,31 @@ export function AudioPlayer({ m }: { m: ChatMessage }) {
     }
     if (playing && playing !== el) playing.pause();
     playing = el;
-    void el.play().then(
-      () => setOn(true),
-      () => toastError('Sprachnachricht lässt sich nicht abspielen'),
-    );
+    audioSession('playback');
+    try {
+      if (!src) {
+        setBusy(true);
+        const u = await load();
+        el.src = u;
+        setSrc(u);
+      }
+      el.muted = false;
+      el.volume = 1;
+      await el.play();
+      setOn(true);
+    } catch (e) {
+      // geladen, aber der Tipp ist schon zu lange her (iPhone) → nächster Tipp spielt sofort
+      if (!(e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'AbortError'))) toastError('Sprachnachricht lässt sich nicht abspielen');
+    } finally {
+      setBusy(false);
+    }
   };
   const dur = Number.isFinite(a.current?.duration) && (a.current?.duration ?? 0) > 0 ? a.current!.duration : total;
   const pct = dur ? Math.min(100, (pos / dur) * 100) : 0;
   return (
     <div className="voice">
-      <button type="button" className="voice-btn" onClick={toggle} aria-label={on ? 'Pause' : 'Abspielen'}>
-        <Icon name={on ? 'pause' : 'play'} size={20} />
+      <button type="button" className="voice-btn" onClick={() => void toggle()} aria-label={on ? 'Pause' : 'Abspielen'}>
+        {busy ? <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> : <Icon name={on ? 'pause' : 'play'} size={20} />}
       </button>
       <div
         className="voice-bar"
@@ -332,7 +374,7 @@ export function AudioPlayer({ m }: { m: ChatMessage }) {
         <span style={{ width: `${pct}%` }} />
       </div>
       <span className="voice-time">{fmtSeconds(on || pos ? pos : dur)}</span>
-      <audio ref={a} src={fileUrl(m.file!.id)} preload="metadata" />
+      <audio ref={a} src={src} preload="auto" playsInline />
     </div>
   );
 }

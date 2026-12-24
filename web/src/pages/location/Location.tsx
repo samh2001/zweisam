@@ -3,18 +3,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { Person, PersonLocation } from '@shared/types';
+import { addDays } from '@shared/dates';
+import { ROUTE_DAYS, type Person, type PersonLocation, type RoutePoint } from '@shared/types';
 import { PageHead } from '../../shell/Shell';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { act } from '../../lib/actions';
-import { errorText } from '../../lib/api';
+import { api, errorText } from '../../lib/api';
 import { toast, toastError } from '../../lib/toast';
-import { ago } from '../../lib/format';
-import { distanceM, fmtDistance, reportPosition } from '../../lib/geo';
+import { ago, dayLabel, timeOf, today } from '../../lib/format';
+import { distanceM, fmtDistance, reportPosition, useGeoDenied } from '../../lib/geo';
 import { qc } from '../../lib/query';
 import { Icon } from '../../ui/icons';
-import { Avatar, Button, ErrorBox, Skeleton, ToggleRow } from '../../ui/kit';
+import { Avatar, Button, ErrorBox, IconButton, Skeleton, ToggleRow } from '../../ui/kit';
+import { routeView } from './route';
+import { BackgroundRow } from './Background';
 
 interface Data {
   people: PersonLocation[];
@@ -38,6 +41,23 @@ export default function LocationPage() {
   const q = useApi<Data>(['location'], isWall ? null : '/api/location', { refetchInterval: 60_000 });
   const [params, setParams] = useSearchParams();
   const [busy, setBusy] = useState<string | null>(null);
+  const denied = useGeoDenied();
+  const [routeOn, setRouteOn] = useState(false);
+  const [day, setDay] = useState(today());
+  const route = useApi<{ day: string; people: Array<{ userId: string; points: RoutePoint[] }> }>(['location', 'route', day], !isWall && routeOn ? `/api/location/route?day=${day}` : null);
+  const routes = useMemo(() => (routeOn ? (route.data?.people ?? []) : []), [routeOn, route.data]);
+  // Solange die Karte offen ist, meldet sich die offene App der anderen Person laufend frisch
+  useEffect(() => {
+    if (isWall) return;
+    const ping = () => document.visibilityState === 'visible' && void api('POST', '/api/location/ping', {}).catch(() => undefined);
+    ping();
+    const t = setInterval(ping, 20_000);
+    document.addEventListener('visibilitychange', ping);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', ping);
+    };
+  }, [isWall]);
   const people = q.data?.people ?? [];
   const mine = people.find((x) => x.userId === uid);
   const partner = people.find((x) => x.userId !== uid);
@@ -46,7 +66,7 @@ export default function LocationPage() {
   const send = async (quiet = false) => {
     setBusy('send');
     try {
-      await reportPosition(0);
+      await reportPosition();
       await qc.invalidateQueries({ queryKey: ['location'] });
       if (!quiet) toast('Standort aktualisiert');
     } catch (e) {
@@ -87,7 +107,8 @@ export default function LocationPage() {
         <Skeleton rows={4} />
       ) : (
         <>
-          <LocMap people={people} personOf={personOf} />
+          <LocMap people={people} personOf={personOf} routes={routes} routeOn={routeOn} onRoute={() => setRouteOn((v) => !v)} live={!routeOn || day === today()} />
+          {routeOn && <RouteBar day={day} setDay={setDay} routes={routes} loading={route.isLoading} personOf={personOf} uid={uid} />}
           <div className="col" style={{ gap: 12 }}>
             {partner && (
               <PersonCard
@@ -106,6 +127,7 @@ export default function LocationPage() {
                 loc={mine}
                 person={me.user ?? undefined}
                 own
+                denied={denied}
                 action={
                   mine.sharing ? (
                     <Button size="small" icon="locate" loading={busy === 'send'} onClick={() => void send()}>
@@ -122,11 +144,22 @@ export default function LocationPage() {
                 onChange={(on) => void setSharing(on)}
                 help={
                   <>
-                    Nur {partner ? (personOf(partner.userId)?.name ?? 'der andere') : 'der andere'} sieht ihn. Gespeichert wird nur die letzte Position, kein Verlauf. Er wird aktualisiert, solange
-                    die App offen ist – und wenn du auf die Nachricht „Wo bist du?“ tippst. Ausschalten löscht ihn sofort.
+                    Nur {partner ? (personOf(partner.userId)?.name ?? 'der andere') : 'der andere'} sieht ihn. Solange die App offen ist, wird er laufend aktualisiert. Ausschalten löscht ihn sofort.
+                    Bei geschlossener App sendet ein Handy nur mit „Auch im Hintergrund“.
                   </>
                 }
               />
+              {mine?.sharing && (
+                <>
+                  <ToggleRow
+                    label="Meine Route aufzeichnen"
+                    checked={mine.history}
+                    onChange={(on) => void act('PUT', '/api/location/history', { on }, { topics: ['location'], label: 'Route', ok: on ? 'Route wird aufgezeichnet' : 'Route gelöscht' })}
+                    help={<>Zeigt auf der Karte, wo du am Tag warst – für dich und {partner ? (personOf(partner.userId)?.name ?? 'den anderen') : 'den anderen'}. Bleibt {ROUTE_DAYS} Tage. Ausschalten löscht alles.</>}
+                  />
+                  <BackgroundRow state={mine.background} />
+                </>
+              )}
             </div>
           </div>
         </>
@@ -135,7 +168,7 @@ export default function LocationPage() {
   );
 }
 
-function PersonCard({ loc, person, other, own, action }: { loc: PersonLocation; person?: Person; other?: PersonLocation['position']; own?: boolean; action?: React.ReactNode }) {
+function PersonCard({ loc, person, other, own, denied, action }: { loc: PersonLocation; person?: Person; other?: PersonLocation['position']; own?: boolean; denied?: boolean; action?: React.ReactNode }) {
   const pos = loc.position;
   const dist = pos && other ? distanceM(pos, other) : null;
   return (
@@ -145,7 +178,7 @@ function PersonCard({ loc, person, other, own, action }: { loc: PersonLocation; 
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="strong">{own ? 'Du' : (person?.name ?? '')}</div>
           <div className="small muted">
-            {!loc.sharing ? 'teilt den Standort nicht' : !pos ? 'noch kein Standort' : `${ago(pos.at)}${pos.accuracy ? ` · ±${pos.accuracy < 1000 ? Math.round(pos.accuracy) + ' m' : fmtDistance(pos.accuracy)}` : ''}`}
+            {!loc.sharing ? 'teilt den Standort nicht' : own && denied ? 'Zugriff gesperrt – in den Handy-Einstellungen erlauben' : pos && Date.now() - Date.parse(pos.at) < 90_000 ? 'live' : !pos ? 'noch kein Standort' : `${ago(pos.at)}${pos.accuracy ? ` · ±${pos.accuracy < 1000 ? Math.round(pos.accuracy) + ' m' : fmtDistance(pos.accuracy)}` : ''}`}
           </div>
           {pos && (
             <div className="row wrap tiny muted" style={{ gap: 10, marginTop: 4 }}>
@@ -166,25 +199,102 @@ function PersonCard({ loc, person, other, own, action }: { loc: PersonLocation; 
       </div>
       {!own && pos && (
         <a className="btn small block" style={{ marginTop: 10 }} href={`https://www.google.com/maps/dir/?api=1&destination=${pos.lat},${pos.lon}`} target="_blank" rel="noreferrer">
-          <Icon name="map" size={16} /> <span className="btn-label">Route</span>
+          <Icon name="navigation" size={16} /> <span className="btn-label">Hinfahren</span>
         </a>
       )}
     </div>
   );
 }
 
-function LocMap({ people, personOf }: { people: PersonLocation[]; personOf: (id: string) => Person | undefined }) {
+function RouteBar({
+  day,
+  setDay,
+  routes,
+  loading,
+  personOf,
+  uid,
+}: {
+  day: string;
+  setDay: (d: string) => void;
+  routes: Route[];
+  loading: boolean;
+  personOf: (id: string) => Person | undefined;
+  uid: string;
+}) {
+  const t0 = today();
+  const filled = routes.filter((r) => r.points.length);
+  return (
+    <div className="card route-bar">
+      <div className="row route-day">
+        <IconButton icon="chevron-left" label="Tag zurück" size="small" disabled={day <= addDays(t0, -ROUTE_DAYS)} onClick={() => setDay(addDays(day, -1))} />
+        <span className="grow strong">{dayLabel(day, { weekday: true })}</span>
+        <IconButton icon="chevron-right" label="Tag vor" size="small" disabled={day >= t0} onClick={() => setDay(addDays(day, 1))} />
+      </div>
+      {!filled.length && !loading && <div className="small muted route-none">Keine Route an diesem Tag</div>}
+      {filled.map((r) => {
+        const v = routeView(r.points);
+        const p = personOf(r.userId);
+        return (
+          <div key={r.userId} className="row route-sum">
+            <span className="route-dot" style={{ background: p?.color }} />
+            <span className="grow">{r.userId === uid ? 'Du' : p?.name}</span>
+            <span className="small muted">
+              {v.meters < 1000 ? `${Math.round(v.meters / 10) * 10} m` : fmtDistance(v.meters)} · {v.stops.length === 1 ? '1 Halt' : `${v.stops.length} Halte`}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type Route = { userId: string; points: RoutePoint[] };
+
+function LocMap({
+  people,
+  personOf,
+  routes,
+  routeOn,
+  onRoute,
+  live,
+}: {
+  people: PersonLocation[];
+  personOf: (id: string) => Person | undefined;
+  routes: Route[];
+  routeOn: boolean;
+  onRoute: () => void;
+  /** aktuelle Positionen zeigen (nicht bei vergangenen Tagen) */
+  live: boolean;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
-  const fitted = useRef('');
-  const pts = useMemo(() => people.filter((p) => p.position), [people]);
+  const pts = useMemo(() => (live ? people.filter((p) => p.position) : []), [people, live]);
+  const routeLayer = useRef<L.LayerGroup | null>(null);
+  const touched = useRef(false);
+  const moving = useRef(false);
+  const routeKey = routes.map((r) => `${r.userId}:${r.points[0]?.at ?? ''}`).join('|');
+  const all = (): [number, number][] => [...pts.map((p) => [p.position!.lat, p.position!.lon] as [number, number]), ...routes.flatMap((r) => r.points.map((x) => [x.lat, x.lon] as [number, number]))];
+  const fit = () => {
+    const m = map.current;
+    const l = all();
+    if (!m || !l.length) return;
+    moving.current = true;
+    if (l.length === 1) m.setView(l[0], 15, { animate: false });
+    else m.fitBounds(L.latLngBounds(l), { padding: [48, 48], maxZoom: 16, animate: false });
+    moving.current = false;
+  };
 
   useEffect(() => {
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([51.16, 10.45], 5);
     L.tileLayer('/api/tiles/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+    routeLayer.current = L.layerGroup().addTo(m);
     layer.current = L.layerGroup().addTo(m);
+    // selbst verschoben → Karte springt nicht mehr bei jeder neuen Position
+    m.on('dragstart zoomstart', (e) => {
+      if (e.type === 'dragstart' || !moving.current) touched.current = true;
+    });
     map.current = m;
     return () => {
       m.remove();
@@ -203,28 +313,57 @@ function LocMap({ people, personOf }: { people: PersonLocation[]; personOf: (id:
       if (pos.accuracy && pos.accuracy < 3000) L.circle([pos.lat, pos.lon], { radius: pos.accuracy, color: person?.color ?? '#3d74c5', weight: 1, fillOpacity: 0.12 }).addTo(g);
       if (person) L.marker([pos.lat, pos.lon], { icon: markerIcon(person), title: person.name }).addTo(g);
     }
-    const key = pts.map((p) => `${p.userId}:${p.position!.lat.toFixed(3)},${p.position!.lon.toFixed(3)}`).join('|');
-    if (key && key !== fitted.current) {
-      fitted.current = key;
-      if (pts.length === 1) m.setView([pts[0].position!.lat, pts[0].position!.lon], 15);
-      else m.fitBounds(L.latLngBounds(pts.map((p) => [p.position!.lat, p.position!.lon] as [number, number])), { padding: [48, 48], maxZoom: 16 });
-    }
+    if (!touched.current) fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pts, personOf]);
+
+  // Route: durchgezogen, wo gemeldet wurde; gestrichelt, wo dazwischen nichts kam. Punkte = Halte ab 10 Minuten.
+  useEffect(() => {
+    const g = routeLayer.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const r of routes) {
+      const color = personOf(r.userId)?.color ?? '#3d74c5';
+      const v = routeView(r.points);
+      for (const l of v.legs)
+        L.polyline(
+          [
+            [l.from.lat, l.from.lon],
+            [l.to.lat, l.to.lon],
+          ],
+          { color, weight: l.gap ? 3 : 5, opacity: l.gap ? 0.55 : 0.85, dashArray: l.gap ? '4 9' : undefined, interactive: false },
+        ).addTo(g);
+      for (const p of r.points) {
+        const stop = v.stops.includes(p);
+        const time = p.at.slice(0, 16) === p.until.slice(0, 16) ? timeOf(p.at) : `${timeOf(p.at)} – ${timeOf(p.until)}`;
+        L.circleMarker([p.lat, p.lon], { radius: stop ? 8 : 4, color: '#fff', weight: stop ? 3 : 1, fillColor: color, fillOpacity: 1 })
+          .bindPopup(`${esc(personOf(r.userId)?.name ?? '')}<br><b>${esc(time)}</b>`, { closeButton: false })
+          .addTo(g);
+      }
+    }
+    if (!touched.current) fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routes, personOf]);
+  useEffect(() => {
+    touched.current = false;
+    fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey, routeOn]);
 
   return (
     <div className="loc-map-wrap" data-allow-zoom>
       <div ref={el} className="loc-map" />
-      {pts.length > 0 && (
+      <button type="button" className={`loc-route${routeOn ? ' on' : ''}`} aria-pressed={routeOn} onClick={onRoute}>
+        <Icon name="route" size={18} /> Route
+      </button>
+      {(pts.length > 0 || routes.some((r) => r.points.length > 0)) && (
         <button
           type="button"
           className="loc-fit"
           aria-label="Alle zeigen"
           onClick={() => {
-            fitted.current = '';
-            const m = map.current;
-            if (!m) return;
-            if (pts.length === 1) m.setView([pts[0].position!.lat, pts[0].position!.lon], 15);
-            else m.fitBounds(L.latLngBounds(pts.map((p) => [p.position!.lat, p.position!.lon] as [number, number])), { padding: [48, 48], maxZoom: 16 });
+            touched.current = false;
+            fit();
           }}
         >
           <Icon name="locate" size={19} />

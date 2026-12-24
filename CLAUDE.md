@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 219 Servertests
+npx vitest run                      # 228 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 90/90.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 94/94.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -300,6 +300,17 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Summe und ohne mögliche Doppelbuchung, sonst bleibt der Beleg unter „Zu prüfen“ + Mitteilung. `runOcr` teilt laufende Erkennungen.
    **`lib/hold.ts`:** `hold()`/`release()` schiebt das automatische Neuladen nach einem Server-Update auf (Kamera offen, Hochladen) –
    nutzen, wo ein Neuladen Eingaben vernichten würde. Start-Plus: „Beleg einscannen“ statt „Notiz“ (Notiz nur noch am Wandtablet).
+9zzz. **Runde 17 (Migration 17):**
+   **Standort live** (`web/src/lib/geo.ts` `startLiveLocation`, im Rahmen): `watchPosition`, solange die App sichtbar ist; Karte offen → `ping`
+   weckt offene Apps der anderen Person (`emitPersonal`). Web-Apps können nie im Hintergrund senden → optional **OwnTracks** (`POST /api/location/track`,
+   Basic-Auth, Passwort = Token nur als Hash in `location_senders`, darf nur melden). **Route** (`location_points`, `ROUTE_DAYS` = 14): nur, wenn die Person
+   selbst „Meine Route aufzeichnen“ einschaltet; Ausschalten löscht. Immer über `savePosition()` speichern.
+   **Anrufe** (`routes/calls.ts` nur im Speicher, `web/src/lib/call.ts`, `ui/Call.tsx`): WebRTC von Gerät zu Gerät, Server vermittelt nur; Anrufer macht
+   immer das Angebot; Sicherheitscode aus beiden DTLS-Zertifikaten. Vermittler = Dienst `turn` (coturn, Port 3478), Einstellungen schreibt die App nach
+   `TURN_CONF_DIR` (`services/turn.ts`), Zugangsdaten kurzlebig. Test nur über den Vermittler: `localStorage['zw.relay']='1'`.
+   **Anmeldung:** jeder Passwort-Vergleich zählt **vor** der Prüfung (`checkLogin`, `confirmOwnPassword`) – neue Stellen genauso; Zwei-Faktor (`lib/totp.ts`),
+   Notfallcodes nur als Hash, Mitteilung bei neuer Anmeldung. Antworten mit Geheimnissen in `holdsSecret()` (app.ts) eintragen.
+   **Sprachnachrichten** gehen als WAV raus (`lib/voice.ts`): WebM ohne Längenangabe spielt das iPhone stumm endlos.
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
@@ -313,7 +324,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 
 ## Betrieb (Server)
 Eigener Hetzner-Cloud-Server, Checkout `/opt/zweisam` (Branch `main`), `deploy/server/` mit eigenem Caddy (Let's Encrypt).
-Firewall: Hetzner Cloud Firewall (ein: 22/80/443 TCP, 443 UDP; aus: 80/443 TCP, 53, 123 UDP), SSH nur per Schlüssel.
+Firewall: Hetzner Cloud Firewall (ein: 22/80/443/3478 TCP, 443/3478 UDP – 3478 für Anrufe; aus: 80/443 TCP, 53, 123 UDP), SSH nur per Schlüssel.
 Update für den Nutzer:
 ```bash
 cd /opt/zweisam/deploy/server && ./update.sh

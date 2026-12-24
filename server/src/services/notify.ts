@@ -141,6 +141,7 @@ export const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   rule: 'rules',
   goal: 'goals',
   smoke: 'smoke',
+  security: 'settings',
 };
 /** Hinweis-Arten je Bereich (für „Bereich geöffnet → gelesen“) */
 export function typesOfModule(m: string): string[] {

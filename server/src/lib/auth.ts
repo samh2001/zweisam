@@ -213,6 +213,12 @@ export function limitFail(key: string, max = 8, windowMs = 15 * 60000) {
   }
 }
 
+/** Vorab gezählten Versuch zurücknehmen (war erfolgreich) */
+export function limitUndo(key: string) {
+  const a = attempts.get(key);
+  if (a && --a.n <= 0) attempts.delete(key);
+}
+
 export function limitReset(key: string) {
   attempts.delete(key);
 }

@@ -377,7 +377,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge' | 'rule' | 'goal' | 'smoke';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge' | 'rule' | 'goal' | 'smoke' | 'security';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -398,6 +398,7 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   rule: { label: 'Regeln', hint: 'Neue Regel, Verstoß eingetragen, Strafe erledigt' },
   goal: { label: 'Ziele', hint: 'Regelmäßige Erinnerung an deine Ziele, neues Ziel, Ziel erreicht' },
   smoke: { label: 'Rauchen', hint: 'Neues Ziel des anderen, Ziel überschritten, Strafe erledigt' },
+  security: { label: 'Anmeldungen', hint: 'Wenn sich ein neues Gerät mit deinem Konto anmeldet' },
 };
 
 export interface ChannelSet {
@@ -457,6 +458,7 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       rule: { enabled: true, channels: ch(true, true) },
       goal: { enabled: true, channels: ch(true, true) },
       smoke: { enabled: true, channels: ch(true, true) },
+      security: { enabled: true, channels: ch(true, true) },
     },
     // Ruhezeit ab Werk aus: Push soll immer sofort kommen (einschaltbar)
     quiet: { enabled: false, from: '22:00', to: '07:00' },

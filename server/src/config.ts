@@ -31,6 +31,13 @@ export const config = {
   disableScheduler: env.DISABLE_SCHEDULER === 'true',
   logLevel: env.LOG_LEVEL || (env.NODE_ENV === 'production' ? 'info' : 'warn'),
   backupKeepDays: Number(env.BACKUP_KEEP_DAYS || 14),
+  /** Anruf-Vermittler (TURN/STUN) – leer = Anrufe nur direkt (gleiches WLAN); siehe deploy/server */
+  turn: {
+    host: env.TURN_HOST || null,
+    port: Number(env.TURN_PORT || 3478),
+    /** Ordner, in den die Einstellungen für den Vermittler geschrieben werden */
+    confDir: env.TURN_CONF_DIR || null,
+  },
   // Externe Dienste (Basisadressen überschreibbar für Tests/Attrappen)
   google: {
     clientId: env.GOOGLE_CLIENT_ID || null,

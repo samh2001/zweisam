@@ -1,4 +1,5 @@
 /** Rahmen der App: Navigation (Leiste/untere Leiste), Statushinweise, Wandtablet-Verhalten. */
+import { CallHost } from '../ui/Call';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { MODULES, MODULE_LOOK, MODULE_ORDER, bottomBar, fullOrder, type ModuleKey } from '@shared/settings';
@@ -23,7 +24,7 @@ import { GoalPopupHost } from '../pages/goals/GoalPopupHost';
 import type { Star } from '@shared/types';
 import { scrollPageTop, usePageScroll } from '../lib/scroll';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
-import { reportPosition } from '../lib/geo';
+import { startLiveLocation } from '../lib/geo';
 import { useCertProblem } from '../lib/cert';
 import { clearAllPush, isStandalone, subscribePush } from '../lib/push';
 import { api, errorText } from '../lib/api';
@@ -119,6 +120,7 @@ export function Shell() {
       <NudgeHost />
       <GoalPopupHost />
       {!isWall && <ReceiptScanHost />}
+      {!isWall && me.user && <CallHost />}
       <ScanHost />
       <Celebrations />
       {isWall && <WallHost />}
@@ -411,17 +413,7 @@ function LocationReporter() {
   const q = useApi<{ people: Array<{ userId: string; sharing: boolean }> }>(['location'], '/api/location', { staleTime: 5 * 60_000 });
   const on = !!q.data?.people.find((p) => p.userId === me.user?.id)?.sharing;
   useEffect(() => {
-    if (!on) return;
-    const tick = () => {
-      if (document.visibilityState === 'visible') void reportPosition(150_000).catch(() => undefined);
-    };
-    tick();
-    const t = setInterval(tick, 180_000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', tick);
-    };
+    if (on) return startLiveLocation();
   }, [on]);
   return null;
 }

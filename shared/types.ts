@@ -51,6 +51,8 @@ export interface Me {
   startPage: ModuleKey | null;
   /** was die Person für sich ausgeblendet hat (Schlüssel aus shared/hide.ts) */
   hidden: string[];
+  /** Zwei-Faktor-Anmeldung aktiv (nur persönliche App) */
+  twoFactor: boolean;
   features: Features;
   /** Personen, die am Wandtablet gerade per PIN bestätigt sind */
   elevated: string[];
@@ -255,9 +257,39 @@ export interface Meal {
 
 // ---------------------------------------------------------------- Sterne
 
+/** So lange bleibt der Standort-Verlauf (Route) gespeichert */
+export const ROUTE_DAYS = 14;
+
+/** Aufenthalt an einer Stelle: von `at` bis `until` */
+export interface RoutePoint {
+  lat: number;
+  lon: number;
+  at: string;
+  until: string;
+}
+
+export type CallState = 'ringing' | 'active' | 'ended';
+export type CallEnd = 'hangup' | 'declined' | 'missed' | 'cancelled' | 'lost' | 'elsewhere';
+
+/** Anruf zwischen den beiden Personen. Bild und Ton laufen verschlüsselt von Gerät zu Gerät, der Server vermittelt nur. */
+export interface CallInfo {
+  id: string;
+  from: string;
+  to: string;
+  video: boolean;
+  state: CallState;
+  end: CallEnd | null;
+  /** Rolle dieses Geräts */
+  role: 'caller' | 'callee';
+}
+
 export interface PersonLocation {
   userId: string;
   sharing: boolean;
+  /** Route wird aufgezeichnet */
+  history: boolean;
+  /** sendet auch bei geschlossener App (OwnTracks), zuletzt um … (null = eingerichtet, noch nichts gekommen) */
+  background: { lastAt: string | null } | null;
   /** letzte bekannte Position (nur eigene oder wenn die Person teilt) */
   position: { lat: number; lon: number; accuracy: number | null; battery: number | null; charging: boolean | null; at: string } | null;
 }

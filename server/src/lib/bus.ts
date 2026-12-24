@@ -60,6 +60,23 @@ export function emitTo(userId: string, topics: string[], extra: Record<string, u
   }
 }
 
+/** Nur an die eigenen Geräte der Person (nie ans Wandtablet) – für Anrufe und Standort-Anfragen. Liefert, ob ein Gerät verbunden ist. */
+export function emitPersonal(userId: string, extra: Record<string, unknown>): boolean {
+  seq++;
+  const data = `data: ${JSON.stringify({ t: [], seq, ...extra })}\n\n`;
+  let n = 0;
+  for (const c of clients.values()) {
+    if (c.userId !== userId) continue;
+    try {
+      c.reply.raw.write(data);
+      n++;
+    } catch {
+      clients.delete(c.id);
+    }
+  }
+  return n > 0;
+}
+
 /** Sitzungen sofort trennen (Abmelden, Gerät entfernt). */
 export function dropSession(sessionId: string) {
   for (const c of clients.values()) {

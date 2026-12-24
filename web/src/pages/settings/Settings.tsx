@@ -17,6 +17,7 @@ import { Avatar, Button, Chips, Field, IconButton, Segmented, Sheet, ToggleRow, 
 import { PhotoField } from '../../ui/PhotoField';
 import { ProfileFields, type ProfileDraft } from '../auth/ProfileFields';
 import { PasswordInput, passwordHint } from '../auth/PasswordInput';
+import { TwoFactorRow } from './TwoFactor';
 import { CalendarSettings } from '../calendar/Calendar';
 import { logoutAndClear } from '../../App';
 import { NotifySettings } from './Notify';
@@ -42,7 +43,7 @@ const GROUPS: { key: SectionDef['group']; title: string }[] = [
 ];
 
 const SECTIONS: SectionDef[] = [
-  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, PIN', user: true , group: 'me' },
+  { path: 'profil', title: 'Profil & Sicherheit', icon: 'user', sub: 'Name, Farbe, Startseite, Passwort, Zwei-Faktor, PIN', user: true , group: 'me' },
   { path: 'personen', title: 'Personen', icon: 'users', sub: 'Partner einladen' , group: 'home' },
   { path: 'design', title: 'Aussehen', icon: 'palette', sub: 'Symbole, Hell/Dunkel, Farben, Schrift' , group: 'me' },
   { path: 'ausblenden', title: 'Ausblenden', icon: 'eye-off', sub: 'Was du nicht brauchst – nur für dich', user: true , group: 'me' },
@@ -235,6 +236,7 @@ function Profile() {
           </span>
           <Icon name="chevron-right" size={18} className="muted" />
         </button>
+        <TwoFactorRow />
         <button type="button" className="settings-item" onClick={() => setPin(true)}>
           <span className="settings-ico">
             <Icon name="lock" size={20} />

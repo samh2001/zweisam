@@ -51,6 +51,12 @@ export const sounds = {
   star: () => {
     [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * 0.08, 0.28, 'sine', 0.14));
   },
+  /** Eingehender Anruf */
+  ring: () => {
+    [784, 988, 784, 988, 1175].forEach((f, i) => tone(f, i * 0.16, 0.22, 'sine', 0.22));
+  },
+  /** Freizeichen */
+  dial: () => tone(425, 0, 0.9, 'sine', 0.07),
   /** Stempel */
   stamp: () => {
     tone(140, 0, 0.18, 'square', 0.12);

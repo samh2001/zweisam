@@ -68,6 +68,7 @@ export const HIDE_AREAS: HideArea[] = [
     features: [
       { key: 'chat.draw', label: 'Zeichnen', icon: 'brush' },
       { key: 'chat.voice', label: 'Sprachnachricht', icon: 'mic' },
+      { key: 'chat.call', label: 'Anrufen', icon: 'phone' },
       { key: 'chat.poll', label: 'Abstimmung', icon: 'vote' },
       { key: 'chat.location', label: 'Standort senden', icon: 'map-pin' },
       { key: 'chat.refs', label: 'Aus der App teilen', icon: 'share-chat' },

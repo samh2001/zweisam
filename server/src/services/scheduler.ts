@@ -4,6 +4,7 @@
  * erzeugt keine doppelten Nachrichten oder Buchungen.
  */
 import { config } from '../config';
+import { ROUTE_DAYS } from '@shared/types';
 import { db, nowIso } from '../db/db';
 import { heartbeat, emit } from '../lib/bus';
 import { memberIds, memberName } from '../lib/auth';
@@ -354,6 +355,7 @@ export function cleanup(now = Date.now()) {
   d.prepare(`DELETE FROM deliveries WHERE notification_id IN (${oldNotif})`).run(iso(14), iso(30));
   d.prepare(`DELETE FROM notifications WHERE id IN (${oldNotif})`).run(iso(14), iso(30));
   d.prepare('DELETE FROM scans WHERE at < ?').run(iso(60));
+  d.prepare('DELETE FROM location_points WHERE until < ?').run(iso(ROUTE_DAYS));
   // Endgültig löschen, was seit 30 Tagen im Papierkorb liegt (Wiederherstellen ist dann nicht mehr möglich)
   purgeExpired(now);
   d.prepare("DELETE FROM shopping_items WHERE status = 'done' AND done_at < ?").run(iso(30));

@@ -4,6 +4,7 @@
  * Lange drücken → Reaktionen, Antworten, Kopieren, Anheften, Weitermalen, Bearbeiten, Löschen. Doppeltippen → ❤️,
  * nach rechts wischen → Antworten. Nur in der persönlichen App.
  */
+import { CallButton } from '../../ui/Call';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import type { ChatMessage, ChatRefType, Person } from '@shared/types';
@@ -529,6 +530,7 @@ export default function Chat() {
         sub={partnerTyping ? 'schreibt …' : partner ? 'Chat' : undefined}
         actions={
           <>
+            {partner && <CallButton />}
             {partner && <IconButton icon="pointer" label="Anstupsen" onClick={() => openNudge('nudge')} />}
             <IconButton icon="search" label="Im Chat suchen" onClick={() => setSearch(true)} />
             {partner && <Avatar person={partner} />}

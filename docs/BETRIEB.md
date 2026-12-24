@@ -65,6 +65,8 @@ docker compose exec zweisam node dist/server/cli.js status           # Version, 
 docker compose exec zweisam node dist/server/cli.js backup           # Sicherung jetzt
 docker compose exec -it zweisam node dist/server/cli.js reset-password alex   # Passwort vergessen
 docker compose exec zweisam node dist/server/cli.js reset-pin alex   # PIN entfernen + Sperre aufheben
+docker compose exec zweisam node dist/server/cli.js reset-2fa alex   # Zwei-Faktor aus (Handy und Notfallcodes weg)
+docker compose logs --tail=50 turn                                   # Anruf-Vermittler
 ```
 
 ## 3. Google Kalender (optional)
@@ -181,16 +183,20 @@ jederzeit trennen. Was die KI liest, geht an den jeweiligen Anbieter (Anthropic 
 | OpenAI (ChatGPT) | nur wenn als Belegerkennung gewählt | Belegbild |
 | Push-Dienst des Browsers | wenn Push aktiv | verschlüsselte Mitteilung |
 | Claude / ChatGPT (KI-Assistent) | nur wenn eine Person einen Zugang anlegt und dort nutzt | was die KI für die Person abfragt |
+| OwnTracks (App, nur wenn eingerichtet) | Standort im Hintergrund | geht direkt an den eigenen Server, kein Dritter |
 | WebDAV-Speicher (zweiter Speicher) | nur wenn eingerichtet | jede Sicherungsdatei (Daten beider Personen) |
+
+Anrufe laufen verschlüsselt von Handy zu Handy, notfalls über den eigenen Vermittler (`turn`) – der sieht nur verschlüsselte
+Pakete. Braucht in der Firewall eingehend Port 3478 (UDP und TCP).
 
 Feiertage und Müllkalender berechnet Zweisam selbst; Kalender-Importe (ICS) werden nur von der angegebenen
 Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 173 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 228 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
-- Browser-Abnahme mit 65 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
+- Browser-Abnahme mit 94 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,
   Wandtablet quer/hochkant, PC und Dunkelmodus – auch gegen den fertigen Container
   (`E2E_IMAGE=zweisam:test node e2e/acceptance.mjs`).

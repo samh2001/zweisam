@@ -30,9 +30,13 @@ services:
       PORT: "8080"
       TZ: ${TZ:-Europe/Berlin}
       DATA_DIR: /data
+      # Anruf-Vermittler (Dienst „turn“ unten)
+      TURN_HOST: ${ZWEISAM_DOMAIN}
+      TURN_CONF_DIR: /turn
       LOG_LEVEL: ${LOG_LEVEL:-warn}
     volumes:
       - ./data:/data
+      - turn-conf:/turn
     expose:
       - "8080"
     read_only: true
@@ -45,6 +49,39 @@ services:
     mem_limit: ${ZWEISAM_MEMORY:-768m}
     logging: *logging
     networks: [intern]
+
+  # Anruf-Vermittler: hilft den Handys unterwegs, sich zu finden, und reicht notfalls die verschlüsselten Pakete durch
+  # (mithören kann er nicht). Braucht in der Firewall eingehend Port 3478 (UDP und TCP).
+  turn:
+    image: coturn/coturn:4.19.2
+    restart: unless-stopped
+    depends_on:
+      zweisam:
+        condition: service_healthy
+    # direkt am Netz des Servers: der Vermittler muss seine echte Adresse kennen
+    network_mode: host
+    entrypoint: ["turnserver"]
+    command: ["-c", "/turn/turnserver.conf"]
+    volumes:
+      - type: volume
+        source: turn-conf
+        target: /turn
+        read_only: true
+        volume:
+          nocopy: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/coturn
+      - /var/run
+    cap_drop: [ALL]
+    # nötig, weil das Programm im Abbild diese Berechtigung trägt (startet sonst nicht)
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 96m
+    logging: *logging
 
   caddy:
     image: caddy:2.8.4
@@ -79,3 +116,4 @@ networks:
 
 volumes:
   caddy-config:
+  turn-conf:

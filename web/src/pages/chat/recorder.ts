@@ -1,5 +1,6 @@
-/** Sprachnachricht aufnehmen (MediaRecorder): WebM/Opus bzw. MP4/AAC auf dem iPhone. */
+/** Sprachnachricht aufnehmen (MediaRecorder) und als WAV weitergeben – das spielt jedes Handy ab (lib/voice). */
 import { useEffect, useRef, useState } from 'react';
+import { audioSession, toWav } from '../../lib/voice';
 
 export const MAX_SECONDS = 300;
 
@@ -60,6 +61,7 @@ export function useRecorder() {
     if (state !== 'idle') return;
     setState('starting');
     try {
+      audioSession('play-and-record');
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       stream.current = s;
       const type = pickType();
@@ -73,7 +75,15 @@ export function useRecorder() {
         const cb = done.current;
         done.current = null;
         cleanup();
-        cb?.(blob.size > 0 ? { blob, duration, name: `sprachnachricht.${mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm'}` } : null);
+        audioSession('auto');
+        if (!cb) return;
+        if (!blob.size) return cb(null);
+        const orig = { blob, duration, name: `sprachnachricht.${mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm'}` };
+        // WAV spielt jedes Handy; klappt das Umwandeln nicht, geht die Aufnahme wie sie ist raus
+        void toWav(blob).then(
+          (w) => cb({ blob: w, duration: (w.size - 44) / 32000, name: 'sprachnachricht.wav' }),
+          () => cb(orig),
+        );
       };
       rec.current = r;
       started.current = Date.now();

@@ -59,6 +59,11 @@ export function secretHash(token: string): string {
   return crypto.createHmac('sha256', subKey('tokens')).update(token).digest('base64url');
 }
 
+/** Eigener Schlüssel für den Anruf-Vermittler (TURN) – aus dem Hauptschlüssel abgeleitet, verrät ihn nicht. */
+export function turnSecret(): string {
+  return subKey('turn').toString('hex');
+}
+
 export function randomToken(bytes = 32): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }

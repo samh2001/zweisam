@@ -1,6 +1,12 @@
 /** Symbole (lucide). Gespeichert wird nur der Schlüssel, z. B. 'shopping-cart'. */
 import type { LucideIcon } from 'lucide-react';
 import {
+  Route as RouteIcon,
+  MicOff,
+  VideoOff,
+  PhoneOff,
+  SwitchCamera,
+  ShieldCheck,
   Scale,
   Gavel,
   ArrowUp,
@@ -529,6 +535,12 @@ export const ICONS: Record<string, LucideIcon> = {
   'flashlight': Flashlight,
   'zoom-in': ZoomIn,
   mic: Mic,
+  route: RouteIcon,
+  'mic-off': MicOff,
+  'video-off': VideoOff,
+  'phone-off': PhoneOff,
+  'switch-camera': SwitchCamera,
+  'shield-check': ShieldCheck,
   vote: Vote,
   bot: Bot,
   pointer: Pointer,

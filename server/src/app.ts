@@ -17,6 +17,7 @@ import { tripRoutes } from './routes/trip';
 import { wasteRoutes } from './routes/waste';
 import { mealRoutes } from './routes/meals';
 import { chatRoutes } from './routes/chat';
+import { callRoutes } from './routes/calls';
 import { locationRoutes } from './routes/location';
 import { nudgeRoutes } from './routes/nudges';
 import { ruleRoutes } from './routes/rules';
@@ -124,7 +125,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.idemKey) {
       inflight.delete(req.idemKey);
-      if (reply.statusCode >= 200 && reply.statusCode < 300) {
+      if (reply.statusCode >= 200 && reply.statusCode < 300 && !holdsSecret(req.url)) {
         try {
           db()
             .prepare('INSERT OR IGNORE INTO idempotency (key, status, body, created_at) VALUES (?, ?, ?, ?)')
@@ -176,6 +177,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(notificationRoutes);
   await app.register(chatRoutes);
   await app.register(locationRoutes);
+  await app.register(callRoutes);
   await mcpRoutes(app);
 
   // Oberfläche
@@ -208,6 +210,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   return app;
 }
 
+/** Antworten mit einmalig gezeigten Geheimnissen nie für Wiederholungen speichern (sie stünden sonst im Klartext in der Datenbank) */
+function holdsSecret(url: string): boolean {
+  return /^\/api\/(me\/2fa|location\/sender|ai\/tokens|invites)(\/|\?|$)/.test(url);
+}
+
 function sameHost(origin: string, host: string | undefined): boolean {
   try {
     return !!host && new URL(origin).host === host;
@@ -219,7 +226,7 @@ function sameHost(origin: string, host: string | undefined): boolean {
 /** API-Routen, die ohne Anmeldung erreichbar sein müssen (Einrichtung, Anmeldung, Einladung, Rückrufe externer Dienste). */
 function isPublicApi(method: string, url: string): boolean {
   if (method === 'GET' && ['/api/health', '/api/version', '/api/setup/status', '/api/google/callback', '/api/whatsapp/webhook'].includes(url)) return true;
-  if (method === 'POST' && ['/api/setup', '/api/auth/login', '/api/auth/logout', '/api/whatsapp/webhook'].includes(url)) return true;
+  if (method === 'POST' && ['/api/setup', '/api/auth/login', '/api/auth/logout', '/api/whatsapp/webhook', '/api/location/track'].includes(url)) return true;
   if (method === 'GET' && /^\/api\/invites\/[^/]+$/.test(url)) return true;
   if (method === 'POST' && /^\/api\/invites\/[^/]+\/accept$/.test(url)) return true;
   return false;

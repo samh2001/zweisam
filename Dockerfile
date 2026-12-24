@@ -33,7 +33,8 @@ ENV NODE_ENV=production \
     PORT=8080 \
     HOST=0.0.0.0 \
     TZ=Europe/Berlin
-RUN mkdir -p /data && chown node:node /data
+# /turn: Einstellungen für den Anruf-Vermittler (eigenes Volume, siehe deploy/server)
+RUN mkdir -p /data /turn && chown node:node /data /turn
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

@@ -1,7 +1,8 @@
 /** Eigenen Standort an den Server melden (nur wenn „Standort teilen“ an ist). */
+import { useSyncExternalStore } from 'react';
+import { distanceM } from '@shared/geo';
 import { api } from './api';
-
-let last = 0;
+import { onLive } from './live';
 
 export interface BatteryInfo {
   level: number;
@@ -19,22 +20,52 @@ async function battery(): Promise<BatteryInfo | null> {
   }
 }
 
-export function currentPosition(timeout = 15000): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new Error('Standort wird von diesem Gerät nicht unterstützt'));
-    navigator.geolocation.getCurrentPosition(resolve, (e) => reject(new Error(e.code === 1 ? 'Standortzugriff nicht erlaubt' : 'Standort gerade nicht verfügbar')), {
-      enableHighAccuracy: true,
-      timeout,
-      maximumAge: 30_000,
-    });
-  });
+function fix(o: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((ok, bad) => navigator.geolocation.getCurrentPosition(ok, bad, o));
 }
 
-/** Position holen und senden; minGapMs verhindert zu häufiges Senden */
-export async function reportPosition(minGapMs = 60_000): Promise<boolean> {
-  if (Date.now() - last < minGapMs) return false;
-  last = Date.now();
-  const pos = await currentPosition();
+/** Position holen: erst genau (GPS); klappt das drinnen nicht, die ungefähre über WLAN/Mobilfunk */
+export async function currentPosition(): Promise<GeolocationPosition> {
+  if (!('geolocation' in navigator)) throw new Error('Standort wird von diesem Gerät nicht unterstützt');
+  try {
+    return await fix({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 });
+  } catch (e) {
+    if ((e as GeolocationPositionError).code !== 1) {
+      try {
+        return await fix({ enableHighAccuracy: false, timeout: 15_000, maximumAge: 5 * 60_000 });
+      } catch (e2) {
+        e = e2;
+      }
+    }
+    const denied = (e as GeolocationPositionError).code === 1;
+    setDenied(denied);
+    throw new Error(denied ? 'Standortzugriff nicht erlaubt' : 'Standort gerade nicht verfügbar');
+  }
+}
+
+// ---------------------------------------------------------------- Zugriff verweigert? (für die Standort-Seite)
+let denied = false;
+const subs = new Set<() => void>();
+function setDenied(v: boolean) {
+  if (v === denied) return;
+  denied = v;
+  subs.forEach((f) => f());
+}
+export function useGeoDenied(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => denied,
+  );
+}
+
+// ---------------------------------------------------------------- Senden
+let sent: { lat: number; lon: number; at: number } | null = null;
+let sending = false;
+
+async function sendPos(pos: GeolocationPosition) {
   const b = await battery();
   await api('POST', '/api/location', {
     lat: pos.coords.latitude,
@@ -43,18 +74,64 @@ export async function reportPosition(minGapMs = 60_000): Promise<boolean> {
     battery: b ? Math.round(b.level * 100) / 100 : null,
     charging: b ? b.charging : null,
   });
-  return true;
+  setDenied(false);
+  // erst jetzt merken: ein Fehlversuch darf den nächsten nicht bremsen
+  sent = { lat: pos.coords.latitude, lon: pos.coords.longitude, at: Date.now() };
 }
 
-/** Entfernung in Metern (Haversine) */
-export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const R = 6371000;
-  const toRad = (x: number) => (x * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLon = toRad(b.lon - a.lon);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+/** Position jetzt holen und senden */
+export async function reportPosition(): Promise<void> {
+  await sendPos(await currentPosition());
 }
+
+/** Laufend senden, solange die App sichtbar ist: bei Bewegung alle paar Sekunden, im Stehen jede Minute. Liefert Stopp. */
+export function startLiveLocation(): () => void {
+  if (!('geolocation' in navigator)) return () => undefined;
+  let watch: number | null = null;
+  const quietly = async (f: () => Promise<void>) => {
+    if (sending) return;
+    sending = true;
+    try {
+      await f();
+    } catch {
+      /* nächster Versuch kommt von selbst */
+    } finally {
+      sending = false;
+    }
+  };
+  const onPos = (pos: GeolocationPosition) => {
+    const age = sent ? Date.now() - sent.at : Infinity;
+    const moved = sent ? distanceM(sent, { lat: pos.coords.latitude, lon: pos.coords.longitude }) : Infinity;
+    if (age > 60_000 || (age > 5000 && moved > Math.max(12, Math.min(pos.coords.accuracy / 2, 60)))) void quietly(() => sendPos(pos));
+  };
+  const off = () => {
+    if (watch != null) navigator.geolocation.clearWatch(watch);
+    watch = null;
+  };
+  const on = () => {
+    off();
+    if (document.visibilityState !== 'visible') return;
+    watch = navigator.geolocation.watchPosition(onPos, (e) => setDenied(e.code === 1), { enableHighAccuracy: true, maximumAge: 5000, timeout: 30_000 });
+    if (!sent || Date.now() - sent.at > 15_000) void quietly(reportPosition);
+  };
+  on();
+  // im Stehen meldet das Handy keine Änderung → selbst nachfragen
+  const beat = setInterval(() => {
+    if (document.visibilityState === 'visible' && (!sent || Date.now() - sent.at > 60_000)) void quietly(reportPosition);
+  }, 20_000);
+  const unsub = onLive((e) => {
+    if (e.locPing && (!sent || Date.now() - sent.at > 5000)) void quietly(reportPosition);
+  });
+  document.addEventListener('visibilitychange', on);
+  return () => {
+    off();
+    clearInterval(beat);
+    unsub();
+    document.removeEventListener('visibilitychange', on);
+  };
+}
+
+export { distanceM };
 
 export function fmtDistance(m: number): string {
   if (m < 50) return 'direkt hier';

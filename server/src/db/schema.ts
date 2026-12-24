@@ -784,4 +784,26 @@ export const MIGRATIONS: string[] = [
     UNIQUE (goal_id, period_start)
   );
   `,
+  // 17: Standort-Verlauf (Route) + Sender im Hintergrund (OwnTracks), Zwei-Faktor-Anmeldung
+  `
+  CREATE TABLE location_points (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    accuracy REAL,
+    at TEXT NOT NULL,
+    until TEXT NOT NULL
+  );
+  CREATE INDEX location_points_user_at ON location_points(user_id, at);
+  CREATE TABLE location_senders (
+    user_id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    last_at TEXT
+  );
+  ALTER TABLE users ADD COLUMN totp_secret TEXT;
+  ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN totp_recovery TEXT;
+  `,
 ];

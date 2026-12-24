@@ -3,11 +3,17 @@ import { config } from './config';
 import { closeDb, db } from './db/db';
 import { setupToken, isSetUp } from './routes/auth';
 import { startScheduler, stopScheduler } from './services/scheduler';
+import { writeTurnConf } from './services/turn';
 import { shutdownOcr } from './services/ocr';
 import { flushPartner, flushShopping } from './services/activity';
 
 async function main() {
   db(); // Datenbank öffnen + Migrationen
+  try {
+    writeTurnConf();
+  } catch (e) {
+    console.error(`Anruf-Vermittler: Einstellungen nicht geschrieben (${(e as Error).message})`);
+  }
   const app = await buildApp();
   await app.listen({ port: config.port, host: config.host });
   if (!isSetUp()) {

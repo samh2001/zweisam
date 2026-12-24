@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v7';
+const SHELL = 'zweisam-shell-v8';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -118,11 +118,26 @@ async function showStrong(d) {
     badge: '/badge-96.png',
     lang: 'de',
   };
-  for (let i = 0; i < 3; i++) {
-    if (i) await sleep(1800);
+  // Anruf klingelt länger und hört auf, sobald angenommen/aufgelegt wurde
+  for (let i = 0; i < (d.call ? 9 : 3); i++) {
+    if (i) await sleep(d.call ? 4000 : 1800);
+    if (i && d.call && !(await stillRinging(d.call))) {
+      for (const n of await self.registration.getNotifications({ tag: opts.tag })) n.close();
+      return;
+    }
     // schon weggetippt → nicht erneut melden
     if (i && !(await self.registration.getNotifications({ tag: opts.tag })).length) return;
     await self.registration.showNotification(title, { ...opts, timestamp: Date.now() });
+  }
+}
+
+async function stillRinging(id) {
+  try {
+    const r = await fetch('/api/calls/current', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+    const j = await r.json();
+    return !!j.call && j.call.id === id;
+  } catch {
+    return false;
   }
 }
 

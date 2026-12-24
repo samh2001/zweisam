@@ -56,7 +56,9 @@ export function subscriptionCount(userId: string): number {
 /** Sendet an alle Geräte der Person. Ergebnis: Anzahl erfolgreich angenommener Zustellungen. */
 export async function sendPush(
   userId: string,
-  payload: { title: string; body: string; line?: string; link?: string | null; tag?: string; group?: string; area?: string; areaLink?: string; taskId?: string; strong?: boolean; alert?: boolean },
+  payload: { title: string; body: string; line?: string; link?: string | null; tag?: string; group?: string; area?: string; areaLink?: string; taskId?: string; strong?: boolean; alert?: boolean; call?: string },
+  /** verfällt nach so vielen Sekunden (Anruf: nicht Stunden später klingeln) */
+  ttl = 6 * 3600,
 ): Promise<{ ok: number; failed: number; error: string | null; noDevice?: boolean; retry?: boolean }> {
   init();
   const subs = db().prepare('SELECT * FROM push_subs WHERE user_id = ?').all(userId) as Array<{
@@ -68,7 +70,7 @@ export async function sendPush(
   if (!subs.length) return { ok: 0, failed: 0, error: 'kein Gerät aktiviert', noDevice: true };
   const body = JSON.stringify(payload);
   // alle Geräte gleichzeitig: ein altes Tablet bremst das Handy nicht
-  const res = await Promise.all(subs.map((s) => sendOne(s, body)));
+  const res = await Promise.all(subs.map((s) => sendOne(s, body, ttl)));
   const ok = res.filter((r) => r.ok).length;
   return {
     ok,
@@ -78,11 +80,11 @@ export async function sendPush(
   };
 }
 
-async function sendOne(s: { endpoint: string; p256dh: string; auth: string; fails: number }, body: string): Promise<{ ok: boolean; error?: string; retry?: boolean }> {
+async function sendOne(s: { endpoint: string; p256dh: string; auth: string; fails: number }, body: string, ttl: number): Promise<{ ok: boolean; error?: string; retry?: boolean }> {
   for (let attempt = 0; ; attempt++) {
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
-        TTL: 6 * 3600,
+        TTL: ttl,
         timeout: 8000,
         // sofort zustellen (Android-Energiesparen, iPhone) – sonst kommen Hinweise erst verspätet
         urgency: 'high',

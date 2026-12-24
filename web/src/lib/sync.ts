@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { onTypingEvent } from './typing';
 import { invalidateTopics, qc } from './query';
 import { isHeld } from './hold';
+import { emitLive } from './live';
 import { flushOutbox, setOutboxSavedHandler, outboxEntries } from './outbox';
 
 export type Conn = 'connecting' | 'online' | 'offline';
@@ -101,8 +102,9 @@ function open() {
   es.onmessage = (ev) => {
     lastBeat = Date.now();
     try {
-      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration; typing?: string; active?: boolean };
+      const m = JSON.parse(ev.data) as { t: string[]; reload?: boolean; celebrate?: Celebration; typing?: string; active?: boolean; call?: string; locPing?: boolean };
       if (m.typing) onTypingEvent(m.typing, m.active !== false);
+      if (m.call || m.locPing) emitLive(m);
       if (m.reload) {
         qc.clear();
         window.location.reload();

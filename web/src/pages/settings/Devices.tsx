@@ -5,7 +5,7 @@ import type { Me } from '@shared/types';
 import type { ModuleKey, WallSettings } from '@shared/settings';
 import { MODULES, MODULE_ORDER } from '@shared/settings';
 import { act } from '../../lib/actions';
-import { api, errorText } from '../../lib/api';
+import { ApiError, api, errorText } from '../../lib/api';
 import { qc, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { listCameras } from '../../lib/scanner';
@@ -13,6 +13,7 @@ import { toast, toastError } from '../../lib/toast';
 import { ago, when } from '../../lib/format';
 import { Icon } from '../../ui/icons';
 import { Avatar, Button, Empty, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog, NumInput } from '../../ui/kit';
+import { CodeField } from '../auth/Login';
 import { PasswordInput } from '../auth/PasswordInput';
 
 // ---------------------------------------------------------------- Personen
@@ -231,6 +232,7 @@ function LeaveSheet({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState('');
   const [remove, setRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
   return (
     <Sheet
       open
@@ -245,13 +247,14 @@ function LeaveSheet({ onClose }: { onClose: () => void }) {
           onClick={async () => {
             setBusy(true);
             try {
-              const me = await api<Me>('POST', '/api/wall/leave', { username, password, removeDevice: remove });
+              const me = await api<Me>('POST', '/api/wall/leave', { username, password, removeDevice: remove, ...(code ? { code } : {}) });
               qc.clear();
               localStorage.removeItem('zw.wall');
               qc.setQueryData(['me'], me);
               location.href = '/';
             } catch (e) {
-              toastError(errorText(e));
+              if (e instanceof ApiError && e.code === 'code_required') setCode('');
+              else toastError(errorText(e));
               setBusy(false);
             }
           }}
@@ -266,6 +269,7 @@ function LeaveSheet({ onClose }: { onClose: () => void }) {
       <Field label="Passwort">
         <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
       </Field>
+      {code !== null && <CodeField value={code} onChange={setCode} />}
       <ToggleRow label="Wandtablet-Einstellungen löschen" checked={remove} onChange={setRemove} />
     </Sheet>
   );

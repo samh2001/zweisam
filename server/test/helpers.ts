@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app';
+import { db } from '../src/db/db';
 
 export interface Res<T = any> {
   status: number;
@@ -86,6 +87,8 @@ export async function household(): Promise<Household> {
   await wall.post('/api/auth/login', { username: 'anna', password: PW_A });
   const w = await wall.post('/api/wall/setup', { name: 'Küche' });
   if (w.status !== 200) throw new Error(`Wand: ${JSON.stringify(w.body)}`);
+  // Hinweis „Neue Anmeldung“ vom Einrichten des Wandtablets nicht mitzählen (eigener Test in round17)
+  db().prepare("DELETE FROM notifications WHERE type = 'security'").run();
   return { app, a, b, wall, aId, bId };
 }
 

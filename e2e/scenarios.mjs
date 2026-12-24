@@ -1,4 +1,5 @@
 // Abnahmeszenarien §19 – echte Oberfläche an Handy und Wandtablet.
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,7 +50,7 @@ async function shoppingItems(page) {
 }
 
 export async function runScenarios(c) {
-  const { A, B, W, ids, field, mock, PW_A } = c;
+  const { A, B, W, ids, field, mock, PW_A, PW_B } = c;
 
   console.log('\nEchtzeit & Einkauf');
   await check('Handy → Wand ohne Neuladen (Einkauf)', async () => {
@@ -1828,6 +1829,112 @@ export async function runScenarios(c) {
     assert(r1.status === 200 && r2.status === 409, `Status ${r1.status}/${r2.status}`);
   });
 
+  await check('Videoanruf: klingelt, Bild und Ton in beide Richtungen, gleicher Sicherheitscode, Auflegen beendet beide', async () => {
+    await c.ctxA.grantPermissions(['camera', 'microphone', 'geolocation']);
+    await c.ctxB.grantPermissions(['camera', 'microphone', 'geolocation']);
+    await go(B, '/kalender');
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Anrufen' }).click();
+    await A.getByRole('menuitem', { name: 'Videoanruf' }).click();
+    await B.locator('.call.incoming').waitFor({ timeout: 8000 });
+    assert((await W.locator('.call').count()) === 0, 'Wandtablet klingelt mit');
+    await B.getByRole('button', { name: 'Annehmen' }).click();
+    for (const p of [A, B]) {
+      await p.locator('.call.has-video .call-lock .help-btn').waitFor({ timeout: 20000 });
+      await waitFor(() => p.locator('.call-remote').evaluate((v) => v.videoWidth > 0 && !v.paused && !v.muted && v.srcObject.getAudioTracks().length === 1), { msg: 'kein Bild/Ton' });
+    }
+    await shot(A, 'handy-videoanruf');
+    const codes = [];
+    for (const p of [A, B]) {
+      await p.locator('.call-lock .help-btn').click();
+      codes.push(await p.locator('.help-pop b').innerText());
+      await p.keyboard.press('Escape');
+      await p.mouse.click(190, 320);
+    }
+    assert(/^\d{4} \d{4} \d{4}$/.test(codes[0]) && codes[0] === codes[1], `Codes ${codes}`);
+    await A.getByRole('button', { name: 'Auflegen' }).click();
+    await B.locator('.call').waitFor({ state: 'detached', timeout: 5000 });
+  });
+
+  await check('Sprachnachricht: aufnehmen, beim anderen abspielen – mit Ton, richtiger Länge und Ende', async () => {
+    await go(A, '/chat');
+    await A.getByRole('button', { name: 'Sprachnachricht aufnehmen' }).click();
+    await A.waitForTimeout(2500);
+    await A.getByRole('button', { name: /senden|fertig/i }).first().click();
+    const last = async () => (await api(B, 'GET', '/api/chat')).json.messages.at(-1);
+    await waitFor(async () => (await last()).kind === 'audio', { timeout: 8000, msg: 'nicht gesendet' });
+    const m = await last();
+    assert(m.file?.mime === 'audio/wav', `Format ${m.file?.mime}`);
+    await go(B, '/chat');
+    const v = B.locator('.voice').last();
+    const level = await B.evaluate(async (u) => {
+      const d = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await (await fetch(u)).arrayBuffer());
+      return Math.max(...d.getChannelData(0).map(Math.abs));
+    }, m.file.url ?? `/api/files/${m.fileId ?? m.file.id}`);
+    assert(level > 0.01, `stumm (${level})`);
+    await v.getByRole('button', { name: 'Abspielen' }).click();
+    await v.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 5000 });
+    await v.getByRole('button', { name: 'Abspielen' }).waitFor({ timeout: 8000 });
+  });
+
+  await check('Standort: Bewegung kommt ohne Tippen an, Route zeigt Weg und Halte', async () => {
+    await api(A, 'PUT', '/api/location/sharing', { on: true });
+    await api(A, 'PUT', '/api/location/history', { on: true });
+    await c.ctxA.setGeolocation({ latitude: 52.52, longitude: 13.405, accuracy: 10 });
+    await go(A, '/einkauf');
+    const aId = (await api(A, 'GET', '/api/me')).json.user.id;
+    const lat = async () => (await api(B, 'GET', '/api/location')).json.people.find((p) => p.userId === aId)?.position?.lat;
+    await waitFor(async () => (await lat()) === 52.52, { timeout: 12000, msg: 'erste Position fehlt' });
+    await A.waitForTimeout(5200);
+    await c.ctxA.setGeolocation({ latitude: 52.5235, longitude: 13.41, accuracy: 10 });
+    await waitFor(async () => (await lat()) === 52.5235, { timeout: 12000, msg: 'Bewegung kommt nicht an' });
+    const s = (await api(A, 'POST', '/api/location/sender', {})).json;
+    const now = Math.floor(Date.now() / 1000);
+    for (const [la, m] of [[52.51, 300], [52.51, 270], [52.515, 260], [52.518, 250]]) {
+      const r = await A.request.post(`${new URL(A.url()).origin}/api/location/track`, { headers: { authorization: `Basic ${Buffer.from(`x:${s.password}`).toString('base64')}` }, data: { _type: 'location', lat: la, lon: 13.39, acc: 8, tst: now - m * 60 } });
+      assert(r.status() === 200, `Sender ${r.status()}`);
+    }
+    await go(B, '/standort');
+    await B.getByRole('button', { name: 'Route' }).click();
+    await B.locator('.route-sum').first().waitFor();
+    await waitFor(async () => (await B.locator('.loc-map path.leaflet-interactive').count()) >= 3, { msg: 'keine Route' });
+    await B.waitForTimeout(600);
+    await shot(B, 'handy-route');
+    await api(A, 'PUT', '/api/location/sharing', { on: false });
+  });
+
+  await check('Zwei-Faktor-Anmeldung: einrichten, ohne Code kein Einlass, Notfallcode geht, ausschalten', async () => {
+    await go(B, '/einstellungen/profil');
+    const row = B.locator('.settings-item', { hasText: 'Zwei-Faktor-Anmeldung' });
+    await row.click();
+    await B.locator('.sheet input').fill(PW_B);
+    const [r] = await Promise.all([B.waitForResponse('**/api/me/2fa/start'), B.getByRole('button', { name: 'Weiter' }).click()]);
+    const { secret } = await r.json();
+    await B.locator('.tfa-qr').waitFor();
+    await B.locator('.sheet .code-input').fill(totp(secret));
+    await B.getByRole('button', { name: 'Einschalten' }).click();
+    const rescue = await B.locator('.tfa-codes code').first().innerText();
+    await B.getByRole('button', { name: 'Gespeichert' }).click();
+    const tmp = await c.browser.newContext();
+    const p = await tmp.newPage();
+    await p.goto(new URL(B.url()).origin);
+    await p.getByLabel('Anmeldename').fill('sam');
+    await p.locator('input[type=password]').fill(PW_B);
+    await p.getByRole('button', { name: 'Anmelden' }).click();
+    await p.locator('.code-input').fill('ABCDE-FGHJK');
+    await p.getByRole('button', { name: 'Anmelden' }).click();
+    await p.getByText('Code stimmt nicht').waitFor();
+    assert((await api(p, 'GET', '/api/tasks')).status === 401, 'ohne Code drin');
+    await p.locator('.code-input').fill(rescue);
+    await p.getByRole('button', { name: 'Anmelden' }).click();
+    await waitFor(async () => (await api(p, 'GET', '/api/tasks')).status === 200, { msg: 'Notfallcode geht nicht' });
+    await tmp.close();
+    await row.click();
+    await B.locator('.sheet input').fill(PW_B);
+    await B.getByRole('button', { name: 'Ausschalten' }).click();
+    await waitFor(async () => (await api(B, 'GET', '/api/me')).json.twoFactor === false, { msg: 'nicht ausgeschaltet' });
+  });
+
   await check('Server-Neustart: Wandtablet verbindet sich wieder, Daten vollständig, keine Duplikate', async () => {
     await go(W, '/einkauf');
     await c.stopServer();
@@ -1861,4 +1968,14 @@ export async function runScenarios(c) {
     assert(after.status === 401, `nach Abmelden ${after.status}`);
     await tmp.close();
   });
+}
+
+/** Code wie aus einer Authenticator-App (RFC 6238) */
+function totp(secret) {
+  const bits = [...secret].map((x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(x).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2)));
+  const m = Buffer.alloc(8);
+  m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac('sha1', key).update(m).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
