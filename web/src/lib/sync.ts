@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react';
 import { onTypingEvent } from './typing';
 import { invalidateTopics, qc } from './query';
+import { isHeld } from './hold';
 import { flushOutbox, setOutboxSavedHandler, outboxEntries } from './outbox';
 
 export type Conn = 'connecting' | 'online' | 'offline';
@@ -33,6 +34,12 @@ const subs = new Set<() => void>();
 const celebrateSubs = new Set<(c: Celebration) => void>();
 let lastSeen = Date.now();
 let hiddenAt = 0;
+/** neue Version auf dem Server, Neuladen steht noch aus */
+let reloadDue = false;
+
+function reloadIfFree() {
+  if (reloadDue && !isHeld() && !outboxEntries().length) window.location.reload();
+}
 
 function set(s: Conn) {
   if (s === state) return;
@@ -73,8 +80,9 @@ function open() {
     try {
       const v = JSON.parse((ev as MessageEvent).data).version as string;
       if (serverVersion && v !== serverVersion) {
-        // Neue Version auf dem Server: neu laden, sobald nichts aussteht
-        if (!outboxEntries().length) window.location.reload();
+        // Neue Version auf dem Server: neu laden, sobald nichts aussteht (offene Kamera, Hochladen, Warteschlange)
+        reloadDue = true;
+        reloadIfFree();
       }
       serverVersion = v;
     } catch {
@@ -144,6 +152,7 @@ export function startSync() {
   lastBeat = Date.now();
   watchdog = setInterval(() => {
     const now = Date.now();
+    reloadIfFree();
     // Gerät war im Standby (Timer standen still) → sofort neu verbinden
     const slept = now - lastSeen > 20_000;
     lastSeen = now;

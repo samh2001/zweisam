@@ -5147,6 +5147,9 @@ body.kb-open .chat-compose { padding-bottom: 8px; }
 /* Runde 9: Auswahl mit drei Knöpfen (Verwerfen / Abbrechen / Speichern) */
 .choice-foot { display: flex; gap: 8px; width: 100%; }
 .choice-foot .btn { flex: 1; min-width: 0; padding-inline: 10px; }
+/* nur zwei Knöpfe: lange Beschriftung bekommt eine eigene Zeile, statt abgeschnitten zu werden */
+.choice-foot:has(> .btn:nth-child(2):last-child) { flex-wrap: wrap; }
+.choice-foot > .btn:first-child:nth-last-child(2), .choice-foot > .btn:nth-child(2):last-child { flex: 1 1 auto; min-width: max-content; }
 
 /* Runde 9: Meldungen – eine auf einmal, hell, mit Bereich */
 .toast {
@@ -5689,3 +5692,6 @@ button.ai-token { width: 100%; text-align: left; font: inherit; color: inherit; 
 .has-tabs .ph-tabs { margin-top: 10px; }
 .fin-overview > .fin-period { margin-bottom: 4px; }
 .fin-plan-tabs { margin-bottom: 6px; }
+
+/* Blatt, das ein offenes nahtlos ersetzt */
+.overlay.still, .overlay.still > .sheet { animation: none; }

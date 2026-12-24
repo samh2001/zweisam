@@ -48,7 +48,7 @@ const IMAGE = process.env.E2E_IMAGE;
 if (IMAGE) fs.chownSync(dataDir, 1000, 1000);
 let serverLog = '';
 let server;
-async function startServer() {
+async function startServer(extra = {}) {
   server = IMAGE
     ? spawn(
         'docker',
@@ -60,7 +60,7 @@ async function startServer() {
         ],
         { stdio: ['ignore', 'pipe', 'pipe'] },
       )
-    : spawn(process.execPath, ['dist/server/index.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    : spawn(process.execPath, ['dist/server/index.js'], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => (serverLog += d));
   server.stderr.on('data', (d) => (serverLog += d));
   await waitFor(async () => (await fetch(`${BASE}/api/health`)).ok, { timeout: 15000, msg: 'Server startet nicht' });

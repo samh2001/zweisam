@@ -1549,14 +1549,79 @@ export async function runScenarios(c) {
     await shot(A, 'handy-termin-erledigt');
   });
 
-  await check('Einkauf: Beleg über das Plus fotografieren', async () => {
-    await go(A, '/einkauf');
-    await A.locator('.fab').click();
-    const [chooser] = await Promise.all([A.waitForEvent('filechooser', { timeout: 5000 }), A.getByRole('menuitem', { name: 'Beleg fotografieren' }).click()]);
-    const png = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHklEQVR4nGP8z8DAQApgIkn1qIZRDaMaRjUMKw0ANGQBH2V6OlYAAAAASUVORK5CYII=';
-    await chooser.setFiles({ name: 'beleg.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-    await A.locator('.sheet').last().getByText(/Beleg/).first().waitFor({ timeout: 15000 });
+  await check('Beleg einscannen: Start-Plus statt Notiz, Fenster sofort, Schließen fragt (Hintergrund / Abbrechen)', async () => {
+    // Beleg malen, den die lokale Erkennung lesen kann
+    const paint = (store, sum) =>
+      A.evaluate(
+        ([store, sum, d]) => {
+          const cv = document.createElement('canvas');
+          cv.width = 900;
+          cv.height = 1100;
+          const x = cv.getContext('2d');
+          x.fillStyle = '#fff';
+          x.fillRect(0, 0, 900, 1100);
+          x.fillStyle = '#000';
+          x.font = '42px monospace';
+          [store, 'Musterstr. 1', '', `Datum: ${d}`, '', 'Brot        2,49 A', `Waren      ${sum} A`, '', `SUMME EUR  ${sum}`].forEach((t, i) => x.fillText(t, 70, 110 + i * 90));
+          return cv.toDataURL('image/png').split(',')[1];
+        },
+        [store, sum, isoToday().split('-').reverse().join('.')],
+      );
+    const photo = async (b64) => ({ name: 'beleg.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+    const pickFrom = async (path, label) => {
+      await go(A, path);
+      await A.locator('.fab').click();
+      if (path === '/') {
+        await A.locator('.fab-menu').waitFor();
+        assert((await A.getByRole('menuitem', { name: 'Notiz', exact: true }).count()) === 0, 'Notiz noch im Start-Plus');
+        await A.waitForTimeout(400);
+        await shot(A, 'handy-start-plus');
+      }
+      const [ch] = await Promise.all([A.waitForEvent('filechooser', { timeout: 5000 }), A.getByRole('menuitem', { name: label }).click()]);
+      return ch;
+    };
+    const receipts = async () => (await api(A, 'GET', '/api/finance/receipts')).json;
+    const n0 = (await receipts()).length;
+    const sheet = A.locator('.sheet', { hasText: 'Beleg prüfen' });
+    const close = async (choice) => {
+      await sheet.getByRole('button', { name: 'Schließen' }).click();
+      await A.getByText('Beleg noch nicht gebucht').waitFor({ timeout: 3000 });
+      await A.waitForTimeout(300);
+      await shot(A, 'handy-beleg-schliessen');
+      await A.getByRole('button', { name: choice }).click();
+      await sheet.waitFor({ state: 'detached', timeout: 5000 });
+    };
+
+    // vom Start: Fenster sofort da, noch während des Hochladens zu → im Hintergrund gebucht
+    const one = await photo(await paint('REWE Markt', '43,21'));
+    await A.route('**/api/files', async (r) => (await new Promise((f) => setTimeout(f, 4000)), r.continue()));
+    let ch = await pickFrom('/', 'Beleg einscannen');
+    await ch.setFiles(one);
+    await sheet.getByText('Wird hochgeladen').waitFor({ timeout: 1400 });
+    await close('Im Hintergrund hinzufügen');
+    await waitFor(async () => (await api(A, 'GET', '/api/finance/tx')).json.some((t) => t.amount === 4321 && t.receiptId), { timeout: 60000, msg: 'nicht im Hintergrund gebucht' });
+    await A.unroute('**/api/files');
+
+    // vom Einkauf: abbrechen → Beleg weg
+    ch = await pickFrom('/einkauf', 'Beleg fotografieren');
+    await ch.setFiles(await photo(await paint('EDEKA', '55,66')));
+    await sheet.getByRole('button', { name: 'Löschen' }).waitFor({ timeout: 10000 });
     await shot(A, 'handy-einkauf-beleg');
+    await close('Abbrechen');
+    await waitFor(async () => (await receipts()).length === n0 + 1, { msg: 'abgebrochener Beleg noch da' });
+
+    // Server-Update, während die Kamera offen ist → Seite lädt nicht neu, Fenster kommt trotzdem
+    ch = await pickFrom('/finanzen', 'Beleg fotografieren');
+    await A.evaluate(() => (window.__vorher = true));
+    await c.stopServer();
+    await c.startServer({ APP_VERSION: '9.9.9' });
+    await A.waitForTimeout(6000);
+    assert(await A.evaluate(() => window.__vorher === true), 'Seite beim Fotografieren neu geladen');
+    await ch.setFiles(await photo(await paint('ALDI', '77,88')));
+    await sheet.getByRole('button', { name: 'Löschen' }).waitFor({ timeout: 10000 });
+    await close('Abbrechen');
+    // danach wird das Neuladen nachgeholt
+    await waitFor(async () => !(await A.evaluate(() => window.__vorher === true).catch(() => true)), { timeout: 15000, msg: 'Neuladen nach dem Beleg nicht nachgeholt' });
   });
 
   await check('Finanzen: Monatsbudget festlegen, Karte zeigt, was übrig ist', async () => {

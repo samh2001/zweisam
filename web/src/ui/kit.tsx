@@ -79,6 +79,7 @@ export function Sheet({
   actions,
   dismissable = true,
   ownClose,
+  still,
 }: {
   open: boolean;
   onClose: () => void;
@@ -92,6 +93,8 @@ export function Sheet({
   dismissable?: boolean;
   /** „Schließen“ sitzt im eigenen Kopf (`head`), z. B. im Schritt-Assistenten neben dem Titel */
   ownClose?: boolean;
+  /** ohne Einblenden (ersetzt nahtlos ein schon offenes Blatt) */
+  still?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -128,7 +131,7 @@ export function Sheet({
   if (!open) return null;
   return createPortal(
     <div
-      className="overlay"
+      className={`overlay${still ? ' still' : ''}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && dismissable) onClose();
       }}

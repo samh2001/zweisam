@@ -33,6 +33,8 @@ export interface ActOptions {
   undo?: () => void;
   /** Fehler nicht als Meldung zeigen (Aufrufer kümmert sich) */
   silent?: boolean;
+  /** längeres Zeitlimit für langsame Aufrufe (z. B. Belegerkennung) */
+  timeoutMs?: number;
 }
 
 export type ActResult<T> = { ok: true; data: T; queued?: false } | { ok: false; queued: true } | { ok: false; queued?: false; error: unknown };
@@ -42,7 +44,7 @@ export async function act<T = unknown>(method: string, url: string, body: unknow
   const acting = currentActing();
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const data = await api<T>(method, url, body, { idem, acting: attempt ? currentActing() : acting });
+      const data = await api<T>(method, url, body, { idem, acting: attempt ? currentActing() : acting, timeoutMs: o.timeoutMs });
       invalidateTopics(o.topics);
       if (o.ok) toast(o.ok, { area: areaOfTopics(o.topics) ?? undefined, action: o.undo ? { label: 'Rückgängig', run: o.undo } : undefined });
       return { ok: true, data };

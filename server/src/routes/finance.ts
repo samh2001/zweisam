@@ -483,6 +483,80 @@ function insertTx(
   return getTx(id)!;
 }
 
+// ---------------------------------------------------------------- Belege erkennen / im Hintergrund buchen
+
+/** laufende Erkennungen je Beleg – Fenster und Hintergrund teilen sich eine */
+const ocrRuns = new Map<string, Promise<ReceiptRow>>();
+function runOcr(r: ReceiptRow, engine: 'local' | 'claude' | 'openai', log: FastifyRequest['log']): Promise<ReceiptRow> {
+  const key = `${r.id}|${engine}`;
+  const cur = ocrRuns.get(key);
+  if (cur) return cur;
+  const run = (async () => {
+    const f = fileInfo(r.file_id);
+    const buf = readFileBuf(r.file_id);
+    if (!f || !buf) throw badRequest('Datei fehlt', 'file_missing');
+    let ocr: ReceiptOcr;
+    try {
+      ocr = await recognizeReceipt(buf, f.mime, engine);
+    } catch (e) {
+      if (e instanceof OcrError) throw badRequest(e.message, 'ocr_failed');
+      log.error({ err: e }, 'Belegerkennung fehlgeschlagen');
+      throw badRequest('Erkennung fehlgeschlagen – bitte Werte von Hand eintragen', 'ocr_failed');
+    }
+    db()
+      .prepare("UPDATE fin_receipts SET ocr = ?, merchant = ?, date = ?, total = ?, status = CASE status WHEN 'booked' THEN 'booked' ELSE 'recognized' END WHERE id = ?")
+      .run(JSON.stringify(ocr), ocr.merchant.value, ocr.date.value, ocr.total.value, r.id);
+    emit(['finance']);
+    return db().prepare('SELECT * FROM fin_receipts WHERE id = ?').get(r.id) as ReceiptRow;
+  })().finally(() => ocrRuns.delete(key));
+  ocrRuns.set(key, run);
+  return run;
+}
+
+async function autoBook(id: string, who: string, typed: { merchant?: string | null; date?: string; total?: number }, req: FastifyRequest) {
+  const load = () => db().prepare('SELECT * FROM fin_receipts WHERE id = ? AND deleted_at IS NULL').get(id) as ReceiptRow | undefined;
+  let r = load();
+  if (!r) return;
+  const engine = getHousehold().receipts.engine;
+  if (!r.ocr && !typed.total && engine !== 'off') r = await runOcr(r, engine, req.log).catch(() => r);
+  // während der Erkennung gelöscht oder von Hand gebucht?
+  r = load();
+  if (!r || r.status === 'booked') return;
+  const ocr = json<ReceiptOcr | null>(r.ocr, null);
+  const total = typed.total ?? (ocr && (ocr.total.confidence !== 'low' || ocr.totalClear) ? ocr.total.value : null);
+  const merchant = (typed.merchant ?? r.merchant)?.trim() || null;
+  const date = typed.date ?? (ocr && ocr.date.confidence !== 'low' ? ocr.date.value : null) ?? todayIn(householdTz());
+  const tell = (title: string, body: string, link: string) => {
+    notify({ userId: who, type: 'finance', title, body, reduced: { title, body: 'In der App ansehen' }, link, dedupe: `receipt:${id}:${Date.now()}` });
+    emit(['finance', 'notifications']);
+  };
+  const check = (why: string) => tell('Beleg bitte prüfen', why, `/finanzen/belege?beleg=${id}`);
+  if (!total) return check(`${merchant ?? 'Neuer Beleg'}: Summe nicht sicher erkannt`);
+  const dup =
+    receiptDto(r).duplicateOf ||
+    db()
+      .prepare("SELECT 1 FROM fin_tx WHERE deleted_at IS NULL AND status = 'active' AND kind = 'expense' AND amount = ? AND date BETWEEN ? AND ?")
+      .get(total, addDays(date, -1), addDays(date, 1));
+  if (dup) return check(`${merchant ?? 'Beleg'} ${formatMoney(total)}: vielleicht schon gebucht`);
+  // Kategorie wie beim letzten Mal in diesem Laden
+  const last = merchant
+    ? (db()
+        .prepare(
+          `SELECT t.category_id AS c FROM fin_tx t JOIN fin_categories k ON k.id = t.category_id AND k.active = 1
+           WHERE t.deleted_at IS NULL AND t.kind = 'expense' AND t.visibility = 'shared' AND lower(t.merchant) = lower(?) ORDER BY t.created_at DESC LIMIT 1`,
+        )
+        .get(merchant) as { c: string } | undefined)
+    : undefined;
+  const row = tx(() => {
+    const t = insertTx({ kind: 'expense', date, amount: total, description: merchant ?? 'Einkauf', merchant, payer: who, receiptId: id, categoryId: last?.c ?? null, visibility: 'shared' }, who);
+    logActivity(req, 'finance', t.id, 'create', `Beleg gebucht: ${t.description} ${formatMoney(t.amount)}`);
+    return t;
+  })();
+  checkBudget(row.category_id, row.date);
+  partnerDid(who, 'money', `${row.description} ${formatMoney(row.amount)}`);
+  tell('Beleg gebucht', `${row.description} ${formatMoney(row.amount)}${!typed.total && ocr?.total.confidence === 'low' ? ' – bitte kurz gegenprüfen' : ''}`, `/finanzen/buchungen?b=${row.id}`);
+}
+
 function defaultDescription(b: TxBody): string {
   if (b.kind === 'settlement') return 'Ausgleich';
   if (b.kind === 'refund') return 'Erstattung';
@@ -1165,23 +1239,25 @@ export async function financeRoutes(app: FastifyInstance) {
     if (engine === 'claude' && !integrations().anthropic.apiKey) throw unavailable('Für Claude ist kein Schlüssel hinterlegt', 'ocr_unavailable');
     if (engine === 'openai' && !integrations().openai.apiKey) throw unavailable('Für ChatGPT ist kein Schlüssel hinterlegt', 'ocr_unavailable');
     if (engine === 'local' && !localOcrAvailable()) throw unavailable('Lokale Texterkennung ist nicht verfügbar', 'ocr_unavailable');
-    const f = fileInfo(r.file_id);
-    const buf = readFileBuf(r.file_id);
-    if (!f || !buf) throw badRequest('Datei fehlt', 'file_missing');
-    let ocr: ReceiptOcr;
-    try {
-      ocr = await recognizeReceipt(buf, f.mime, engine);
-    } catch (e) {
-      if (e instanceof OcrError) throw badRequest(e.message, 'ocr_failed');
-      req.log.error({ err: e }, 'Belegerkennung fehlgeschlagen');
-      throw badRequest('Erkennung fehlgeschlagen – bitte Werte von Hand eintragen', 'ocr_failed');
-    }
-    const cur = db().prepare('SELECT status FROM fin_receipts WHERE id = ?').get(id) as { status: string };
-    db()
-      .prepare('UPDATE fin_receipts SET ocr = ?, merchant = ?, date = ?, total = ?, status = ? WHERE id = ?')
-      .run(JSON.stringify(ocr), ocr.merchant.value, ocr.date.value, ocr.total.value, cur.status === 'booked' ? 'booked' : 'recognized', id);
-    emit(['finance']);
-    return receiptDto(db().prepare('SELECT * FROM fin_receipts WHERE id = ?').get(id) as ReceiptRow);
+    return receiptDto(await runOcr(r, engine, req.log));
+  });
+
+  /**
+   * Beleg-Fenster geschlossen → im Hintergrund fertig machen: erkennen, buchen, Bescheid geben. Antwortet sofort.
+   * Gebucht wird nur, wenn die Summe sicher gelesen (oder eingetippt) ist und keine Doppelbuchung droht – sonst bleibt der Beleg unter „Zu prüfen“.
+   */
+  app.post('/api/finance/receipts/:id/auto', async (req) => {
+    const who = finAccess(req) ?? actor(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(
+      z.object({ merchant: z.string().trim().max(120).nullable().optional(), date: zDate.optional(), total: z.number().int().min(1).max(100_000_000).optional() }),
+      req.body ?? {},
+    );
+    if (!who) throw forbidden('Bitte Person auswählen', 'person_required');
+    const r = db().prepare('SELECT * FROM fin_receipts WHERE id = ? AND deleted_at IS NULL').get(id) as ReceiptRow | undefined;
+    if (!r) throw notFound();
+    if (r.status !== 'booked') void autoBook(id, who, b, req).catch((e) => req.log.error({ err: e }, 'Beleg im Hintergrund fehlgeschlagen'));
+    return { ok: true };
   });
 
   /** Mögliche Doppelbuchung: gleiche Summe, Datum ±1 Tag (und ggf. gleicher Händler). */

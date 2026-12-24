@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 215 Servertests
+npx vitest run                      # 219 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -294,6 +294,12 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Aufgaben. Widget-Option `who` (`widgetWho`). Monat: „+n“ unten mittig, `fillGaps` lässt verdeckte Balken an freien Tagen nachrücken.
    Verknüpfte Aufgaben zeigen „Erledigt von …“ (`ChatRef.done`). Ziel-Popup 3 s gesperrt (`HOLD_MS`). Dateinamen nie nur in
    Groß-/Kleinschreibung unterscheiden (Smoke/smoke bricht auf Mac/Windows).
+9zz. **Beleg einscannen:** immer über `scanReceipt()` (`ui/ReceiptScan.tsx`, Host im Rahmen), nie eigene Datei-Felder je Seite – Foto und Fenster
+   überstehen so Seitenwechsel. Fenster kommt sofort (`ReceiptScanSheet`), lädt mit Wiederholung hoch. Schließen fragt: Abbrechen (Beleg
+   gelöscht) / Im Hintergrund hinzufügen (`POST …/receipts/:id/auto`, `autoBook`): bucht nur bei klar gelesener (`totalClear`) oder eingetippter
+   Summe und ohne mögliche Doppelbuchung, sonst bleibt der Beleg unter „Zu prüfen“ + Mitteilung. `runOcr` teilt laufende Erkennungen.
+   **`lib/hold.ts`:** `hold()`/`release()` schiebt das automatische Neuladen nach einem Server-Update auf (Kamera offen, Hochladen) –
+   nutzen, wo ein Neuladen Eingaben vernichten würde. Start-Plus: „Beleg einscannen“ statt „Notiz“ (Notiz nur noch am Wandtablet).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

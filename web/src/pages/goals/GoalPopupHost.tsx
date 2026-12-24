@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { GoalPopup } from '@shared/types';
 import { progressText } from '@shared/goals';
+import { isHeld } from '../../lib/hold';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { today } from '../../lib/format';
@@ -68,7 +69,7 @@ export function GoalPopupHost() {
       const seen = readSeen(key);
       if (!list.length || !due(mode, seen)) return;
       // schon etwas offen (Blatt, Anstupser, Feier) → diesmal nicht
-      if (document.querySelector('.overlay, .nudge-pop, .celebrate-pop, .celebrate') || document.visibilityState !== 'visible') return;
+      if (document.querySelector('.overlay, .nudge-pop, .celebrate-pop, .celebrate') || document.visibilityState !== 'visible' || isHeld()) return;
       setIdx((list.findIndex((g) => g.id === seen?.last) + 1) % list.length);
     }, 700);
     return () => clearTimeout(t);

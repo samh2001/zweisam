@@ -18,6 +18,7 @@ import { Avatar, Button, ConfirmHost, IconButton, Sheet, Toasts } from '../ui/ki
 import { ScanHost } from './ScanHost';
 import { CompleteHost } from '../pages/tasks/Complete';
 import { NudgeHost } from '../ui/Nudge';
+import { ReceiptScanHost } from '../ui/ReceiptScan';
 import { GoalPopupHost } from '../pages/goals/GoalPopupHost';
 import type { Star } from '@shared/types';
 import { scrollPageTop, usePageScroll } from '../lib/scroll';
@@ -117,6 +118,7 @@ export function Shell() {
       <CompleteHost />
       <NudgeHost />
       <GoalPopupHost />
+      {!isWall && <ReceiptScanHost />}
       <ScanHost />
       <Celebrations />
       {isWall && <WallHost />}

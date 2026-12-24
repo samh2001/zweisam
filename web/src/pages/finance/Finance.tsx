@@ -9,15 +9,16 @@ import { api, errorText } from '../../lib/api';
 import { toastError } from '../../lib/toast';
 import { useSession } from '../../lib/session';
 import { money } from '../../lib/format';
-import { PageHead } from '../../shell/Shell';
+import { PageHead, useModules } from '../../shell/Shell';
 import { OfficeHub } from '../office/Office';
 import { useHidden } from '../../lib/hidden';
 import { Icon } from '../../ui/icons';
 import { Button, Chips, Empty, ErrorBox, Field, Segmented, Sheet, Skeleton } from '../../ui/kit';
 import { KIND_LABEL, useCategories, useTxList, useFinVisible } from './fin';
 import { TxRow, TxSheet, type TxPreset } from './TxSheet';
-import { ReceiptSheet, Receipts, useReceiptUpload } from './Receipts';
+import { Receipts } from './Receipts';
 import { Fab } from '../../ui/Fab';
+import { scanReceipt, useCanScanReceipt } from '../../ui/ReceiptScan';
 import { Budgets, Goals, RecurringList } from './Plan';
 import { FinOverview } from './Overview';
 import { FinHead } from './Head';
@@ -67,23 +68,18 @@ export default function Finance() {
 /** Plus unten rechts: Ausgabe, Einnahme oder Beleg fotografieren */
 function FinFab() {
   const [preset, setPreset] = useState<TxPreset | null>(null);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const cam = useRef<HTMLInputElement>(null);
-  const { upload } = useReceiptUpload(setReceipt);
-  const hidden = useHidden();
+  const canScan = useCanScanReceipt(useModules());
   return (
     <>
       <Fab
         label="Buchen"
         actions={[
-          { label: 'Beleg fotografieren', icon: 'camera', onClick: () => cam.current?.click(), hidden: hidden('finance.receipts') },
+          { label: 'Beleg fotografieren', icon: 'camera', onClick: () => scanReceipt(), hidden: !canScan },
           { label: 'Einnahme', icon: 'plus', onClick: () => setPreset({ kind: 'income' }) },
           { label: 'Ausgabe', icon: 'minus', onClick: () => setPreset({ kind: 'expense' }) },
         ]}
       />
-      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
       {preset && <TxSheet preset={preset} onClose={() => setPreset(null)} />}
-      {receipt && <ReceiptSheet receipt={receipt} onClose={() => setReceipt(null)} />}
     </>
   );
 }

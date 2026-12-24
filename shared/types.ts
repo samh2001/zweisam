@@ -531,6 +531,8 @@ export interface ReceiptOcr {
   merchant: OcrValue<string>;
   date: OcrValue<DateStr>;
   total: OcrValue<Cents>;
+  /** Summenzeile klar gelesen, auch wenn die einzelnen Positionen nicht aufgehen (reicht zum Buchen im Hintergrund) */
+  totalClear?: boolean;
   items: Array<{ name: string; amount: Cents; qty: number | null; kind: TxItem['kind']; uncertain: boolean }>;
   warnings: string[];
   rawText?: string;

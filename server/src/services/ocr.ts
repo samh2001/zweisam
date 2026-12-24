@@ -288,6 +288,7 @@ export function parseReceiptText(text: string, engine: ReceiptOcr['engine'], qua
     merchant: { value: merchant.value, confidence: merchant.sure && quality >= 60 ? 'high' : 'low' },
     date: { value: date.value, confidence: date.sure && quality >= 60 ? 'high' : 'low' },
     total: { value: total, confidence: totalSure && (items.length === 0 || sum === total) ? 'high' : 'low' },
+    totalClear: total !== null && totalSure,
     items,
     warnings,
     rawText: text.slice(0, 20000),

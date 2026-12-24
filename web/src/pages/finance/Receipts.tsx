@@ -1,78 +1,32 @@
-/** Belege: fotografieren/hochladen, erkennen lassen, prüfen (unsichere Werte markiert), buchen. Nichts wird ungeprüft gebucht. */
+/** Belege: fotografieren/hochladen, erkennen lassen, prüfen (unsichere Werte markiert), buchen. Ungeprüft gebucht wird nur auf Wunsch („Im Hintergrund hinzufügen“). */
 import { useEffect, useRef, useState } from 'react';
 import type { Receipt, Tx } from '@shared/types';
 import { type Cents, type TxItem } from '@shared/money';
 import { fmtDate } from '@shared/dates';
 import { act } from '../../lib/actions';
-import { errorText, fileUrl, shrinkImage, uploadFile, uuid } from '../../lib/api';
+import { fileUrl, uuid } from '../../lib/api';
+import { useOpenParam } from '../../lib/deeplink';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { ago, money, today } from '../../lib/format';
-import { toastError } from '../../lib/toast';
 import { Icon } from '../../ui/icons';
+import { scanReceipt } from '../../ui/ReceiptScan';
 import { Button, Empty, Field, MoneyInput, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
 import { useReceipts } from './fin';
 import { TxSheet, type TxPreset } from './TxSheet';
 
-/** Beleg hochladen und gleich öffnen */
-export function useReceiptUpload(onUploaded: (r: Receipt) => void) {
-  const [busy, setBusy] = useState(false);
-  /** true = hochgeladen */
-  const upload = async (f: File | undefined): Promise<boolean> => {
-    if (!f) return false;
-    setBusy(true);
-    try {
-      const blob = f.type.startsWith('image/') ? await shrinkImage(f, 2400, 0.9) : f;
-      const up = await uploadFile(blob, f.name, { private: true });
-      const r = await act<Receipt>('POST', '/api/finance/receipts', { id: uuid(), fileId: up.id }, { topics: ['finance'], label: 'Beleg hochladen' });
-      if (r.ok) onUploaded(r.data);
-      return r.ok;
-    } catch (e) {
-      toastError(errorText(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, upload };
-}
-
-/** Von außerhalb der Finanzen (z. B. Einkauf): fotografierten Beleg hochladen, dann der übliche Beleg-Bogen */
-export function ReceiptFlow({ file, onClose }: { file: File; onClose: () => void }) {
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const { upload } = useReceiptUpload(setReceipt);
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void upload(file).then((ok) => !ok && onClose());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  if (receipt) return <ReceiptSheet receipt={receipt} onClose={onClose} />;
-  return (
-    <Sheet open onClose={onClose} title="Beleg">
-      <Skeleton rows={4} />
-    </Sheet>
-  );
-}
-
-/** Beleg als Datei/PDF hochladen (Fotografieren läuft über das Plus unten rechts) */
-export function ReceiptFileButton({ onUploaded }: { onUploaded: (r: Receipt) => void }) {
-  const file = useRef<HTMLInputElement>(null);
-  const { busy, upload } = useReceiptUpload(onUploaded);
-  return (
-    <>
-      <Button icon="upload" loading={busy} onClick={() => file.current?.click()}>
-        Datei / PDF
-      </Button>
-      <input ref={file} type="file" accept="image/*,application/pdf" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
-    </>
-  );
+/** Was im Prüfen-Fenster von Hand eingetragen wurde */
+export interface ReceiptTyped {
+  merchant?: string | null;
+  date?: string;
+  total?: Cents;
 }
 
 export function Receipts() {
   const q = useReceipts();
+  const { isWall } = useSession();
   const [open, setOpen] = useState<Receipt | null>(null);
+  useOpenParam('beleg', q.isFetching ? undefined : q.data, setOpen);
   const year = today().slice(0, 4);
   const list = q.data ?? [];
   const pending = list.filter((r) => r.status !== 'booked');
@@ -80,7 +34,11 @@ export function Receipts() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="row wrap">
-        <ReceiptFileButton onUploaded={setOpen} />
+        {!isWall && (
+          <Button icon="upload" onClick={() => scanReceipt('file')}>
+            Datei / PDF
+          </Button>
+        )}
         <span className="spacer" />
         {booked.length > 0 && (
           <a className="btn ghost small" href={`/api/finance/receipts.zip?from=${year}-01-01&to=${year}-12-31`} download>
@@ -133,7 +91,8 @@ function ReceiptTile({ r, onOpen }: { r: Receipt; onOpen: (r: Receipt) => void }
   );
 }
 
-export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
+/** `onLeave`: frisch eingescannt – Schließen ohne Buchen fragt erst nach (mit dem, was schon eingetippt ist) */
+export function ReceiptSheet({ receipt, onClose, onLeave }: { receipt: Receipt; onClose: () => void; onLeave?: (typed: ReceiptTyped) => void }) {
   const { me } = useSession();
   const engine = me.household.receipts.engine;
   const live = useReceipts().data?.find((r) => r.id === receipt.id) ?? receipt;
@@ -142,6 +101,8 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
   const [date, setDate] = useState<string>(live.date ?? today());
   const [total, setTotal] = useState<Cents | null>(live.total);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
   const [useItems, setUseItems] = useState(false);
   const [book, setBook] = useState<TxPreset | null>(null);
   const started = useRef(false);
@@ -149,13 +110,15 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
 
   const recognize = async (force = false, eng?: 'claude' | 'openai') => {
     setRecognizing(true);
-    const r = await act<Receipt>('POST', `/api/finance/receipts/${live.id}/recognize`, { force, engine: eng }, { topics: ['finance'], label: 'Beleg erkennen', silent: false });
+    const r = await act<Receipt>('POST', `/api/finance/receipts/${live.id}/recognize`, { force, engine: eng }, { topics: ['finance'], label: 'Beleg erkennen', timeoutMs: 180_000 });
     setRecognizing(false);
     if (r.ok) {
-      setMerchant(r.data.merchant ?? merchant);
-      if (r.data.date) setDate(r.data.date);
-      if (r.data.total !== null) setTotal(r.data.total);
-      setTouched({});
+      // inzwischen selbst Eingetipptes nicht überschreiben (außer „Neu erkennen“)
+      const mine = force ? {} : touchedRef.current;
+      if (r.data.merchant && !mine.merchant) setMerchant(r.data.merchant);
+      if (r.data.date && !mine.date) setDate(r.data.date);
+      if (r.data.total !== null && !mine.total) setTotal(r.data.total);
+      if (force) setTouched({});
     }
   };
   useEffect(() => {
@@ -180,13 +143,20 @@ export function ReceiptSheet({ receipt, onClose }: { receipt: Receipt; onClose: 
     if (r.ok) onClose();
   };
 
-  if (book) return <TxSheet preset={book} onClose={onClose} />;
+  // Buchung ohne Speichern verlassen → zurück zum Beleg
+  if (book) return <TxSheet preset={book} onSaved={onClose} onClose={() => (onLeave ? setBook(null) : onClose())} />;
+
+  const leave = () => {
+    if (!onLeave || live.status === 'booked') return onClose();
+    onLeave({ merchant: touched.merchant ? merchant : undefined, date: touched.date && date ? date : undefined, total: touched.total && total ? total : undefined });
+  };
 
   return (
     <Sheet
       open
       wide
-      onClose={onClose}
+      still={!!onLeave}
+      onClose={leave}
       title={live.status === 'booked' ? 'Beleg (gebucht)' : 'Beleg prüfen'}
       footer={
         <div className="row" style={{ width: '100%' }}>

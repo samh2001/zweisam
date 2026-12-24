@@ -75,7 +75,7 @@ function initialSplit(members: string[], fin: { defaultSplit: 'equal' | 'percent
   return { mode: 'equal', jointWeights: fin.jointWeights ?? undefined, percent: Object.fromEntries(members.map((m) => [m, Math.round(100 / Math.max(1, members.length))])) };
 }
 
-export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; onClose: () => void }) {
+export function TxSheet({ tx, preset, onClose, onSaved }: { tx?: Tx; preset?: TxPreset; onClose: () => void; onSaved?: () => void }) {
   const { me, members, acting, isWall } = useSession();
   const ids = members.map((m) => m.id);
   const cats = useCategories();
@@ -143,7 +143,7 @@ export function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; o
           { topics: ['finance'], label: KIND_LABEL[kind], ok: `${KIND_LABEL[kind]} gespeichert`, queue: true },
         );
     setBusy(false);
-    if (r.ok || ('queued' in r && r.queued)) onClose();
+    if (r.ok || ('queued' in r && r.queued)) (onSaved ?? onClose)();
   };
 
   const cur = detail.data?.tx ?? tx;
