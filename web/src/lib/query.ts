@@ -68,6 +68,8 @@ export function makePersister() {
 
 export function shouldPersist(key: readonly unknown[], wall: boolean): boolean {
   const first = String(key[0]);
+  // Spicy bleibt nie auf dem Gerät liegen – auch nicht verschlüsselt
+  if (first === 'spicy') return false;
   if (wall && SENSITIVE.includes(first)) return false;
   return !['me-check', 'scan-test'].includes(first);
 }

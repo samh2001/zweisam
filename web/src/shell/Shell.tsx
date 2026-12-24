@@ -41,7 +41,7 @@ export function useModules(): ModuleKey[] {
   return useMemo(() => {
     return fullOrder(me.household.nav.order).filter((k) => {
       // Chat ist privat zwischen den beiden – nie am Wandtablet
-      if ((k === 'chat' || k === 'location') && isWall) return false;
+      if ((k === 'chat' || k === 'location' || k === 'spicy') && isWall) return false;
       // Finanzen gehören zum Büro (ein Bereich mit zwei Teilen) – eigener Eintrag nur, wenn das Büro fehlt
       if (k === 'finance' && !(isWall && wall?.modules.office === false)) return false;
       if (isWall && wall?.modules[k] === false) return false;

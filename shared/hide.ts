@@ -75,6 +75,7 @@ export const HIDE_AREAS: HideArea[] = [
     ],
   },
   { module: 'location', features: [] },
+  { module: 'spicy', features: [] },
 ];
 
 /** Bereiche, die nie ausgeblendet werden (sonst käme man nicht mehr zurück) */

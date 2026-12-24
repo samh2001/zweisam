@@ -1,3 +1,4 @@
+import { spicyRoutes } from './routes/spicy';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
@@ -178,6 +179,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(chatRoutes);
   await app.register(locationRoutes);
   await app.register(callRoutes);
+  await app.register(spicyRoutes);
   await mcpRoutes(app);
 
   // Oberfläche
@@ -212,7 +214,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
 /** Antworten mit einmalig gezeigten Geheimnissen nie für Wiederholungen speichern (sie stünden sonst im Klartext in der Datenbank) */
 function holdsSecret(url: string): boolean {
-  return /^\/api\/(me\/2fa|location\/sender|ai\/tokens|invites)(\/|\?|$)/.test(url);
+  return /^\/api\/(me\/2fa|location\/sender|ai\/tokens|invites|spicy)(\/|\?|$)/.test(url);
 }
 
 function sameHost(origin: string, host: string | undefined): boolean {

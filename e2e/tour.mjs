@@ -27,6 +27,7 @@ const PAGES = [
 /** Nur mit eigenem Konto (Handy/PC), nicht am Wandtablet */
 const PERSONAL = [
   ['/chat', 'chat'],
+  ['/spicy', 'spicy'],
   ['/finanzen/belege', 'finanzen-belege'],
   ['/pinnwand/countdowns', 'pinnwand-countdowns'],
   ['/buero/dokumente', 'buero-dokumente'],

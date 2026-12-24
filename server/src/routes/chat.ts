@@ -2,6 +2,7 @@
  * Chat zwischen den beiden Personen: Text, Bilder, Videos, Zeichnungen. Nur in der persönlichen App
  * (Wandtablet sieht nichts). Live über SSE-Thema `chat`, Push an die andere Person – außer sie schaut gerade rein.
  */
+import { spicyExists } from './spicy';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { db, nowIso, tx } from '../db/db';
@@ -42,7 +43,7 @@ function json<T>(s: string | null, fb: T): T {
 
 export function chatDto(r: Row, viewer: string): ChatMessage {
   const f = r.file_id && !r.deleted_at ? fileInfo(r.file_id) : undefined;
-  const meta = json<{ title?: string; lat?: number; lon?: number; accuracy?: number | null; duration?: number }>(r.meta, {});
+  const meta = json<{ title?: string; lat?: number; lon?: number; accuracy?: number | null; duration?: number; spicy?: string }>(r.meta, {});
   const del = !!r.deleted_at;
   return {
     id: r.id,
@@ -55,6 +56,7 @@ export function chatDto(r: Row, viewer: string): ChatMessage {
     ref: !del && r.ref_type && r.ref_id ? resolveRef(r.ref_type, r.ref_id, viewer, meta.title) : null,
     poll: !del && r.poll ? json<ChatPoll | null>(r.poll, null) : null,
     location: !del && r.kind === 'location' && typeof meta.lat === 'number' && typeof meta.lon === 'number' ? { lat: meta.lat, lon: meta.lon, accuracy: meta.accuracy ?? null } : null,
+    spicy: !del && r.kind === 'spicy' && meta.spicy ? { id: meta.spicy, gone: !spicyExists(meta.spicy) } : null,
     duration: r.kind === 'audio' ? (meta.duration ?? null) : null,
     pinnedAt: del ? null : r.pinned_at,
     createdAt: r.created_at,
@@ -78,11 +80,14 @@ const PREVIEW: Record<ChatMessage['kind'], string> = {
   ref: '',
   poll: 'Abstimmung:',
   location: 'Standort',
+  // steht auf dem Sperrbildschirm – nichts verraten
+  spicy: 'Neue Nachricht',
 };
 
 export const zChatPost = z.object({
   id: zId,
-  kind: z.enum(['text', 'image', 'video', 'drawing', 'audio', 'ref', 'poll', 'location']),
+  kind: z.enum(['text', 'image', 'video', 'drawing', 'audio', 'ref', 'poll', 'location', 'spicy']),
+  spicyId: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional(),
   text: z.string().trim().max(4000).nullable().optional(),
   fileId: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional(),
   replyTo: zId.nullable().optional(),
@@ -136,6 +141,11 @@ export function postChat(uid: string, b: ChatPost): ChatMessage {
   if (b.kind === 'location') {
     if (!b.location) throw badRequest('Standort fehlt');
     Object.assign(meta, { lat: b.location.lat, lon: b.location.lon, accuracy: b.location.accuracy ?? null });
+  }
+  if (b.kind === 'spicy') {
+    if (!b.spicyId || !spicyExists(b.spicyId)) throw badRequest('Inhalt ist nicht mehr da', 'spicy_gone');
+    if (b.text) throw badRequest('Text wäre nicht verschlüsselt', 'spicy_text');
+    meta.spicy = b.spicyId;
   }
   if (b.replyTo && !get(b.replyTo)) throw badRequest('Nachricht zum Antworten nicht gefunden');
   const now = nowIso();

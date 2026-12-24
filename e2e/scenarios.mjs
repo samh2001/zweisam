@@ -1968,6 +1968,56 @@ export async function runScenarios(c) {
     await waitFor(async () => (await api(B, 'GET', '/api/me')).json.twoFactor === false, { msg: 'nicht ausgeschaltet' });
   });
 
+  await check('Spicy: PIN-Tresor, Aufnahme in der App, im Chat gesperrt, Server sieht nichts', async () => {
+    const pin = async (p, code) => {
+      const pad = p.locator('.pinpad');
+      await pad.waitFor();
+      for (const d of code) await pad.getByRole('button', { name: d, exact: true }).click();
+      await pad.getByRole('button', { name: 'Bestätigen' }).click();
+    };
+    await go(A, '/spicy');
+    await pin(A, '481516');
+    await A.getByText('PIN wiederholen').waitFor();
+    await pin(A, '481516');
+    const code = await A.locator('.spicy-code').innerText();
+    await A.getByRole('button', { name: 'Gespeichert' }).click();
+    await pin(A, '481516');
+    await A.getByText('Noch leer').waitFor();
+    await A.getByRole('button', { name: 'Hinzufügen' }).click();
+    await A.getByText('Aufnehmen', { exact: true }).click();
+    await A.getByRole('button', { name: 'Foto aufnehmen' }).click();
+    await A.locator('.spicy-full').getByRole('button', { name: 'Schicken' }).click();
+    await A.locator('.spicy-tile img').waitFor();
+    await A.getByText('Ausprobieren', { exact: true }).click();
+    await A.getByRole('button', { name: 'Neuer Wunsch' }).click();
+    await A.locator('.sheet input').fill('Geheimwunsch');
+    await A.getByRole('button', { name: 'Fragen' }).click();
+    await A.locator('.spicy-wish', { hasText: 'Geheimwunsch' }).waitFor();
+    const raw = JSON.stringify([(await api(A, 'GET', '/api/spicy/items')).json, (await api(A, 'GET', '/api/spicy/wishes')).json, (await api(A, 'GET', '/api/spicy')).json]);
+    assert(!raw.includes('Geheimwunsch') && !raw.includes('image/jpeg'), 'Klartext auf dem Server');
+    assert((await api(W, 'GET', '/api/spicy/items')).status === 403, 'am Wandtablet erreichbar');
+    // zweites Handy: mit Code verbinden, aus dem Chat ansehen
+    await go(B, '/spicy');
+    await B.locator('.spicy-field input').fill(code);
+    await B.getByRole('button', { name: 'Verbinden', exact: true }).click();
+    await pin(B, '270492');
+    await B.getByText('PIN wiederholen').waitFor();
+    await pin(B, '270492');
+    await B.locator('.spicy-lock').waitFor();
+    await go(B, '/chat');
+    await B.locator('.spicy-card').click();
+    await B.getByRole('button', { name: 'Ansehen', exact: true }).click();
+    await pin(B, '270492');
+    await waitFor(() => B.evaluate(() => document.querySelector('.spicy-full img')?.naturalWidth > 0), { msg: 'Bild nicht entschlüsselt' });
+    await shot(B, 'spicy-chat');
+    await B.locator('.spicy-full').getByRole('button', { name: 'Schließen' }).click();
+    // wieder zu: erneut Warnung und PIN
+    await B.locator('.spicy-card').click();
+    await B.getByRole('button', { name: 'Ansehen', exact: true }).click();
+    await B.locator('.pinpad').waitFor();
+    assert((await B.locator('.spicy-full').count()) === 0, 'noch offen');
+  });
+
   await check('Server-Neustart: Wandtablet verbindet sich wieder, Daten vollständig, keine Duplikate', async () => {
     await go(W, '/einkauf');
     await c.stopServer();

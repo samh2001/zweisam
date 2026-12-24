@@ -6,7 +6,7 @@
  */
 import { CallButton } from '../../ui/Call';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import type { ChatMessage, ChatRefType, Person } from '@shared/types';
 import { act } from '../../lib/actions';
 import { api, ApiError, errorText, fileUrl, shrinkImage, uuid } from '../../lib/api';
@@ -21,7 +21,7 @@ import { openNudge } from '../../ui/Nudge';
 import { Icon } from '../../ui/icons';
 import { Avatar, Empty, IconButton, Popover, Skeleton, useLongPress } from '../../ui/kit';
 import { currentPosition } from '../../lib/geo';
-import { AudioPlayer, LocationCard, PlusSheet, PollCard, PollSheet, RefCard, RefPicker, REF_META, SearchSheet, type PlusChoice } from './parts';
+import { AudioPlayer, LocationCard, PlusSheet, PollCard, PollSheet, RefCard, RefPicker, REF_META, SearchSheet, SpicyCard, type PlusChoice } from './parts';
 import { RefAttachment, type RefTarget } from './share';
 import { canRecord, fmtSeconds, useRecorder, type Recording } from './recorder';
 import { useKeyboardOpen } from '../../lib/keyboard';
@@ -89,6 +89,7 @@ const blank = (id: string, uid: string, kind: ChatMessage['kind'], extra: Partia
   ref: null,
   poll: null,
   location: null,
+  spicy: null,
   duration: null,
   pinnedAt: null,
   createdAt: new Date().toISOString(),
@@ -98,6 +99,7 @@ const blank = (id: string, uid: string, kind: ChatMessage['kind'], extra: Partia
 });
 
 export default function Chat() {
+  const nav = useNavigate();
   const { me, isWall, members, person } = useSession();
   const uid = me.user?.id ?? '';
   const partner = members.find((m) => m.id !== uid) ?? null;
@@ -409,6 +411,7 @@ export default function Chat() {
     else if (c === 'voice') void startVoice();
     else if (c === 'poll') setPollOpen(true);
     else if (c === 'location') void sendLocation();
+    else if (c === 'spicy') nav('/spicy?neu=1');
     else setPicker(c);
   };
 
@@ -873,6 +876,7 @@ function snippet(m: ChatMessage): string {
   }
   if (m.kind === 'poll' && m.poll) return `Abstimmung: ${m.poll.question}`;
   if (m.kind === 'location') return 'Standort';
+  if (m.kind === 'spicy') return 'Spicy Inhalt';
   if (m.kind === 'audio') return `Sprachnachricht${m.duration ? ` (${fmtSeconds(m.duration)})` : ''}`;
   if (m.text) return m.text.slice(0, 80);
   return m.kind === 'video' ? 'Video' : m.kind === 'drawing' ? 'Zeichnung' : 'Bild';
@@ -931,7 +935,7 @@ function Bubble({
   const big = m.kind === 'text' && !!m.text && EMOJI_ONLY.test(m.text.trim());
   const reactions = Object.values(m.reactions);
   const media = (m.kind === 'image' || m.kind === 'drawing' || m.kind === 'video') && m.file && !m.deletedAt;
-  const rich = !m.deletedAt && (m.kind === 'ref' || m.kind === 'poll' || m.kind === 'location');
+  const rich = !m.deletedAt && (m.kind === 'ref' || m.kind === 'poll' || m.kind === 'location' || m.kind === 'spicy');
   return (
     <div id={`msg-${m.id}`} className={`msg${mine ? ' mine' : ' theirs'}${cont ? ' cont' : ''}${flash ? ' flash' : ''}`} {...swipe.handlers} style={swipe.style}>
       {swipe.hint}
@@ -978,6 +982,8 @@ function Bubble({
           <PollCard m={m} uid={uid} person={person} />
         ) : m.kind === 'location' && m.location ? (
           <LocationCard loc={m.location} name={person(m.from)?.name ?? ''} />
+        ) : m.kind === 'spicy' && m.spicy ? (
+          <SpicyCard spicy={m.spicy} />
         ) : m.kind === 'audio' && m.file ? (
           <AudioPlayer m={m} />
         ) : media ? (

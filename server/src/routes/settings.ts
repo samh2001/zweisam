@@ -1,3 +1,4 @@
+import { forgetSpicy } from './spicy';
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -477,7 +478,7 @@ export async function settingsRoutes(app: FastifyInstance) {
   // ---------- Datenexport (Datenschutz): alle Daten maschinenlesbar
   app.get('/api/export', async (req, reply) => {
     const uid = requireUser(req);
-    const skip = new Set(['sessions', 'elevations', 'secrets', 'idempotency', 'invites', 'job_marks', 'cal_accounts', 'push_subs']);
+    const skip = new Set(['sessions', 'elevations', 'secrets', 'idempotency', 'invites', 'job_marks', 'cal_accounts', 'push_subs', 'location_senders', 'api_tokens', 'spicy_vault', 'spicy_devices', 'spicy_items', 'spicy_wishes']);
     const tables = (db().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map((t) => t.name);
     const files: Record<string, Uint8Array> = {};
     // Private Einträge der anderen Person (und alles, was auf sie verweist) nicht exportieren
@@ -496,7 +497,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (skip.has(t)) continue;
       let rows = db().prepare(`SELECT * FROM "${t}"`).all() as Array<Record<string, unknown>>;
       if (t === 'users')
-        rows = rows.map(({ password_hash: _p, pin_hash: _q, totp_secret: _t, ...rest }) =>
+        rows = rows.map(({ password_hash: _p, pin_hash: _q, totp_secret: _t, totp_recovery: _r, ...rest }) =>
           rest.id === uid ? rest : { ...rest, phone: null, whatsapp_consent_at: null, whatsapp_verified_at: null },
         );
       if (['tasks', 'fin_tx', 'documents', 'local_events'].includes(t)) rows = rows.filter((r) => !hidden.has(String(r.id)));
@@ -536,6 +537,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       d.prepare('DELETE FROM sessions WHERE user_id = ?').run(uid);
       d.prepare('DELETE FROM user_settings WHERE user_id = ?').run(uid);
       d.prepare('DELETE FROM push_subs WHERE user_id = ?').run(uid);
+      forgetSpicy(uid);
       d.prepare('DELETE FROM notifications WHERE user_id = ?').run(uid);
       d.prepare("DELETE FROM layouts WHERE scope = ?").run(`user:${uid}`);
       d.prepare('DELETE FROM cal_accounts WHERE user_id = ?').run(uid);

@@ -180,7 +180,7 @@ async function checkLogin(req: FastifyRequest, b: { username: string; password: 
 }
 
 /** Eigenes Passwort zur Bestätigung (mit Begrenzung) */
-async function confirmOwnPassword(uid: string, password: string) {
+export async function confirmOwnPassword(uid: string, password: string) {
   const key = `pw:${uid}`;
   if (limitHit(key, 6)) throw tooMany();
   limitFail(key, 6);

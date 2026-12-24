@@ -40,12 +40,14 @@ const loaders = {
   welcome: () => import('./pages/auth/Welcome'),
   chat: () => import('./pages/chat/Chat'),
   location: () => import('./pages/location/Location'),
+  spicy: () => import('./pages/spicy/Spicy'),
   rules: () => import('./pages/rules/Rules'),
   smoke: () => import('./pages/smoke/Smoke'),
 };
 const Shopping = lazy(loaders.shopping);
 const Chat = lazy(loaders.chat);
 const LocationPage = lazy(loaders.location);
+const Spicy = lazy(loaders.spicy);
 const CaseDetail = lazy(loaders.caseDetail);
 const FormEditor = lazy(loaders.formEditor);
 const Finance = lazy(loaders.finance);
@@ -185,6 +187,7 @@ function Gate() {
           <Route path="pinnwand/*" element={<Lazy el={<Board />} />} />
           <Route path="chat" element={<Lazy el={<Chat />} />} />
           <Route path="standort" element={<Lazy el={<LocationPage />} />} />
+          <Route path="spicy" element={<Lazy el={<Spicy />} />} />
           <Route path="benachrichtigungen" element={<Lazy el={<Notifications />} />} />
           <Route path="einstellungen/*" element={<Lazy el={<Settings />} />} />
           <Route path="willkommen" element={<Lazy el={<Welcome />} />} />

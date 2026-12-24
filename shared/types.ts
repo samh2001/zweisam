@@ -399,7 +399,7 @@ export interface ChatPoll {
 export interface ChatMessage {
   id: string;
   from: string;
-  kind: 'text' | 'image' | 'video' | 'drawing' | 'audio' | 'ref' | 'poll' | 'location';
+  kind: 'text' | 'image' | 'video' | 'drawing' | 'audio' | 'ref' | 'poll' | 'location' | 'spicy';
   text: string | null;
   file: { id: string; mime: string; size: number } | null;
   replyTo: string | null;
@@ -408,6 +408,8 @@ export interface ChatMessage {
   ref: ChatRef | null;
   poll: ChatPoll | null;
   location: { lat: number; lon: number; accuracy: number | null } | null;
+  /** Inhalt aus dem Spicy-Tresor (nur ein Verweis – öffnen geht nur mit PIN); gone = gelöscht */
+  spicy: { id: string; gone: boolean } | null;
   /** Sprachnachricht: Länge in Sekunden */
   duration: number | null;
   pinnedAt: string | null;
@@ -792,5 +794,28 @@ export interface LifeGoal {
   popup: boolean;
   doneAt: string | null;
   createdBy: string | null;
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------- Spicy (Tresor): alles mit „Box“ ist auf dem Handy verschlüsselt
+export interface SpicyState {
+  exists: boolean;
+  /** verschlüsselter Prüftext: passt der Code zu diesem Tresor? */
+  checkBox: string | null;
+}
+export interface SpicyItem {
+  id: string;
+  by: string;
+  size: number;
+  metaBox: string;
+  thumbBox: string | null;
+  createdAt: string;
+}
+export interface SpicyWish {
+  id: string;
+  by: string;
+  bodyBox: string;
+  replyBox: string | null;
+  doneAt: string | null;
   createdAt: string;
 }

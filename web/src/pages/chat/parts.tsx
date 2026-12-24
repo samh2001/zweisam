@@ -29,7 +29,7 @@ import { LIST_ID, REF_META } from './share';
 
 // ---------------------------------------------------------------- Plus-Menü
 
-export type PlusChoice = 'gallery' | 'camera' | 'draw' | 'voice' | 'poll' | 'location' | ChatRefType;
+export type PlusChoice = 'gallery' | 'camera' | 'draw' | 'voice' | 'poll' | 'location' | 'spicy' | ChatRefType;
 
 /** part = Schlüssel zum Ausblenden (Einstellungen → Ausblenden) */
 const PLUS: Array<{ key: PlusChoice; icon: string; label: string; part?: string; hide?: (o: { voice: boolean }) => boolean }> = [
@@ -39,6 +39,7 @@ const PLUS: Array<{ key: PlusChoice; icon: string; label: string; part?: string;
   { key: 'voice', icon: 'mic', label: 'Sprach\u00adnachricht', part: 'chat.voice', hide: (o) => !o.voice },
   { key: 'poll', icon: 'vote', label: 'Abstimmung', part: 'chat.poll' },
   { key: 'location', icon: 'map-pin', label: 'Standort', part: 'chat.location' },
+  { key: 'spicy', icon: 'flame', label: 'Spicy', part: 'spicy' },
 ];
 
 /** Verweise auf Einträge der App – darauf kann man im Chat antworten (part: ausgeblendeter Bereich → Kachel weg) */
@@ -98,6 +99,29 @@ export function PlusSheet({ open, onClose, onPick, voice }: { open: boolean; onC
         )}
       </div>
     </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------- Spicy
+
+const SpicyOpen = lazy(() => import('../spicy/Viewer'));
+
+/** Zeigt nie etwas vom Inhalt: erst Warnung, dann PIN. Nach dem Schließen ist wieder alles zu. */
+export function SpicyCard({ spicy }: { spicy: NonNullable<ChatMessage['spicy']> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="spicy-card" disabled={spicy.gone} onClick={() => setOpen(true)}>
+        <Icon name={spicy.gone ? 'ban' : 'flame'} size={26} />
+        <span className="strong">{spicy.gone ? 'Nicht mehr da' : 'Achtung, Spicy Inhalt'}</span>
+        {!spicy.gone && <span className="small">Tippen zum Ansehen</span>}
+      </button>
+      {open && (
+        <Suspense fallback={null}>
+          <SpicyOpen id={spicy.id} onClose={() => setOpen(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
 

@@ -17,6 +17,7 @@ export type ModuleKey =
   | 'board'
   | 'chat'
   | 'location'
+  | 'spicy'
   | 'settings';
 
 export const MODULES: Record<ModuleKey, { title: string; short: string; icon: string; path: string }> = {
@@ -35,6 +36,7 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
   chat: { title: 'Chat', short: 'Chat', icon: 'message-circle', path: '/chat' },
   location: { title: 'Wo seid ihr?', short: 'Standort', icon: 'map-pin', path: '/standort' },
+  spicy: { title: 'Spicy', short: 'Spicy', icon: 'flame', path: '/spicy' },
   settings: { title: 'Einstellungen', short: 'Einstellungen', icon: 'settings', path: '/einstellungen' },
 };
 
@@ -55,6 +57,7 @@ export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
   board: { emoji: '📌' },
   chat: { emoji: '💬' },
   location: { emoji: '📍' },
+  spicy: { emoji: '🌶️' },
   settings: { emoji: '⚙️' },
 };
 
@@ -74,6 +77,7 @@ export const MODULE_ORDER: ModuleKey[] = [
   'board',
   'chat',
   'location',
+  'spicy',
   'settings',
 ];
 

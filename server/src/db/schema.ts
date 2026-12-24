@@ -810,4 +810,38 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE users ADD COLUMN quick_actions TEXT;
   `,
+  // 19: Spicy – Ende-zu-Ende verschlüsselter Tresor (hier liegt nur Unlesbares)
+  `
+  CREATE TABLE spicy_vault (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    check_box TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE spicy_devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    auth_hash TEXT NOT NULL,
+    share TEXT NOT NULL,
+    fails INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_at TEXT
+  );
+  CREATE TABLE spicy_items (
+    id TEXT PRIMARY KEY,
+    by_user TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    meta TEXT NOT NULL,
+    thumb TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE spicy_wishes (
+    id TEXT PRIMARY KEY,
+    by_user TEXT NOT NULL,
+    body TEXT NOT NULL,
+    reply TEXT,
+    done_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  `,
 ];

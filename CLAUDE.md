@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 230 Servertests
+npx vitest run                      # 236 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 95/95.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 96/96.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -315,6 +315,12 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Auswahl/Reihenfolge, Editor im Plus („Anpassen“) und unter Aussehen. Neue Aktion: Eintrag in `QUICK_ACTIONS` + `useAvailable` + Weg in `PATHS`
    (Seite öffnet per `useNewParam`, das auch die Art bekommt, z. B. `?neu=scan`).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
+9zzzzz. **Spicy** (`routes/spicy.ts`, `lib/spicy.ts`, `pages/spicy/*`, Migration 19): Ende-zu-Ende verschlüsselter Tresor. Der Server darf **nie**
+   Schlüssel, Code, PIN oder Klartext bekommen – jedes Feld `…Box` ist auf dem Handy verschlüsselt (AES-GCM, an ID + Zweck gebunden).
+   Code (25 Zeichen) → Tresorschlüssel; auf dem Handy liegt er verpackt mit Geräteschlüssel (IndexedDB, nicht auslesbar) + PIN + `share` vom Server
+   (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
+   Dateiauswahl `allowPick()`. Inhalte nur innerhalb von `<SpicyGate>` einbauen. Nie: Wandtablet, KI-Zugang, Export, Aktivitäten, Papierkorb,
+   Zwischenspeicher (`shouldPersist`), Wörter wie „Spicy“ in Mitteilungen. Chat-Art `spicy` ist nur ein Verweis, Text dazu wird abgelehnt.
 
 ## Fallen
 - Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (ab Werk aus; wer sie einschaltet: 22–7 Uhr) → in Tests `quiet.enabled = false`.
