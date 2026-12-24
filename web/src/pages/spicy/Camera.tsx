@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { hold, release } from '../../lib/hold';
 import { snapshot, type SpicyMeta } from '../../lib/spicy';
 import { toastError } from '../../lib/toast';
+import { findLedLens, forgetLedLens, hasTorch, ledLens, setTorch } from '../../lib/torch';
 import { audioSession } from '../../lib/voice';
 import { fmtSeconds } from '../chat/recorder';
 import { DetailsSheet, type Details } from './Details';
@@ -31,31 +32,18 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [info, setInfo] = useState<Details>({});
   const [edit, setEdit] = useState(false);
-  /** Blitz: hinten das Licht am Handy (falls der Browser es hergibt), vorne leuchtet der Bildschirm weiß */
+  /** Blitz: hinten die LED am Handy, vorne leuchtet der Bildschirm weiß */
   const [flash, setFlash] = useState(false);
-  const [torch, setTorch] = useState(false);
+  const [led, setLed] = useState(false);
+  const [seek, setSeek] = useState(false);
+  /** neu starten, z. B. mit anderer Linse */
+  const [round, setRound] = useState(0);
+  const searched = useRef(false);
+  const alive = useRef(true);
   const [firing, setFiring] = useState(false);
-  const canFlash = front || torch;
   const video = mode === 'video' && typeof MediaRecorder !== 'undefined';
 
-  const light = useCallback(async (on: boolean) => {
-    const t = stream.current?.getVideoTracks()[0];
-    await t?.applyConstraints({ advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] }).catch(() => undefined);
-  }, []);
-  // manche Handys melden das Licht erst kurz nach dem Start der Kamera
-  useEffect(() => {
-    setTorch(false);
-    if (!ready || front) return;
-    const look = () => setTorch(!!(stream.current?.getVideoTracks()[0]?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch);
-    look();
-    const t = window.setTimeout(look, 700);
-    return () => window.clearTimeout(t);
-  }, [ready, front]);
-  // Video: Licht durchgehend an, solange der Blitz eingeschaltet ist
-  useEffect(() => {
-    if (!torch || !video) return;
-    void light(flash);
-  }, [torch, video, flash, light]);
+  const track = () => stream.current?.getVideoTracks()[0];
 
   const stop = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -63,7 +51,9 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   }, []);
   useEffect(() => {
     hold('spicy', 30 * 60_000);
+    alive.current = true;
     return () => {
+      alive.current = false;
       release('spicy');
       audioSession('auto');
     };
@@ -75,7 +65,16 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
     void (async () => {
       try {
         if (video) audioSession('play-and-record');
-        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: front ? 'user' : 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: video });
+        const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+        const ask = (v: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video: { ...v, ...size }, audio: video });
+        const lens = front ? null : ledLens();
+        const s = lens
+          ? await ask({ deviceId: { exact: lens } }).catch(() => {
+              // Kennung gilt nicht mehr
+              forgetLedLens();
+              return ask({ facingMode: 'environment' });
+            })
+          : await ask({ facingMode: front ? 'user' : 'environment' });
         if (gone) return s.getTracks().forEach((t) => t.stop());
         stream.current = s;
         el.current!.srcObject = s;
@@ -97,7 +96,45 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [front, video, !!shot, stop]);
+  }, [front, video, !!shot, stop, round]);
+
+  // Blitz hinten an → Licht prüfen, sonst die Linse mit der LED suchen
+  useEffect(() => {
+    setLed(false);
+    if (front || !ready || !flash) return;
+    let gone = false;
+    void (async () => {
+      const t = track();
+      // Kamera wird gerade gewechselt
+      if (!t) return;
+      if (await hasTorch(t)) {
+        if (!gone) setLed(true);
+        return;
+      }
+      if (gone) return;
+      if (searched.current || rec.current?.state === 'recording') {
+        setFlash(false);
+        toastError(searched.current ? 'Dieses Handy gibt das Kameralicht im Browser nicht frei' : 'Blitz bitte vor der Aufnahme einschalten');
+        return;
+      }
+      searched.current = true;
+      setSeek(true);
+      setReady(false);
+      const skip = t.getSettings().deviceId;
+      stop();
+      await findLedLens(skip, () => !alive.current);
+      if (!alive.current) return;
+      setSeek(false);
+      setRound((r) => r + 1);
+    })();
+    return () => void (gone = true);
+  }, [front, ready, flash, stop]);
+  // Video: Licht an, solange der Blitz eingeschaltet ist; beim Ausschalten wieder aus
+  useEffect(() => {
+    if (!led || !video) return;
+    void setTorch(track(), true);
+    return () => void setTorch(track(), false);
+  }, [led, video]);
   useEffect(() => () => void (shot && URL.revokeObjectURL(shot.url)), [shot]);
   useEffect(() => {
     if (sec === null) return;
@@ -109,17 +146,17 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   const take = async () => {
     if (!video) {
       if (firing) return;
-      const lit = flash && canFlash;
+      const lit = flash && (front || led);
       if (lit) {
         setFiring(true);
-        if (!front) await light(true);
+        if (!front) await setTorch(track(), true);
         // Belichtung braucht einen Moment
         await new Promise((r) => window.setTimeout(r, front ? 1000 : 650));
       }
       const blob = el.current ? await snapshot(el.current) : null;
       if (lit) {
         setFiring(false);
-        if (!front) void light(false);
+        if (!front) void setTorch(track(), false);
       }
       if (blob) setShot({ blob, url: URL.createObjectURL(blob), meta: { kind: 'image', mime: 'image/jpeg', duration: null } });
       return;
@@ -165,8 +202,8 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
         {shot && <IconButton icon="pencil" label="Titel und Details" disabled={!!busy} onClick={() => setEdit(true)} />}
         {!shot && (
           <span className="row" style={{ gap: 8 }}>
-            {canFlash && <IconButton icon="zap" label={flash ? 'Blitz aus' : 'Blitz an'} className={flash ? 'flash-on' : ''} aria-pressed={flash} disabled={firing} onClick={() => setFlash((f) => !f)} />}
-            {sec === null && <IconButton icon="switch-camera" label="Kamera drehen" disabled={firing} onClick={() => setFront((f) => !f)} />}
+            <IconButton icon="zap" label={flash ? 'Blitz aus' : 'Blitz an'} className={flash ? 'flash-on' : ''} aria-pressed={flash} disabled={firing || seek} onClick={() => setFlash((f) => !f)} />
+            {sec === null && <IconButton icon="switch-camera" label="Kamera drehen" disabled={firing || seek} onClick={() => setFront((f) => !f)} />}
           </span>
         )}
       </div>
@@ -197,13 +234,13 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
           </>
         ) : (
           <div className="col" style={{ alignItems: 'center', gap: 16 }}>
-            <button type="button" className={`spicy-shutter${video ? ' vid' : ''}${sec !== null ? ' on' : ''}`} aria-label={sec !== null ? 'Aufnahme beenden' : video ? 'Aufnahme starten' : 'Foto aufnehmen'} disabled={!ready || firing} onClick={() => void take()}>
+            <button type="button" className={`spicy-shutter${video ? ' vid' : ''}${sec !== null ? ' on' : ''}`} aria-label={sec !== null ? 'Aufnahme beenden' : video ? 'Aufnahme starten' : 'Foto aufnehmen'} disabled={!ready || firing || seek} onClick={() => void take()}>
               <i />
             </button>
             {sec === null ? (
               <Segmented
                 value={mode}
-                onChange={setMode}
+                onChange={(m) => !seek && setMode(m)}
                 label="Art"
                 options={[
                   { value: 'image', label: 'Foto' },
