@@ -1,4 +1,4 @@
-/** Aufgaben: gruppiert nach Fälligkeit, Schnelleingabe, Bearbeiten mit Wiederholung, Teilaufgaben, Zuständigkeit. */
+/** Aufgaben: gruppiert nach Fälligkeit, eigene zuerst, Bearbeiten mit Wiederholung, Teilaufgaben, Zuständigkeit. */
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useNewParam } from '../../lib/deeplink';
@@ -8,16 +8,17 @@ import { addDays, diffDays, isoWeekday, startOfWeek } from '@shared/dates';
 import { describeRule } from '@shared/recurrence';
 import { act } from '../../lib/actions';
 import { fileUrl, uuid } from '../../lib/api';
-import { addToList, invalidateTopics, removeFromList, useApi } from '../../lib/query';
+import { invalidateTopics, removeFromList, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
+import { useMineRank, whoOf } from '../../lib/mine';
 import { keepInView } from '../../lib/keyboard';
 import { dayLabel, today, when } from '../../lib/format';
 import { useOutbox, PageHead } from '../../shell/Shell';
 import { Icon } from '../../ui/icons';
 import { Wizard } from '../../ui/Wizard';
 import { Fab } from '../../ui/Fab';
-import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
+import { Avatar, Button, Chips, confirmDialog, Empty, Field, IconButton, Menu, PersonPicker, Segmented, Sheet, Skeleton, ToggleRow } from '../../ui/kit';
 import { ShareButton } from '../chat/share';
 import { RuleEditor } from '../../ui/RuleEditor';
 import { PhotoField } from '../../ui/PhotoField';
@@ -28,22 +29,22 @@ import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
 const RefPicker = lazy(() => import('../chat/parts').then((m) => ({ default: m.RefPicker })));
 
 const KEY = ['tasks'];
-type Filter = 'all' | 'mine' | 'partner' | 'both';
 
 export default function Tasks() {
   const { acting, members, isWall } = useSession();
   const q = useApi<Task[]>(KEY, '/api/tasks');
   const hidden = useHidden();
   const noFilter = hidden('tasks.filter');
-  const [filterRaw, setFilter] = useState<Filter>('all');
+  /** 'all', 'both' (gemeinsam) oder eine Person */
+  const [filterRaw, setFilter] = useState<string>('all');
   const [catRaw, setCat] = useState<string | null>(null);
-  const filter: Filter = noFilter ? 'all' : filterRaw;
+  const filter = noFilter ? 'all' : filterRaw;
   const cat = noFilter ? null : catRaw;
   const [edit, setEdit] = useState<Task | 'new' | null>(null);
-  const [quick, setQuick] = useState('');
   const queue = useOutbox();
   const t0 = today();
-  const partner = members.find((m) => m.id !== acting);
+  const people = [...members].sort((a, b) => Number(b.id === acting) - Number(a.id === acting));
+  const rank = useMineRank();
 
   useNewParam(() => setEdit('new'));
   // Verknüpfung aus Push/Chat: /aufgaben?t=<id> öffnet die Aufgabe
@@ -62,12 +63,12 @@ export default function Tasks() {
 
   const list = useMemo(() => {
     let l = q.data ?? [];
-    if (filter === 'mine' && acting) l = l.filter((t) => t.assignee === acting || t.assignee === 'both');
-    if (filter === 'partner' && partner) l = l.filter((t) => t.assignee === partner.id || t.assignee === 'both');
     if (filter === 'both') l = l.filter((t) => t.assignee === 'both' || t.assignee === null);
+    else if (filter !== 'all') l = l.filter((t) => t.assignee === filter || t.assignee === 'both');
     if (cat) l = l.filter((t) => t.category === cat);
-    return l;
-  }, [q.data, filter, cat, acting, partner]);
+    // in jeder Gruppe: eigene und gemeinsame oben, darunter die der anderen Person
+    return [...l].sort((a, b) => rank(whoOf(a.assignee)) - rank(whoOf(b.assignee)));
+  }, [q.data, filter, cat, rank]);
 
   const groups = useMemo(() => {
     const open = list.filter((t) => t.status === 'open');
@@ -86,90 +87,45 @@ export default function Tasks() {
   const openCount = (q.data ?? []).filter((t) => t.status === 'open').length;
   const cats = [...new Set((q.data ?? []).map((t) => t.category).filter(Boolean) as string[])];
 
-  const addQuick = async () => {
-    const title = quick.trim();
-    if (!title) return;
-    setQuick('');
-    const id = uuid();
-    const now = new Date().toISOString();
-    addToList<Task>(KEY, {
-      id,
-      title,
-      description: '',
-      category: cat,
-      priority: 0,
-      dueDate: null,
-      dueTime: null,
-      assignee: null,
-      visibility: 'shared',
-      ownerId: acting,
-      photo: null,
-      series: null,
-      status: 'open',
-      doneAt: null,
-      doneBy: null,
-      subtasks: [],
-      remind: true,
-      source: null,
-      createdBy: acting,
-      createdAt: now,
-      updatedAt: now,
-      version: 0,
-      declined: null,
-      needPhoto: false,
-      needNote: false,
-      doneNote: null,
-      donePhoto: null,
-    });
-    await act('POST', '/api/tasks', { id, title, category: cat }, { topics: ['tasks'], label: `Aufgabe „${title}“`, queue: true });
-  };
-
   return (
     <>
-      <PageHead title="Aufgaben" sub={openCount ? `${openCount} offen` : undefined} />
-      <div className="col" style={{ gap: 12 }}>
-        <form
-          className="quick-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void addQuick();
-          }}
-        >
-          <Icon name="plus" className="muted" />
-          <input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Neue Aufgabe …" aria-label="Neue Aufgabe" enterKeyHint="done" />
-          {quick.trim() && <IconButton type="submit" icon="arrow-up" label="Hinzufügen" variant="accent" size="small" className="qa-go" />}
-        </form>
-        {!noFilter && (
-        <div className="filter-bar">
-          <Segmented<Filter>
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'Alle' },
-              ...(acting ? [{ value: 'mine' as Filter, label: isWall ? (members.find((m) => m.id === acting)?.name ?? 'Ich') : 'Meine' }] : []),
-              ...(partner ? [{ value: 'partner' as Filter, label: partner.name }] : []),
-              { value: 'both', label: 'Gemeinsam' },
-            ]}
+      <PageHead
+        title="Aufgaben"
+        sub={openCount ? `${openCount} offen` : undefined}
+        actions={
+          <Menu
+            label="Kategorie"
+            items={
+              noFilter || !cats.length
+                ? []
+                : [
+                    { label: 'Alle Kategorien', icon: cat ? 'list' : 'check', onClick: () => setCat(null) },
+                    ...cats.map((c, i) => ({ label: c, icon: cat === c ? 'check' : 'filter', sep: i === 0, onClick: () => setCat(cat === c ? null : c) })),
+                  ]
+            }
           />
-          {cats.length > 1 && (
-            <label className={`chip chip-select${cat ? ' on' : ''}`}>
-              <Icon name="filter" size={14} />
-              <span>{cat ?? 'Kategorie'}</span>
-              <select value={cat ?? ''} onChange={(e) => setCat(e.target.value || null)} aria-label="Kategorie">
-                <option value="">Alle Kategorien</option>
-                {cats.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+        }
+      />
+      <div className="col" style={{ gap: 12 }}>
+        {!noFilter && members.length > 1 && (
+          <div className="filter-bar">
+            {/* nichts gewählt = alles; noch einmal antippen hebt die Auswahl auf */}
+            <Segmented<string>
+              label="Von wem"
+              value={filter}
+              onChange={(v) => setFilter(v === filter ? 'all' : v)}
+              options={[...people.map((m) => ({ value: m.id, label: !isWall && m.id === acting ? 'Ich' : m.name.split(' ')[0] })), { value: 'both', label: 'Gemeinsam' }]}
+            />
+          </div>
+        )}
+        {cat && (
+          <button type="button" className="chip on" style={{ justifySelf: 'center', alignSelf: 'center' }} aria-label={`Kategorie ${cat} nicht mehr filtern`} onClick={() => setCat(null)}>
+            {cat} <Icon name="x" size={14} />
+          </button>
         )}
         {q.isLoading && <Skeleton rows={5} />}
         {q.data && !groups.length && !done.length && (
-          <Empty icon="check-circle" title="Nichts zu tun">
-            Neue Aufgaben oben eintippen.
-          </Empty>
+          <Empty icon="check-circle" title="Nichts zu tun" />
         )}
         {q.data && !groups.length && done.length > 0 && (
           <div className="card tinted row">

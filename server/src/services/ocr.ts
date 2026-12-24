@@ -63,7 +63,8 @@ async function getWorker(): Promise<TesseractWorker> {
     const { createWorker } = (await import('tesseract.js')) as unknown as {
       createWorker: (lang: string, oem?: number, opts?: Record<string, unknown>) => Promise<TesseractWorker>;
     };
-    workerPromise = createWorker('deu', 1, { langPath: dir, cacheMethod: 'none', gzip: true }).catch((e) => {
+    // errorHandler ist Pflicht: ohne ihn wirft tesseract.js bei einem kaputten Bild außerhalb des Promise → der ganze Server stürzt ab
+    workerPromise = createWorker('deu', 1, { langPath: dir, cacheMethod: 'none', gzip: true, errorHandler: () => undefined }).catch((e) => {
       workerPromise = null;
       throw e;
     });
@@ -87,7 +88,10 @@ async function tesseract(img: Buffer): Promise<{ text: string; confidence: numbe
   const run = queue.then(async () => {
     const w = await getWorker();
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Texterkennung dauerte zu lange')), 120_000).unref());
-    const r = await Promise.race([w.recognize(img), timeout]);
+    const job = w.recognize(img).catch(() => {
+      throw new OcrError('Das Bild konnte nicht gelesen werden – bitte neu fotografieren');
+    });
+    const r = await Promise.race([job, timeout]);
     return { text: r.data.text, confidence: r.data.confidence };
   });
   queue = run.catch(() => undefined);

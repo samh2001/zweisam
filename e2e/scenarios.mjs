@@ -64,8 +64,11 @@ export async function runScenarios(c) {
     await go(B, '/aufgaben');
     await actAs(W, 'Alex');
     await go(W, '/aufgaben');
-    await W.getByRole('textbox', { name: 'Neue Aufgabe' }).fill('Fenster putzen');
-    await W.getByRole('textbox', { name: 'Neue Aufgabe' }).press('Enter');
+    await W.getByRole('button', { name: 'Neue Aufgabe' }).click();
+    const sh = W.locator('.sheet').last();
+    await sh.getByRole('textbox', { name: 'Titel' }).fill('Fenster putzen');
+    for (let i = 0; i < 3; i++) await wizNext(sh);
+    await sh.getByRole('button', { name: 'Aufgabe anlegen' }).click();
     await B.locator('.list-item', { hasText: 'Fenster putzen' }).waitFor({ timeout: 6000 });
   });
 
@@ -86,8 +89,8 @@ export async function runScenarios(c) {
   });
 
   await check('Scanner stört Texteingabe nicht', async () => {
-    await go(W, '/aufgaben');
-    const inp = W.getByRole('textbox', { name: 'Neue Aufgabe' });
+    await go(W, '/einkauf');
+    const inp = W.getByLabel('Produkt hinzufügen');
     await inp.click();
     await inp.pressSequentially('Müll', { delay: 90 });
     await W.waitForTimeout(400); // realistische Pause zwischen Tippen und Scannen
@@ -1434,6 +1437,10 @@ export async function runScenarios(c) {
     await pop.waitFor({ timeout: 8000 });
     assert((await pop.innerText()).includes('Bücher lesen'), 'Ziel fehlt im Popup');
     await shot(B, 'handy-ziel-popup');
+    // drei Sekunden lang nicht wegklickbar
+    await B.keyboard.press('Escape');
+    await B.mouse.click(8, 120);
+    assert((await pop.count()) === 1, 'Popup sofort wegklickbar');
     await pop.getByRole('button', { name: 'Ich bleib dran' }).click();
     await go(B, '/');
     await B.waitForTimeout(1800);
@@ -1453,6 +1460,103 @@ export async function runScenarios(c) {
     await B.waitForTimeout(1800);
     assert((await pop.count()) === 0, 'poppt trotz „Aus“ auf');
     await api(A, 'PUT', '/api/goals/popup', { mode: 'off' });
+  });
+
+  await check('Rauchen: zwei Tipps zählen, Ziel mit Strafe, Strafe erscheint beim Verfehlen', async () => {
+    await go(A, '/rauchen');
+    await A.getByRole('button', { name: 'Ziel setzen' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('textbox', { name: 'Höchstens' }).fill('1');
+    await wizNext(sh);
+    await sh.getByRole('button', { name: 'Küche putzen' }).click();
+    await sh.getByRole('button', { name: 'Speichern' }).click();
+    await A.getByText('Höchstens 1× am Tag').waitFor({ timeout: 5000 });
+    for (const [kind, sum] of [['Zigarette', '1'], ['Joint', '2']]) {
+      await A.getByRole('button', { name: 'Geraucht', exact: true }).click();
+      await A.locator('.smoke-big', { hasText: kind }).click();
+      await A.locator('.smoke-num', { hasText: new RegExp(`^${sum}$`) }).waitFor({ timeout: 5000 });
+    }
+    await A.getByText('Offene Strafen').waitFor({ timeout: 5000 });
+    await shot(A, 'handy-rauchen');
+    await A.getByRole('button', { name: 'Erledigt', exact: true }).click();
+    await A.getByText('Offene Strafen').waitFor({ state: 'detached', timeout: 5000 });
+  });
+
+  await check('Eigenes zuerst: Termine und Aufgaben sind je Person sortiert, Widget zeigt nur Gewähltes', async () => {
+    const day = isoToday(1);
+    const ev = (title, responsible, startTime) =>
+      api(A, 'POST', '/api/calendar/events', { calendarId: 'local', title, responsible, startDate: day, startTime, endTime: startTime.slice(0, 3) + '30' });
+    await ev('Sortier Sam', ids.b, '08:00');
+    await ev('Sortier Alex', ids.a, '20:00');
+    const order = async (p) => {
+      await go(p, `/kalender`);
+      await calView(p, 'Liste');
+      await p.getByText('Sortier Sam').first().waitFor({ timeout: 8000 });
+      const txt = await p.locator('#main').innerText();
+      return txt.indexOf('Sortier Alex') < txt.indexOf('Sortier Sam') ? 'Alex' : 'Sam';
+    };
+    const first = [await order(A), await order(B)];
+    assert(first.join() === 'Alex,Sam', `Reihenfolge ${first}`);
+    for (const [t, who] of [['Reihe Sam', ids.b], ['Reihe Alex', ids.a]]) await api(A, 'POST', '/api/tasks', { title: t, assignee: who, dueDate: day });
+    for (const [p, me] of [[A, 'Alex'], [B, 'Sam']]) {
+      await go(p, '/aufgaben');
+      await p.locator('.list-item', { hasText: 'Reihe Alex' }).waitFor();
+      const rows = (await p.locator('.list-item').allInnerTexts()).filter((x) => x.includes('Reihe'));
+      assert(rows[0].includes(`Reihe ${me}`), `${me} sieht zuerst ${rows[0]}`);
+      await p.locator('.segmented').getByText('Ich', { exact: true }).click();
+      await p.waitForTimeout(200);
+      const mine = (await p.locator('.list-item').allInnerTexts()).filter((x) => x.includes('Reihe'));
+      assert(mine.length === 1 && mine[0].includes(`Reihe ${me}`), `Filter Ich: ${mine}`);
+    }
+    assert((await A.getByRole('textbox', { name: 'Neue Aufgabe' }).count()) === 0, 'Eingabeleiste noch da');
+    // Widget „Aufgaben“ auf „Ich“ stellen
+    await go(A, '/');
+    await A.getByRole('button', { name: 'Übersicht anpassen' }).click();
+    await A.getByRole('button', { name: 'Aufgaben anpassen' }).click();
+    const sh = A.locator('.sheet').last();
+    await sh.getByRole('button', { name: 'Ich', exact: true }).click();
+    await sh.getByRole('button', { name: 'Übernehmen' }).click();
+    await A.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await waitFor(async () => JSON.stringify((await api(A, 'GET', '/api/layouts')).json).includes('"who":"mine"'), { msg: 'Auswahl nicht gespeichert' });
+  });
+
+  await check('Kalender: „+n“ sitzt unten mittig im Tag; erledigte Aufgabe steht im verknüpften Termin', async () => {
+    const day = isoToday();
+    let key;
+    for (let i = 0; i < 7; i++) key = (await api(A, 'POST', '/api/calendar/events', { calendarId: 'local', title: `Voll ${i}`, startDate: day, startTime: '12:00', endTime: '12:30' })).json.key;
+    await go(A, '/kalender');
+    await calView(A, 'Monat');
+    const more = A.locator('.cm-more').first();
+    await more.waitFor({ timeout: 8000 });
+    const pos = await more.evaluate((el) => {
+      const m = el.getBoundingClientRect();
+      const c = el.parentElement.getBoundingClientRect();
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const t = r.getBoundingClientRect();
+      return { off: Math.abs((t.left + t.right) / 2 - (c.left + c.right) / 2), below: (m.top - c.top) / c.height };
+    });
+    assert(pos.off < 4 && pos.below > 0.6, `Lage ${JSON.stringify(pos)}`);
+    await shot(A, 'handy-monat-mehr');
+    const t = (await api(A, 'POST', '/api/tasks', { title: 'Unterlagen mitnehmen', assignee: ids.b })).json;
+    const l = await api(A, 'POST', '/api/links', { from: { type: 'event', id: key }, to: { type: 'task', id: t.id } });
+    assert(l.status === 200, `Verknüpfen ${l.status}`);
+    await go(A, '/kalender?e=' + encodeURIComponent(key));
+    const sh = A.locator('.sheet').last();
+    await sh.getByText('Unterlagen mitnehmen').waitFor({ timeout: 8000 });
+    await api(B, 'POST', `/api/tasks/${t.id}/complete`, {});
+    await sh.getByText(/Erledigt von Sam/).waitFor({ timeout: 6000 }); // live, ohne Neuladen
+    await shot(A, 'handy-termin-erledigt');
+  });
+
+  await check('Einkauf: Beleg über das Plus fotografieren', async () => {
+    await go(A, '/einkauf');
+    await A.locator('.fab').click();
+    const [chooser] = await Promise.all([A.waitForEvent('filechooser', { timeout: 5000 }), A.getByRole('menuitem', { name: 'Beleg fotografieren' }).click()]);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHklEQVR4nGP8z8DAQApgIkn1qIZRDaMaRjUMKw0ANGQBH2V6OlYAAAAASUVORK5CYII=';
+    await chooser.setFiles({ name: 'beleg.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await A.locator('.sheet').last().getByText(/Beleg/).first().waitFor({ timeout: 15000 });
+    await shot(A, 'handy-einkauf-beleg');
   });
 
   await check('Finanzen: Monatsbudget festlegen, Karte zeigt, was übrig ist', async () => {

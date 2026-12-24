@@ -15,7 +15,8 @@ export type WidgetType =
   | 'finance'
   | 'budget'
   | 'rules'
-  | 'goals';
+  | 'goals'
+  | 'smoke';
 
 /** Größen im 12-Spalten-Raster (Wand) – am Handy halbe Breite = 1 Spalte, volle Breite = 2 Spalten */
 export type WidgetSize = 's' | 'm' | 't' | 'w' | 'l' | 'xl';
@@ -66,6 +67,7 @@ export const WIDGETS: Record<
   budget: { title: 'Budget', icon: 'pie', sizes: ['s', 'm', 'w', 'l'], description: 'Was diesen Monat noch übrig ist', sensitive: true },
   rules: { title: 'Regeln', icon: 'scale', sizes: ['m', 's', 't', 'w', 'l'], description: 'Eure Regeln und offene Strafen' },
   goals: { title: 'Ziele', icon: 'target', sizes: ['m', 's', 't', 'w', 'l'], description: 'Ziele und Fortschritt' },
+  smoke: { title: 'Rauchen', icon: 'cigarette', sizes: ['s', 'm', 'w'], description: 'Heute geraucht, mit einem Tipp eintragen' },
 };
 
 let seq = 0;

@@ -245,15 +245,17 @@ function PlanPage() {
     <>
       <FinHead title="Planen" />
       <div className="col" style={{ gap: 14 }}>
-        <Segmented<'fix' | 'budget' | 'goals'>
-          value={tab}
-          onChange={(v) => (sessionStorage.setItem('zw.fin.plan', v), setTab(v))}
-          options={[
-            { value: 'fix', label: 'Fixkosten', icon: 'repeat' },
-            { value: 'budget', label: 'Budgets', icon: 'pie' },
-            { value: 'goals', label: 'Sparziele', icon: 'piggy-bank' },
-          ]}
-        />
+        <div className="fin-plan-tabs">
+          <Segmented<'fix' | 'budget' | 'goals'>
+            value={tab}
+            onChange={(v) => (sessionStorage.setItem('zw.fin.plan', v), setTab(v))}
+            options={[
+              { value: 'fix', label: 'Fixkosten', icon: 'repeat' },
+              { value: 'budget', label: 'Budgets', icon: 'pie' },
+              { value: 'goals', label: 'Sparziele', icon: 'piggy-bank' },
+            ]}
+          />
+        </div>
         {tab === 'fix' && <RecurringList />}
         {tab === 'budget' && <Budgets />}
         {tab === 'goals' && <Goals />}

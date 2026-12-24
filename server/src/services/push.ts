@@ -57,7 +57,7 @@ export function subscriptionCount(userId: string): number {
 export async function sendPush(
   userId: string,
   payload: { title: string; body: string; line?: string; link?: string | null; tag?: string; group?: string; area?: string; areaLink?: string; taskId?: string; strong?: boolean; alert?: boolean },
-): Promise<{ ok: number; failed: number; error: string | null; noDevice?: boolean }> {
+): Promise<{ ok: number; failed: number; error: string | null; noDevice?: boolean; retry?: boolean }> {
   init();
   const subs = db().prepare('SELECT * FROM push_subs WHERE user_id = ?').all(userId) as Array<{
     endpoint: string;
@@ -66,27 +66,40 @@ export async function sendPush(
     fails: number;
   }>;
   if (!subs.length) return { ok: 0, failed: 0, error: 'kein Gerät aktiviert', noDevice: true };
-  let ok = 0;
-  let failed = 0;
-  let lastErr: string | null = null;
   const body = JSON.stringify(payload);
-  for (const s of subs) {
+  // alle Geräte gleichzeitig: ein altes Tablet bremst das Handy nicht
+  const res = await Promise.all(subs.map((s) => sendOne(s, body)));
+  const ok = res.filter((r) => r.ok).length;
+  return {
+    ok,
+    failed: res.length - ok,
+    error: ok ? null : (res.find((r) => r.error)?.error ?? null),
+    retry: !ok && res.some((r) => r.retry),
+  };
+}
+
+async function sendOne(s: { endpoint: string; p256dh: string; auth: string; fails: number }, body: string): Promise<{ ok: boolean; error?: string; retry?: boolean }> {
+  for (let attempt = 0; ; attempt++) {
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
         TTL: 6 * 3600,
-        timeout: 10000,
+        timeout: 8000,
         // sofort zustellen (Android-Energiesparen, iPhone) – sonst kommen Hinweise erst verspätet
         urgency: 'high',
       });
-      ok++;
       db().prepare('UPDATE push_subs SET last_ok = ?, fails = 0 WHERE endpoint = ?').run(nowIso(), s.endpoint);
+      return { ok: true };
     } catch (e) {
-      failed++;
       const status = (e as { statusCode?: number }).statusCode;
-      lastErr = status ? `Push-Dienst antwortete ${status}` : 'Push-Dienst nicht erreichbar';
-      if (status === 404 || status === 410 || s.fails >= 20) removeSubscription(s.endpoint);
-      else db().prepare('UPDATE push_subs SET fails = fails + 1 WHERE endpoint = ?').run(s.endpoint);
+      const retry = !status || status === 429 || status >= 500;
+      if (retry && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+      if (status === 404 || status === 410 || (!retry && s.fails >= 20)) removeSubscription(s.endpoint);
+      // Netzstörungen am Server zählen nicht gegen das Gerät
+      else if (!retry) db().prepare('UPDATE push_subs SET fails = fails + 1 WHERE endpoint = ?').run(s.endpoint);
+      return { ok: false, retry, error: status ? `Push-Dienst antwortete ${status}` : 'Push-Dienst nicht erreichbar' };
     }
   }
-  return { ok, failed, error: ok ? null : lastErr };
 }

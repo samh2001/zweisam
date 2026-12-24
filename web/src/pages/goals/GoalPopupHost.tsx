@@ -15,6 +15,8 @@ import { goalWhen, useLifeGoals } from './Goals';
 
 /** so lange muss die App weg gewesen sein, damit das Zurückkommen als „Öffnen“ zählt */
 const AWAY_MS = 60_000;
+/** so lange bleibt das Ziel mindestens stehen – erst lesen, dann wegtippen */
+const HOLD_MS = 3_000;
 interface Seen {
   at: number;
   day: string;
@@ -75,19 +77,28 @@ export function GoalPopupHost() {
 
   const g = idx === null ? null : list[idx % Math.max(1, list.length)];
   const shown = g?.id;
+  const visible = !!g;
+  const [held, setHeld] = useState(true);
+  useEffect(() => {
+    if (!visible) return;
+    setHeld(true);
+    const t = setTimeout(() => setHeld(false), HOLD_MS);
+    return () => clearTimeout(t);
+  }, [visible]);
+  const close = () => !held && setIdx(null);
   useEffect(() => {
     if (shown) localStorage.setItem(key, JSON.stringify({ at: Date.now(), day: today(), last: shown } satisfies Seen));
   }, [shown, key]);
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || held) return;
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setIdx(null);
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [shown]);
+  }, [shown, held]);
   if (!on || !g) return null;
   const text = [progressText(g), goalWhen(g)].filter(Boolean).join(' · ');
   return (
-    <div className="nudge-pop goal-pop" role="dialog" aria-modal="true" aria-label="Dein Ziel" onClick={(e) => e.target === e.currentTarget && setIdx(null)}>
+    <div className="nudge-pop goal-pop" role="dialog" aria-modal="true" aria-label="Dein Ziel" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="nudge-card" key={g.id} style={{ '--pc': g.color } as CSSProperties}>
         <span className="goal-pop-ico">
           <Icon name={g.icon} size={34} />
@@ -97,11 +108,11 @@ export function GoalPopupHost() {
         {g.note && <div className="small goal-pop-note">{g.note}</div>}
         {g.target ? <Progress value={g.value} max={g.target} color={g.color} /> : null}
         {text && <div className="small muted">{text}</div>}
-        <Button variant="primary" onClick={() => setIdx(null)}>
+        <Button variant="primary" className={held ? 'goal-hold' : undefined} disabled={held} style={{ '--hold': `${HOLD_MS}ms` } as CSSProperties} onClick={close}>
           Ich bleib dran
         </Button>
         <div className="row goal-pop-foot">
-          <Button size="small" variant="ghost" onClick={() => (setIdx(null), nav(`/ziele?z=${g.id}`))}>
+          <Button size="small" variant="ghost" disabled={held} onClick={() => (setIdx(null), nav(`/ziele?z=${g.id}`))}>
             Öffnen
           </Button>
           {list.length > 1 && (

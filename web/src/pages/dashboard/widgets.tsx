@@ -1,7 +1,7 @@
 /** Dashboard-Widgets. Widgets zeigen nur an – Daten liegen in den Modulen und bleiben beim Entfernen eines Widgets erhalten. */
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { ShoppingItem, Task } from '@shared/types';
+import type { CalEvent, ShoppingItem, Task } from '@shared/types';
 import type { WidgetConfig, WidgetSize } from '@shared/widgets';
 import { SIZES, WIDGETS } from '@shared/widgets';
 import { MODULE_LOOK } from '@shared/settings';
@@ -27,7 +27,10 @@ import { budgetText } from '../finance/Budget';
 import { settleBreak, useRules } from '../rules/Rules';
 import { WhoAvatar } from '../rules/who';
 import { goalWhen, useLifeGoals } from '../goals/Goals';
+import { SmokeSheet, useSmoke } from '../smoke/SmokeSheet';
+import { smokeGoalTitle, sumDays } from '@shared/smoke';
 import { useOutbox } from '../../shell/Shell';
+import { concerns, useMineRank, whoOf } from '../../lib/mine';
 
 export interface WidgetProps {
   cfg: WidgetConfig;
@@ -51,6 +54,7 @@ const WIDGET_LOOK: Partial<Record<WidgetConfig['type'], { emoji: string }>> = {
   budget: { emoji: '📊' },
   rules: MODULE_LOOK.rules,
   goals: MODULE_LOOK.goals,
+  smoke: MODULE_LOOK.smoke,
 };
 
 function Head({ cfg, to, children }: { cfg: WidgetConfig; to?: string; children?: ReactNode }) {
@@ -198,6 +202,19 @@ export function WeatherWidget({ cfg, rows, wide }: WidgetProps) {
 
 // ---------------------------------------------------------------- Termine
 
+/** Einstellung „Von wem“ (früher gab es nur `filter: 'mine'` bei Aufgaben) */
+export const widgetWho = (o: Record<string, unknown> | undefined): string => (typeof o?.who === 'string' ? o.who : o?.filter === 'mine' ? 'mine' : 'both');
+
+/** Person, auf die ein Widget eingegrenzt ist (null = beide) */
+function useWidgetPerson(cfg: WidgetConfig): string | null {
+  const { acting, members } = useSession();
+  const who = widgetWho(cfg.options);
+  if (who === 'both') return null;
+  if (who === 'mine') return acting;
+  if (who === 'partner') return acting ? (members.find((m) => m.id !== acting)?.id ?? null) : null;
+  return members.some((m) => m.id === who) ? who : null;
+}
+
 export function AgendaWidget({ cfg, rows }: WidgetProps) {
   const days = Number(cfg.options?.days ?? 3);
   const t0 = today();
@@ -208,9 +225,16 @@ export function AgendaWidget({ cfg, rows }: WidgetProps) {
   const nav = useNavigate();
   const now = Date.now();
   const tz = householdTz();
+  const only = useWidgetPerson(cfg);
+  const rank = useMineRank();
+  const dayOf = (e: CalEvent) => {
+    const d = e.allDay ? e.start : zonedParts(e.start, tz).date;
+    return d < t0 ? t0 : d;
+  };
+  // je Tag: eigene und gemeinsame zuerst, darunter die der anderen Person
   const list = (q.data ?? [])
-    .filter((e) => (e.allDay ? e.end > t0 : Date.parse(e.end) > now))
-    .sort((a, b) => (a.allDay !== b.allDay ? (a.allDay ? -1 : 1) : a.start.localeCompare(b.start)));
+    .filter((e) => (e.allDay ? e.end > t0 : Date.parse(e.end) > now) && concerns(e.persons, only))
+    .sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || rank(a.persons) - rank(b.persons) || (a.allDay !== b.allDay ? (a.allDay ? -1 : 1) : a.start.localeCompare(b.start)));
   const limit = rows * 3 + (rows > 1 ? 1 : 0);
   let lastDay = '';
   return (
@@ -219,7 +243,7 @@ export function AgendaWidget({ cfg, rows }: WidgetProps) {
       <div className="mini-list">
         {q.data && list.length === 0 && <div className="small muted">{days === 1 ? 'Heute keine Termine' : 'Keine Termine'}</div>}
         {list.slice(0, limit).map((e) => {
-          const d = e.allDay ? (e.start < t0 ? t0 : e.start) : zonedParts(e.start, tz).date < t0 ? t0 : zonedParts(e.start, tz).date;
+          const d = dayOf(e);
           const showDay = days > 1 && d !== lastDay;
           lastDay = d;
           return (
@@ -249,14 +273,16 @@ export function TasksWidget({ cfg, rows }: WidgetProps) {
   const { acting, person, members } = useSession();
   const pending = useOutbox();
   const t0 = today();
-  const mine = cfg.options?.filter === 'mine';
+  const only = useWidgetPerson(cfg);
+  const rank = useMineRank();
   const list = useMemo(
     () =>
       (q.data ?? [])
-        .filter((t) => t.status === 'open' && (!mine || !acting || t.assignee === acting || t.assignee === 'both' || t.assignee === null))
+        .filter((t) => t.status === 'open' && concerns(whoOf(t.assignee), only))
         .filter((t) => !t.dueDate || t.dueDate <= addDays(t0, 6))
-        .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.priority - a.priority),
-    [q.data, mine, acting, t0],
+        // eigene und gemeinsame oben, darunter die der anderen Person
+        .sort((a, b) => rank(whoOf(a.assignee)) - rank(whoOf(b.assignee)) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.priority - a.priority),
+    [q.data, only, rank, t0],
   );
   const overdue = list.filter((t) => t.dueDate && t.dueDate < t0).length;
   const limit = rows === 1 ? 2 : rows * 3;
@@ -737,6 +763,52 @@ export function GoalsWidget({ cfg, rows }: WidgetProps) {
   );
 }
 
+// ---------------------------------------------------------------- Rauchen
+
+export function SmokeWidget({ cfg, rows }: WidgetProps) {
+  const q = useSmoke();
+  const nav = useNavigate();
+  const { members, acting, isWall } = useSession();
+  const [pick, setPick] = useState(false);
+  const t0 = today();
+  const count = (id: string) => {
+    const n = sumDays(q.data?.days ?? [], id, t0, addDays(t0, 1));
+    return n.cig + n.joint;
+  };
+  const me = !isWall && acting ? acting : null;
+  const rest = members.filter((m) => m.id !== me);
+  const goal = me ? q.data?.goals.find((g) => g.userId === me) : undefined;
+  return (
+    <>
+      <Head cfg={cfg} to="/rauchen" />
+      <div className="smoke-w click" onClick={() => nav('/rauchen')}>
+        {me && (
+          <div className="grow">
+            <span className="smoke-num">{count(me)}</span> <span className="small muted">heute</span>
+          </div>
+        )}
+        {!me && (
+          <div className="grow row wrap" style={{ gap: 14 }}>
+            {rest.map((m) => (
+              <span key={m.id} className="row" style={{ gap: 6 }}>
+                <Avatar person={m} size="small" /> <b className="num">{count(m.id)}</b>
+              </span>
+            ))}
+          </div>
+        )}
+        <IconButton icon="plus" variant="accent" label="Geraucht" onClick={(e) => (e.stopPropagation(), setPick(true))} />
+      </div>
+      {rows > 1 && goal && (
+        <div className="col" style={{ gap: 4, marginTop: 8 }}>
+          {goal.max > 0 && <Progress value={goal.used} max={goal.max} over={goal.used > goal.max} />}
+          <div className="tiny muted ellipsis">{smokeGoalTitle(goal)}</div>
+        </div>
+      )}
+      {pick && <SmokeSheet onClose={() => setPick(false)} />}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- Zuordnung
 
 export const WIDGET_COMPONENTS: Record<WidgetConfig['type'], (p: WidgetProps) => ReactNode> = {
@@ -755,6 +827,7 @@ export const WIDGET_COMPONENTS: Record<WidgetConfig['type'], (p: WidgetProps) =>
   budget: BudgetWidget,
   rules: RulesWidget,
   goals: GoalsWidget,
+  smoke: SmokeWidget,
 };
 
 export function sizeInfo(size: WidgetSize) {

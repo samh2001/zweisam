@@ -139,7 +139,7 @@ export function NotifySettings() {
           </div>
         )}
         <ToggleRow label="Zurückhaltende Inhalte" sub="Keine Beträge oder privaten Titel in Push/WhatsApp" checked={p.reduceSensitive} onChange={(reduceSensitive) => save({ ...p, reduceSensitive })} />
-        <ToggleRow label="Bündeln" sub="Mehrere Hinweise kurz hintereinander als eine Nachricht" checked={p.bundle} onChange={(bundle) => save({ ...p, bundle })} />
+        <ToggleRow label="Bündeln" sub="Was gleichzeitig ansteht, kommt als eine Nachricht" checked={p.bundle} onChange={(bundle) => save({ ...p, bundle })} />
       </div>
 
       <TestCard push={!!ch?.push.devices} wa={wa} />

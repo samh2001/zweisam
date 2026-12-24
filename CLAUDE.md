@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 202 Servertests
+npx vitest run                      # 215 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 86/86.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 90/90.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -93,7 +93,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    über `safeFetchText` (nur https, keine privaten Adressen; Test: `RECIPE_IMPORT_ALLOW_LOCAL=1`), speichert nichts.
    `Sheet` darf beim Tippen nie den Fokus holen (Effekt hängt nur an `open`, `onClose` über Ref) – sonst geht die Tastatur zu.
 9j. **Hinweise an die andere Person** (`services/activity.ts`): Einkaufsliste (`shoppingAdded` in `addItem`, je Person
-   gesammelt, `SHOPPING_NOTICE_DELAY_MS` Standard 90 s, `flushShopping()` beim Beenden), Aufgabe zugewiesen (`taskAssigned`),
+   nur Sekunden gesammelt, siehe 9zy, `flushShopping()` beim Beenden), Aufgabe zugewiesen (`taskAssigned`),
    neuer gemeinsamer Termin (`eventCreated`). Nie an sich selbst, nie bei privaten Einträgen, ohne Person (Wandtablet) keiner.
    Neue Benachrichtigungsarten: `NotifType` + `NOTIF_TYPES` + `defaultNotifyPrefs` in shared/settings.ts (Einstellungen zeigen sie automatisch).
 9k. **Chat** (`routes/chat.ts`, `web/src/pages/chat/Chat.tsx`, Zeichnen `Draw.tsx`): nur persönliche App (`requireUser`, Wand
@@ -284,6 +284,16 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Seite), Nachbarn werden vorab geladen. Ansicht „Tag“ = `Timeline` mit einem Tag (ausgeblendet mit `calendar.week`). Zoom in Woche/Tag:
    CSS-Variable `--hour` (16–96 px, `zw.cal.hour`), zwei Finger oder Strg + Mausrad. Schraffur: ein Muster über die ganze Woche
    (`dayTint`, `STRIPES`), jeder Tag zeigt seinen Ausschnitt – nie je Spalte neu beginnen lassen.
+9zy. **Runde 16 – Live-Benachrichtigungen:** kein künstliches Warten mehr. `activity.ts`: `noticeDelay` 2,5 s, 25 s nur wenn an dieselbe
+   Person in der letzten Minute schon etwas ging. `notify.ts`: eine Warteschlange je Person + Kanal, Wiederholung 5/20/60/300/900 s.
+   `push.ts`: alle Geräte parallel, 8 s Zeitlimit. Scheduler-Takt 10 s; Google-Abgleich/Backup laufen daneben (`aside`), nie davor warten.
+   Client: `sw.js` meldet jeden Push an die offene App (`postMessage {type:'push'}`), `pushsubscriptionchange` meldet neu an;
+   `sync.ts` verbindet nach dem Aufwachen sofort neu (`reconnectNow`). **Rauchen** (`pages/smoke/`, `routes/smoke.ts`, `shared/smoke.ts`,
+   Migration 16 `smokes`/`smoke_goals`/`smoke_fines`): FAB → zwei Knöpfe; Ziel „höchstens n“ je Tag/Woche/Monat oder rauchfrei, Strafe
+   entsteht beim Verfehlen einmal je Zeitraum. **Eigenes zuerst:** `lib/mine.ts` (`useMineRank`: eigen/gemeinsam vor Partner) für Kalender, Widgets,
+   Aufgaben. Widget-Option `who` (`widgetWho`). Monat: „+n“ unten mittig, `fillGaps` lässt verdeckte Balken an freien Tagen nachrücken.
+   Verknüpfte Aufgaben zeigen „Erledigt von …“ (`ChatRef.done`). Ziel-Popup 3 s gesperrt (`HOLD_MS`). Dateinamen nie nur in
+   Groß-/Kleinschreibung unterscheiden (Smoke/smoke bricht auf Mac/Windows).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen

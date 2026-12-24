@@ -272,9 +272,64 @@ export interface ChatRef {
   sub: string | null;
   /** open/done: Zustand; gone: gelöscht; hidden: privat (nur Titel zur Zeit des Teilens) */
   state: 'open' | 'done' | 'gone' | 'hidden';
+  /** Aufgabe: von wem und wann erledigt (steht z. B. am verknüpften Termin) */
+  done?: { by: string | null; at: string | null };
   link: string | null;
   color: string | null;
   image: string | null;
+}
+
+/** Rauchen: ein Eintrag je Zigarette/Joint */
+export type SmokeKind = 'cig' | 'joint';
+export interface Smoke {
+  id: string;
+  userId: string;
+  kind: SmokeKind;
+  at: string;
+  /** Tag in Haushaltszeit */
+  date: string;
+}
+export interface SmokeDay {
+  userId: string;
+  date: string;
+  cig: number;
+  joint: number;
+}
+export type SmokePeriod = 'day' | 'week' | 'month';
+/** Ziel: höchstens `max` je Zeitraum (0 = rauchfrei), sonst Strafe */
+export interface SmokeGoal {
+  id: string;
+  userId: string;
+  kind: SmokeKind | 'all';
+  max: number;
+  period: SmokePeriod;
+  penalty: string | null;
+  startDate: string;
+  /** im laufenden Zeitraum */
+  used: number;
+  /** so viele abgeschlossene Zeiträume in Folge eingehalten */
+  streak: number;
+}
+export interface SmokeFine {
+  id: string;
+  goalId: string;
+  userId: string;
+  /** erster Tag des Zeitraums */
+  periodStart: string;
+  period: SmokePeriod;
+  penalty: string;
+  settledAt: string | null;
+}
+export interface SmokeData {
+  /** Tagessummen der letzten 13 Monate (nur Tage mit Einträgen) */
+  days: SmokeDay[];
+  /** letzte Einträge, neueste zuerst */
+  recent: Smoke[];
+  /** letzter Eintrag je Person und erster überhaupt (für Durchschnitt und rauchfreie Tage) */
+  last: Record<string, string>;
+  first: Record<string, string>;
+  goals: SmokeGoal[];
+  fines: SmokeFine[];
 }
 
 /** Papierkorb: Arten gelöschter Einträge */

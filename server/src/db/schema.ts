@@ -748,4 +748,40 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (rule_id, user_id, date)
   );
   `,
+  // 16: Rauchen – Einträge, Ziele (höchstens x je Zeitraum) und fällige Strafen
+  `
+  CREATE TABLE smokes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL,
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX smokes_user_date ON smokes(user_id, date);
+  CREATE TABLE smoke_goals (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    max INTEGER NOT NULL,
+    period TEXT NOT NULL,
+    penalty TEXT,
+    start_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE TABLE smoke_fines (
+    id TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    period TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    penalty TEXT NOT NULL,
+    settled_at TEXT,
+    settled_by TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (goal_id, period_start)
+  );
+  `,
 ];

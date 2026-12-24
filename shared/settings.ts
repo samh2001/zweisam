@@ -11,6 +11,7 @@ export type ModuleKey =
   | 'stars'
   | 'rules'
   | 'goals'
+  | 'smoke'
   | 'office'
   | 'finance'
   | 'board'
@@ -28,6 +29,7 @@ export const MODULES: Record<ModuleKey, { title: string; short: string; icon: st
   stars: { title: 'Gute Nudel Board', short: 'Gute Nudel', icon: 'star', path: '/sterne' },
   rules: { title: 'Regeln', short: 'Regeln', icon: 'scale', path: '/regeln' },
   goals: { title: 'Ziele', short: 'Ziele', icon: 'target', path: '/ziele' },
+  smoke: { title: 'Rauchen', short: 'Rauchen', icon: 'cigarette', path: '/rauchen' },
   office: { title: 'Büro & Finanzen', short: 'Büro', icon: 'stamp', path: '/buero' },
   finance: { title: 'Finanzen', short: 'Finanzen', icon: 'wallet', path: '/finanzen' },
   board: { title: 'Pinnwand', short: 'Pinnwand', icon: 'sticky-note', path: '/pinnwand' },
@@ -47,6 +49,7 @@ export const MODULE_LOOK: Record<ModuleKey, { emoji: string }> = {
   stars: { emoji: '🍜' },
   rules: { emoji: '📜' },
   goals: { emoji: '🎯' },
+  smoke: { emoji: '🚬' },
   office: { emoji: '📮' },
   finance: { emoji: '💶' },
   board: { emoji: '📌' },
@@ -65,6 +68,7 @@ export const MODULE_ORDER: ModuleKey[] = [
   'stars',
   'rules',
   'goals',
+  'smoke',
   'office',
   'finance',
   'board',
@@ -373,7 +377,7 @@ export function defaultWall(): WallSettings {
 
 // ---------------------------------------------------------------- Benachrichtigungen
 
-export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge' | 'rule' | 'goal';
+export type NotifType = 'calendar' | 'waste' | 'task' | 'case' | 'case_reminder' | 'star' | 'finance' | 'board' | 'shopping' | 'assigned' | 'partner_event' | 'chat' | 'partner' | 'location' | 'nudge' | 'rule' | 'goal' | 'smoke';
 
 export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?: boolean; repeat?: boolean }> = {
   calendar: { label: 'Termine', hint: 'Erinnerung vor Terminbeginn', lead: true },
@@ -393,6 +397,7 @@ export const NOTIF_TYPES: Record<NotifType, { label: string; hint: string; lead?
   nudge: { label: 'Anstupsen & Anfragen', hint: 'Wenn der andere dich anstupst oder etwas fragt – vibriert mehrmals' },
   rule: { label: 'Regeln', hint: 'Neue Regel, Verstoß eingetragen, Strafe erledigt' },
   goal: { label: 'Ziele', hint: 'Regelmäßige Erinnerung an deine Ziele, neues Ziel, Ziel erreicht' },
+  smoke: { label: 'Rauchen', hint: 'Neues Ziel des anderen, Ziel überschritten, Strafe erledigt' },
 };
 
 export interface ChannelSet {
@@ -424,7 +429,7 @@ export interface NotifyPrefs {
   };
   /** Inhalte ohne sensible Details (Beträge, private Titel) */
   reduceSensitive: boolean;
-  /** Sammelmeldung: mehrere Hinweise innerhalb weniger Minuten zusammenfassen (Push/WhatsApp) */
+  /** Sammelmeldung: gleichzeitig Anstehendes zusammenfassen (Push/WhatsApp) – verzögert nichts */
   bundle: boolean;
   timezone: string | null;
 }
@@ -451,6 +456,7 @@ export function defaultNotifyPrefs(): NotifyPrefs {
       nudge: { enabled: true, channels: ch(true, true) },
       rule: { enabled: true, channels: ch(true, true) },
       goal: { enabled: true, channels: ch(true, true) },
+      smoke: { enabled: true, channels: ch(true, true) },
     },
     // Ruhezeit ab Werk aus: Push soll immer sofort kommen (einschaltbar)
     quiet: { enabled: false, from: '22:00', to: '07:00' },

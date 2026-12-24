@@ -1,5 +1,5 @@
 /**
- * Zeitplaner: läuft im Serverprozess, alle 30 Sekunden.
+ * Zeitplaner: läuft im Serverprozess, alle 10 Sekunden (Erinnerungen kommen damit auf wenige Sekunden genau).
  * Jede Aufgabe ist idempotent (Dedupe-Schlüssel / Job-Marken) – ein Neustart oder doppelter Lauf
  * erzeugt keine doppelten Nachrichten oder Buchungen.
  */
@@ -28,7 +28,7 @@ let lastGoogle = 0;
 
 export function startScheduler() {
   if (timer || config.disableScheduler) return;
-  timer = setInterval(() => void tick(), 30_000);
+  timer = setInterval(() => void tick(), 10_000);
   timer.unref();
   setTimeout(() => void tick(), 3_000).unref();
 }
@@ -46,6 +46,13 @@ async function step(name: string, fn: () => unknown) {
   }
 }
 
+const asideBusy = new Set<string>();
+function aside(name: string, fn: () => unknown) {
+  if (asideBusy.has(name)) return;
+  asideBusy.add(name);
+  void step(name, fn).finally(() => asideBusy.delete(name));
+}
+
 export async function tick(now = Date.now()) {
   if (busy) return;
   busy = true;
@@ -59,12 +66,13 @@ export async function tick(now = Date.now()) {
     await step('büro', () => runCaseReminders(now));
     await step('ziele', () => goalReminders(now));
     await step('tagesübersicht', () => digests(now));
-    if (tickNo % 10 === 1) await step('fixkosten', () => bookDueRecurring());
-    if (now - lastGoogle > 3 * MIN) {
+    if (tickNo % 30 === 1) await step('fixkosten', () => bookDueRecurring());
+    // Langsames läuft nebenher und hält keine Erinnerung auf
+    if (now - lastGoogle > MIN) {
       lastGoogle = now;
-      await step('google', () => syncAll());
+      aside('google', () => syncAll());
     }
-    await step('sicherung', () => nightly(now));
+    aside('sicherung', () => nightly(now));
     await step('zustellung', () => processDeliveries());
   } finally {
     busy = false;

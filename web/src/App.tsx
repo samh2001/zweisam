@@ -41,6 +41,7 @@ const loaders = {
   chat: () => import('./pages/chat/Chat'),
   location: () => import('./pages/location/Location'),
   rules: () => import('./pages/rules/Rules'),
+  smoke: () => import('./pages/smoke/Smoke'),
 };
 const Shopping = lazy(loaders.shopping);
 const Chat = lazy(loaders.chat);
@@ -51,6 +52,7 @@ const Finance = lazy(loaders.finance);
 const Notifications = lazy(loaders.notifications);
 const Settings = lazy(loaders.settings);
 const Rules = lazy(loaders.rules);
+const Smoke = lazy(loaders.smoke);
 const Welcome = lazy(loaders.welcome);
 
 function preloadChunks() {
@@ -173,6 +175,7 @@ function Gate() {
           <Route path="sterne" element={<Lazy el={<Stars />} />} />
           <Route path="regeln" element={<Lazy el={<Rules />} />} />
           <Route path="ziele" element={<Lazy el={<Goals />} />} />
+          <Route path="rauchen" element={<Lazy el={<Smoke />} />} />
           <Route path="buero" element={<Lazy el={<Office />} />} />
           <Route path="buero/dokumente" element={<Lazy el={<OfficeDocuments />} />} />
           <Route path="buero/formulare" element={<Lazy el={<FormEditor />} />} />

@@ -4,12 +4,13 @@
  */
 import { lazy, Suspense, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ChatRefType, LinkItem } from '@shared/types';
+import type { ChatRef, ChatRefType, LinkItem } from '@shared/types';
 import { act } from '../lib/actions';
 import { api, fileUrl } from '../lib/api';
 import { useApi } from '../lib/query';
 import { useSession } from '../lib/session';
 import { useHidden } from '../lib/hidden';
+import { dateOf, dayLabel, timeOf } from '../lib/format';
 import { Icon } from './icons';
 import { Button, IconButton, Sheet } from './kit';
 import { REF_META, useRefPreview } from '../pages/chat/share';
@@ -89,7 +90,7 @@ export function LinkedItems({
   return (
     <div className="links">
       {items.map((l) => (
-        <LinkRow key={l.id} type={l.ref.type} title={l.ref.title} sub={l.ref.sub} color={l.ref.color} image={l.ref.image} done={l.ref.state === 'done'} onOpen={l.ref.link ? () => nav(l.ref.link!) : undefined} onRemove={() => void remove(l)} />
+        <LinkRow key={l.id} type={l.ref.type} title={l.ref.title} sub={l.ref.sub} color={l.ref.color} image={l.ref.image} done={l.ref.state === 'done'} doneInfo={l.ref.done} onOpen={l.ref.link ? () => nav(l.ref.link!) : undefined} onRemove={() => void remove(l)} />
       ))}
       {(pending ?? []).map((p) => (
         <PendingRow key={p.id} p={p} onRemove={() => onPending?.((pending ?? []).filter((x) => x.id !== p.id))} />
@@ -143,6 +144,21 @@ export function LinkedItems({
   );
 }
 
+/** Nur ansehen (z. B. in den Termin-Details): verknüpfte Einträge, Aufgaben mit „Erledigt von …“ */
+export function LinkedList({ type, id }: { type: ChatRefType; id: string }) {
+  const nav = useNavigate();
+  const q = useApi<{ items: LinkItem[] }>(['links', type, id], `/api/links?type=${type}&id=${encodeURIComponent(id)}`);
+  const items = q.data?.items ?? [];
+  if (!items.length) return null;
+  return (
+    <div className="links">
+      {items.map(({ id: key, ref: r }) => (
+        <LinkRow key={key} type={r.type} title={r.title} sub={r.sub} color={r.color} image={r.image} done={r.state === 'done'} doneInfo={r.done} onOpen={r.link ? () => nav(r.link!) : undefined} />
+      ))}
+    </div>
+  );
+}
+
 function PendingRow({ p, onRemove }: { p: PendingLink; onRemove: () => void }) {
   // frisch angelegt (ohne Titel aus der Auswahl): Titel nachladen
   const prev = useRefPreview(p.title ? null : { type: p.type, id: p.id });
@@ -156,6 +172,7 @@ function LinkRow({
   color,
   image,
   done,
+  doneInfo,
   onOpen,
   onRemove,
 }: {
@@ -165,10 +182,14 @@ function LinkRow({
   color?: string | null;
   image?: string | null;
   done?: boolean;
+  doneInfo?: ChatRef['done'];
   onOpen?: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   const meta = REF_META[type];
+  const { person } = useSession();
+  const by = doneInfo?.by ? person(doneInfo.by)?.name.split(' ')[0] : null;
+  const at = doneInfo?.at ? `${dayLabel(dateOf(doneInfo.at))}, ${timeOf(doneInfo.at)}` : null;
   return (
     <div className={`link-row${done ? ' done' : ''}`}>
       <button type="button" className="link-open" onClick={onOpen} disabled={!onOpen} aria-label={`${meta.label}: ${title} öffnen`}>
@@ -176,16 +197,20 @@ function LinkRow({
           <img className="link-img" src={fileUrl(image)} alt="" loading="lazy" />
         ) : (
           <span className="link-ic" style={color ? ({ '--rc': color } as CSSProperties) : undefined}>
-            <Icon name={meta.icon} size={17} />
+            <Icon name={doneInfo ? 'check' : meta.icon} size={17} strokeWidth={doneInfo ? 3 : undefined} />
           </span>
         )}
         <span className="grow link-text">
           <span className="link-title">{title}</span>
-          <span className="link-sub">{[meta.label, sub].filter(Boolean).join(' · ')}</span>
+          {doneInfo ? (
+            <span className="link-sub link-done">{[by ? `Erledigt von ${by}` : 'Erledigt', at].filter(Boolean).join(' · ')}</span>
+          ) : (
+            <span className="link-sub">{[meta.label, sub].filter(Boolean).join(' · ')}</span>
+          )}
         </span>
         {onOpen && <Icon name="chevron-right" size={16} className="muted" />}
       </button>
-      <IconButton icon="x" size="small" label={`Verknüpfung mit „${title}“ lösen`} onClick={onRemove} />
+      {onRemove && <IconButton icon="x" size="small" label={`Verknüpfung mit „${title}“ lösen`} onClick={onRemove} />}
     </div>
   );
 }

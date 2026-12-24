@@ -17,21 +17,43 @@ import { TxSheet, type TxPreset } from './TxSheet';
 /** Beleg hochladen und gleich öffnen */
 export function useReceiptUpload(onUploaded: (r: Receipt) => void) {
   const [busy, setBusy] = useState(false);
-  const upload = async (f: File | undefined) => {
-    if (!f) return;
+  /** true = hochgeladen */
+  const upload = async (f: File | undefined): Promise<boolean> => {
+    if (!f) return false;
     setBusy(true);
     try {
       const blob = f.type.startsWith('image/') ? await shrinkImage(f, 2400, 0.9) : f;
       const up = await uploadFile(blob, f.name, { private: true });
       const r = await act<Receipt>('POST', '/api/finance/receipts', { id: uuid(), fileId: up.id }, { topics: ['finance'], label: 'Beleg hochladen' });
       if (r.ok) onUploaded(r.data);
+      return r.ok;
     } catch (e) {
       toastError(errorText(e));
+      return false;
     } finally {
       setBusy(false);
     }
   };
   return { busy, upload };
+}
+
+/** Von außerhalb der Finanzen (z. B. Einkauf): fotografierten Beleg hochladen, dann der übliche Beleg-Bogen */
+export function ReceiptFlow({ file, onClose }: { file: File; onClose: () => void }) {
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const { upload } = useReceiptUpload(setReceipt);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void upload(file).then((ok) => !ok && onClose());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (receipt) return <ReceiptSheet receipt={receipt} onClose={onClose} />;
+  return (
+    <Sheet open onClose={onClose} title="Beleg">
+      <Skeleton rows={4} />
+    </Sheet>
+  );
 }
 
 /** Beleg als Datei/PDF hochladen (Fotografieren läuft über das Plus unten rechts) */

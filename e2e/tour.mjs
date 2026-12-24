@@ -11,6 +11,7 @@ const PAGES = [
   ['/sterne', 'sterne'],
   ['/regeln', 'regeln'],
   ['/ziele', 'ziele'],
+  ['/rauchen', 'rauchen'],
   ['/buero', 'buero'],
   ['/finanzen', 'finanzen'],
   ['/finanzen/buchungen', 'finanzen-buchungen'],

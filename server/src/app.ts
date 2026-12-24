@@ -21,6 +21,7 @@ import { locationRoutes } from './routes/location';
 import { nudgeRoutes } from './routes/nudges';
 import { ruleRoutes } from './routes/rules';
 import { goalRoutes } from './routes/goals';
+import { smokeRoutes } from './routes/smoke';
 import { starRoutes } from './routes/stars';
 import { officeRoutes } from './routes/office';
 import { financeRoutes } from './routes/finance';
@@ -165,6 +166,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(nudgeRoutes);
   await app.register(ruleRoutes);
   await app.register(goalRoutes);
+  await app.register(smokeRoutes);
   await app.register(officeRoutes);
   await app.register(financeRoutes);
   await app.register(boardRoutes);

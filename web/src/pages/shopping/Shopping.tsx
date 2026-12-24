@@ -1,5 +1,5 @@
 /** Einkaufsliste: Schnelleingabe mit Vorschlägen, Kategorien, Abhaken, Scannen (Kamera dauerhaft), unbekannte Barcodes. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Person, Product, ShoppingItem, ShoppingTrip, UnknownScan } from '@shared/types';
 import { SHOPPING_CATEGORIES } from '@shared/settings';
 import { autoSplit, formatQty, guessCategory, parseQuickInput, UNITS } from '@shared/shopping';
@@ -24,6 +24,8 @@ import { useNewParam } from '../../lib/deeplink';
 import { toast } from '../../lib/toast';
 
 const KEY = ['shopping'];
+// Finanzen nur laden, wenn wirklich ein Beleg fotografiert wird
+const ReceiptFlow = lazy(() => import('../finance/Receipts').then((m) => ({ default: m.ReceiptFlow })));
 
 function focusQuick() {
   const el = document.getElementById('shop-quick') as HTMLInputElement | null;
@@ -49,6 +51,9 @@ export default function Shopping() {
   const [share, setShare] = useState<RefTarget | null>(null);
   const modules = useModules();
   const hidden = useHidden();
+  const cam = useRef<HTMLInputElement>(null);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const receipts = !isWall && modules.includes('office') && !hidden('office.finance') && !hidden('finance.receipts');
   const canShare = !isWall && modules.includes('chat') && !hidden('chat.refs');
   const queue = useOutbox();
   useNewParam(focusQuick);
@@ -272,11 +277,18 @@ export default function Shopping() {
       <Fab
         label="Hinzufügen"
         actions={[
+          { label: 'Beleg fotografieren', icon: 'receipt', onClick: () => cam.current?.click(), hidden: !receipts },
           { label: 'Barcode scannen', icon: 'scan', onClick: () => setScanOpen(true), hidden: hidden('shopping.scan') },
           { label: 'Gemerkte Produkte', icon: 'package', onClick: () => setProductsOpen(true), hidden: hidden('shopping.products') },
           { label: 'Artikel eintippen', icon: 'pencil', onClick: focusQuick },
         ]}
       />
+      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (setReceipt(e.target.files?.[0] ?? null), (e.target.value = ''))} />
+      {receipt && (
+        <Suspense fallback={null}>
+          <ReceiptFlow file={receipt} onClose={() => setReceipt(null)} />
+        </Suspense>
+      )}
     </>
   );
 }

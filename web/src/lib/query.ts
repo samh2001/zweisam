@@ -19,7 +19,8 @@ export const qc = new QueryClient({
 
 /** Welche Abfragen ein Live-Ereignis betrifft (Server meldet nur Bereiche, nie Inhalte). */
 const TOPICS: Record<string, string[][]> = {
-  tasks: [['tasks'], ['activity'], ['dash'], ['chat', 'list'], ['trash']],
+  // Verknüpfungen: erledigte Aufgaben zeigt auch der Termin
+  tasks: [['tasks'], ['activity'], ['dash'], ['chat', 'list'], ['trash'], ['links']],
   shopping: [['shopping'], ['dash'], ['chat', 'list'], ['trash']],
   products: [['products']],
   scans: [['scans']],

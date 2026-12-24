@@ -46,6 +46,7 @@ export const HIDE_AREAS: HideArea[] = [
   { module: 'stars', features: [] },
   { module: 'rules', features: [] },
   { module: 'goals', features: [] },
+  { module: 'smoke', features: [] },
   {
     module: 'office',
     features: [

@@ -89,8 +89,8 @@ export function notify(input: NotifyInput): NotifyResult {
 
   const muted = !input.force && prefs.muteUntil && Date.parse(prefs.muteUntil) > Date.now();
   const quiet = input.force ? null : quietUntil(input.userId);
-  const bundleDelay = !input.force && prefs.bundle && input.type !== 'digest' ? new Date(Date.now() + 5 * 60000).toISOString() : null;
-  const notBefore = quiet ?? bundleDelay;
+  // außerhalb der Ruhezeit immer sofort – „Bündeln“ fasst nur zusammen, was ohnehin gleichzeitig ansteht
+  const notBefore = quiet;
   const addDelivery = (channel: 'push' | 'whatsapp') => {
     const status = muted ? 'skipped' : 'queued';
     db()
@@ -140,6 +140,7 @@ export const PUSH_AREA: Record<string, ModuleKey | 'partner' | 'system'> = {
   nudge: 'partner',
   rule: 'rules',
   goal: 'goals',
+  smoke: 'smoke',
 };
 /** Hinweis-Arten je Bereich (für „Bereich geöffnet → gelesen“) */
 export function typesOfModule(m: string): string[] {
@@ -190,50 +191,41 @@ interface PendingRow {
 }
 
 /**
- * Ausstehende Zustellungen versenden. Läuft schon ein Durchgang, wird auf ihn gewartet (und danach
- * noch einmal geprüft) – so meldet z. B. die Testnachricht den echten Status statt „wartet“.
+ * Ausstehende Zustellungen versenden – je Person und Kanal eine eigene Schlange: ein langsames Gerät oder ein
+ * hängender Push-Dienst hält die andere Person nicht auf. Läuft die Schlange schon, nimmt sie Neues gleich mit;
+ * gewartet wird auf alle laufenden (so meldet z. B. die Testnachricht den echten Status statt „wartet“).
  */
-let current: Promise<void> | null = null;
-let again = false;
+const running = new Map<string, Promise<void>>();
+const QUEUED = `SELECT d.id, d.notification_id, d.channel, d.attempts, n.user_id, n.type, n.title, n.body, n.title_reduced, n.body_reduced, n.link
+  FROM deliveries d JOIN notifications n ON n.id = d.notification_id
+  WHERE d.status = 'queued' AND (d.not_before IS NULL OR d.not_before <= @now)`;
 
-export function processDeliveries(): Promise<void> {
-  if (current) {
-    again = true;
-    return current;
+export async function processDeliveries(): Promise<void> {
+  const keys = db()
+    .prepare(
+      `SELECT DISTINCT n.user_id, d.channel FROM deliveries d JOIN notifications n ON n.id = d.notification_id
+       WHERE d.status = 'queued' AND (d.not_before IS NULL OR d.not_before <= ?)`,
+    )
+    .all(nowIso()) as Array<{ user_id: string; channel: string }>;
+  for (const k of keys) {
+    const key = `${k.user_id}|${k.channel}`;
+    if (running.has(key)) continue;
+    running.set(key, drain(k.user_id, k.channel).finally(() => running.delete(key)));
   }
-  current = (async () => {
-    try {
-      do {
-        again = false;
-        await deliverRound();
-      } while (again);
-    } finally {
-      current = null;
-    }
-  })();
-  return current;
+  await Promise.allSettled([...running.values()]);
 }
 
-async function deliverRound(): Promise<void> {
-  for (let round = 0; round < 5; round++) {
-    const rows = db()
-      .prepare(
-        `SELECT d.id, d.notification_id, d.channel, d.attempts, n.user_id, n.type, n.title, n.body, n.title_reduced, n.body_reduced, n.link
-         FROM deliveries d JOIN notifications n ON n.id = d.notification_id
-         WHERE d.status = 'queued' AND (d.not_before IS NULL OR d.not_before <= ?)
-         ORDER BY d.not_before, n.created_at LIMIT 30`,
-      )
-      .all(nowIso()) as PendingRow[];
-    if (!rows.length) break;
-    // Gruppieren je Person + Kanal (Sammelmeldungen)
-    const groups = new Map<string, PendingRow[]>();
-    for (const r of rows) {
-      const k = `${r.user_id}|${r.channel}`;
-      groups.set(k, [...(groups.get(k) ?? []), r]);
-    }
-    for (const list of groups.values()) await deliverGroup(list);
+async function drain(userId: string, channel: string): Promise<void> {
+  const next = db().prepare(`${QUEUED} AND n.user_id = @userId AND d.channel = @channel ORDER BY n.created_at LIMIT 30`);
+  for (let round = 0; round < 200; round++) {
+    const rows = next.all({ now: nowIso(), userId, channel }) as PendingRow[];
+    if (!rows.length) return;
+    await deliverGroup(rows);
   }
 }
+
+/** Erneut versuchen, wenn der Push-Dienst gerade nicht erreichbar ist (danach gilt es als fehlgeschlagen) */
+const RETRY_S = [5, 20, 60, 300, 900];
 
 function contentOf(r: PendingRow, reduce: boolean) {
   return reduce && r.title_reduced ? { title: r.title_reduced, body: r.body_reduced ?? '' } : { title: r.title, body: r.body };
@@ -287,7 +279,11 @@ async function deliverGroup(list: PendingRow[]) {
     if (res.ok) setStatus(usedIds, 'sent', null);
     // Ohne aktiviertes Gerät ist nichts schiefgegangen – ehrlich als „übersprungen“ mit Grund
     else if (res.noDevice) setStatus(usedIds, 'skipped', res.error);
-    else setStatus(usedIds, 'failed', res.error ?? 'Push fehlgeschlagen');
+    else if (res.retry && first.attempts < RETRY_S.length) {
+      const wait = RETRY_S[first.attempts] * 1000;
+      setStatus(usedIds, 'queued', res.error, null, new Date(Date.now() + wait).toISOString());
+      setTimeout(() => void processDeliveries(), wait + 50).unref();
+    } else setStatus(usedIds, 'failed', res.error ?? 'Push fehlgeschlagen');
   } else {
     const u = db().prepare('SELECT phone, whatsapp_consent_at FROM users WHERE id = ?').get(first.user_id) as
       | { phone: string | null; whatsapp_consent_at: string | null }

@@ -62,12 +62,22 @@ export function resolveRef(type: ChatRefType, id: string, viewer: string, snapsh
   switch (type) {
     case 'task': {
       const r = d.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as
-        | { title: string; status: string; due_date: string | null; due_time: string | null; assignee: string | null; visibility: string; owner_id: string | null; deleted_at: string | null; declined_by: string | null }
+        | { title: string; status: string; due_date: string | null; due_time: string | null; assignee: string | null; visibility: string; owner_id: string | null; deleted_at: string | null; declined_by: string | null; done_by: string | null; done_at: string | null }
         | undefined;
       if (!r || r.deleted_at) return gone(type, id, snapshot || 'Aufgabe');
       if (r.visibility === 'private' && r.owner_id !== viewer) return hidden(type, id, snapshot || 'Private Aufgabe');
       const sub = [when(r.due_date, r.due_time), r.declined_by ? `abgelehnt von ${memberName(r.declined_by)}` : who(r.assignee)].filter(Boolean).join(' · ');
-      return { type, id, title: r.title, sub: sub || null, state: r.status === 'done' ? 'done' : 'open', link: `/aufgaben?t=${id}`, color: null, image: null };
+      return {
+        type,
+        id,
+        title: r.title,
+        sub: sub || null,
+        state: r.status === 'done' ? 'done' : 'open',
+        ...(r.status === 'done' ? { done: { by: r.done_by, at: r.done_at } } : {}),
+        link: `/aufgaben?t=${id}`,
+        color: null,
+        image: null,
+      };
     }
     case 'event': {
       if (id.startsWith('l:')) {

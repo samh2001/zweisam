@@ -6,8 +6,16 @@
 import { memberIds, memberName } from '../lib/auth';
 import { notify } from './notify';
 
-/** Einkaufsliste: mehrere Einträge kurz hintereinander → eine Nachricht */
-export const SHOPPING_DELAY_MS = Number(process.env.SHOPPING_NOTICE_DELAY_MS ?? 90_000);
+/**
+ * Einkauf und „was der andere macht“: das Erste kommt praktisch sofort (nur Doppeltippen wird abgewartet).
+ * Geht es gleich weiter (z. B. beim Einkaufen abhaken), wird kurz gesammelt statt für jeden Artikel zu melden.
+ */
+const FIRST_MS = 2_500;
+const MORE_MS = 25_000;
+const lastSent = new Map<string, number>();
+export function noticeDelay(key: string, now = Date.now()): number {
+  return now - (lastSent.get(key) ?? 0) < 60_000 ? MORE_MS : FIRST_MS;
+}
 const pending = new Map<string, { names: string[]; timer: NodeJS.Timeout | null }>();
 
 function others(by: string | null | undefined): string[] {
@@ -21,7 +29,7 @@ export function shoppingAdded(by: string | null | undefined, name: string) {
   const p = pending.get(key) ?? { names: [], timer: null };
   if (!p.names.includes(name)) p.names.push(name);
   if (!p.timer) {
-    p.timer = setTimeout(() => flushShopping(key), SHOPPING_DELAY_MS);
+    p.timer = setTimeout(() => flushShopping(key), noticeDelay(`shop|${key}`));
     p.timer.unref?.();
   }
   pending.set(key, p);
@@ -34,6 +42,7 @@ export function flushShopping(onlyBy?: string) {
     pending.delete(by);
     if (p.timer) clearTimeout(p.timer);
     if (!p.names.length) continue;
+    lastSent.set(`shop|${by}`, Date.now());
     const n = p.names.length;
     const list = p.names.slice(0, 6).join(', ') + (n > 6 ? ` und ${n - 6} weitere` : '');
     for (const uid of others(by)) {
@@ -101,7 +110,7 @@ export function partnerDid(by: string | null | undefined, kind: PartnerKind, lin
   const p = partnerPending.get(key) ?? { by, kind, lines: [], timer: null };
   if (!p.lines.includes(line)) p.lines.push(line);
   if (!p.timer) {
-    p.timer = setTimeout(() => flushPartner(key), SHOPPING_DELAY_MS);
+    p.timer = setTimeout(() => flushPartner(key), noticeDelay(key));
     p.timer.unref?.();
   }
   partnerPending.set(key, p);
@@ -113,6 +122,7 @@ export function flushPartner(onlyKey?: string) {
     partnerPending.delete(key);
     if (p.timer) clearTimeout(p.timer);
     if (!p.lines.length) continue;
+    lastSent.set(key, Date.now());
     const d = PARTNER[p.kind];
     const n = p.lines.length;
     for (const uid of others(p.by))

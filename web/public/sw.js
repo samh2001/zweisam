@@ -69,7 +69,7 @@ self.addEventListener('fetch', (e) => {
  * Push je Bereich (Aufgaben, Einkauf, Chat …): eine Mitteilung pro Bereich, die sich aktualisiert statt sich zu stapeln.
  * Kommt kurz hintereinander mehr aus demselben Bereich, wird still ergänzt (kein erneutes Brummen).
  */
-const QUIET_MS = 2 * 60 * 1000;
+const QUIET_MS = 20 * 1000;
 self.addEventListener('push', (e) => {
   let d = {};
   try {
@@ -77,7 +77,30 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { title: 'Zweisam', body: e.data ? e.data.text() : '' };
   }
-  e.waitUntil(d.strong ? showStrong(d) : showGrouped(d));
+  e.waitUntil(Promise.all([d.strong ? showStrong(d) : showGrouped(d), tellApp()]));
+});
+
+/** Offene App sofort nachladen lassen */
+async function tellApp() {
+  for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) c.postMessage({ type: 'push' });
+}
+
+/** Browser erneuert die Push-Adresse von sich aus → gleich wieder anmelden, sonst käme bis zum nächsten Einrichten nichts mehr an */
+self.addEventListener('pushsubscriptionchange', (e) => {
+  e.waitUntil(
+    (async () => {
+      const key = e.oldSubscription && e.oldSubscription.options.applicationServerKey;
+      const sub = e.newSubscription || (key ? await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }) : null);
+      if (!sub) return;
+      const j = sub.toJSON();
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }),
+      });
+    })().catch(() => {}),
+  );
 });
 
 /** Anstupsen/Anfrage: bleibt stehen und brummt mehrmals kräftig (Mitteilung wird dreimal neu gemeldet) */

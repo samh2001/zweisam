@@ -36,9 +36,10 @@ import { Avatar, Button, COLORS, Chips, ErrorBox, Field, Help, IconButton, IconP
 import { RuleEditor } from '../../ui/RuleEditor';
 import { Fab } from '../../ui/Fab';
 import { PhotoField } from '../../ui/PhotoField';
-import { LinkedItems, saveLinks, type PendingLink } from '../../ui/Links';
+import { LinkedItems, LinkedList, saveLinks, type PendingLink } from '../../ui/Links';
 import { ShareButton } from '../chat/share';
 import { useNewParam } from '../../lib/deeplink';
+import { useMineRank } from '../../lib/mine';
 
 // ---------------------------------------------------------------- Daten
 
@@ -91,7 +92,11 @@ function onDay(e: CalEvent, d: DateStr, tz: string) {
   return first <= d && last >= d;
 }
 
-function sortEvents(a: CalEvent, b: CalEvent) {
+/** eigene und gemeinsame zuerst, darunter die der anderen Person; dann nach Uhrzeit */
+type Rank = (persons: string[]) => number;
+function sortEvents(a: CalEvent, b: CalEvent, rank: Rank) {
+  const r = rank(a.persons) - rank(b.persons);
+  if (r) return r;
   if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
   return a.start < b.start ? -1 : a.start > b.start ? 1 : a.title.localeCompare(b.title);
 }
@@ -208,13 +213,14 @@ export default function Calendar() {
   /** Scrollstand der Uhrzeiten, bleibt beim Blättern gleich */
   const scrollPos = useRef<number | null>(null);
   const tz = householdTz();
+  const rank = useMineRank();
 
   const [prevEvents, events, nextEvents] = useMemo(
     () =>
       [qPrev.data, q.data, qNext.data].map((l) =>
-        (l ?? []).filter((e) => (who === 'all' || e.persons.includes(who) || (e.persons.length === 0 && who === 'shared')) && (!cat || e.category === cat)).sort(sortEvents),
+        (l ?? []).filter((e) => (who === 'all' || e.persons.includes(who) || (e.persons.length === 0 && who === 'shared')) && (!cat || e.category === cat)).sort((a, b) => sortEvents(a, b, rank)),
       ),
-    [qPrev.data, q.data, qNext.data, who, cat],
+    [qPrev.data, q.data, qNext.data, who, cat, rank],
   );
   const colorOf = (e: CalEvent) => eventColor(e, info.data?.calendars, (id) => person(id), cats);
   // Kategorien, die im Zeitraum vorkommen (plus die gewählte)
@@ -424,7 +430,7 @@ interface Bar {
 }
 
 /** Termine einer Woche als Balken auf Bahnen verteilen (mehrtägige durchgehend, längere zuerst) */
-function weekBars(week: DateStr[], events: CalEvent[], tz: string): Bar[] {
+function weekBars(week: DateStr[], events: CalEvent[], tz: string, rank: Rank): Bar[] {
   const ws = week[0];
   const end = week.length - 1;
   const we = week[end];
@@ -436,7 +442,7 @@ function weekBars(week: DateStr[], events: CalEvent[], tz: string): Bar[] {
       const to = x.last > we ? end : diffDays(ws, x.last);
       return { e: x.e, s, n: to - s + 1, cutL: x.first < ws, cutR: x.last > we, multi: x.e.allDay || x.first !== x.last, lane: 0 };
     })
-    .sort((a, b) => Number(b.multi) - Number(a.multi) || a.s - b.s || b.n - a.n || sortEvents(a.e, b.e));
+    .sort((a, b) => rank(a.e.persons) - rank(b.e.persons) || Number(b.multi) - Number(a.multi) || a.s - b.s || b.n - a.n || sortEvents(a.e, b.e, rank));
   const lanes: boolean[][] = [];
   for (const it of items) {
     let l = 0;
@@ -455,10 +461,34 @@ function weekBars(week: DateStr[], events: CalEvent[], tz: string): Bar[] {
   return items;
 }
 
-const LANE = 17;
+/** Sichtbare Balken; verdeckte mehrtägige rutschen an Tagen mit freier Bahn nach (sonst stünde dort nur „+1“ im Leeren) */
+function fillGaps(bars: Bar[], max: number, cols: number): Bar[] {
+  const out = bars.filter((b) => b.lane < max);
+  const used = Array.from({ length: cols }, (_, c) => new Set(out.filter((b) => b.s <= c && b.s + b.n > c).map((b) => b.lane)));
+  for (const b of bars) {
+    if (b.lane < max) continue;
+    let seg: Bar | null = null;
+    for (let c = b.s; c < b.s + b.n; c++) {
+      const free: number | undefined = seg && !used[c].has(seg.lane) ? seg.lane : Array.from({ length: max }, (_, l) => l).find((l) => !used[c].has(l));
+      if (free === undefined) {
+        seg = null;
+        continue;
+      }
+      used[c].add(free);
+      if (seg && seg.lane === free) seg.n++;
+      else out.push((seg = { ...b, s: c, n: 1, lane: free, cutL: c > b.s || b.cutL }));
+      seg.cutR = c < b.s + b.n - 1 || b.cutR;
+    }
+  }
+  return out;
+}
+
+const LANE = 16;
 const DAYNUM = 25;
-/** höchstens so viele Termine je Tag im Monat, der Rest als „+n“ neben der Tageszahl */
+/** höchstens so viele Termine je Tag im Monat, der Rest als „+n“ unten in der Mitte */
 const MAX_LANES = 3;
+/** Platz für „+n“ unter den Terminen */
+const MORE = 14;
 
 function MonthGrid({
   anchor,
@@ -475,6 +505,7 @@ function MonthGrid({
   colorOf: (e: CalEvent) => string;
   onDay: (d: DateStr) => void;
 }) {
+  const rank = useMineRank();
   const tz = householdTz();
   const month = parseDate(startOfMonth(anchor)).m;
   const t = today();
@@ -494,15 +525,15 @@ function MonthGrid({
       const avail = window.innerHeight - top - nav - 24;
       const wide = window.innerWidth >= 760;
       // Platz für Tageszahl + 3 Termine; am Handy nicht höher als nötig, aber der ganze Monat bleibt auf einem Bildschirm
-      const need = DAYNUM + MAX_LANES * LANE + 6;
+      const need = DAYNUM + MAX_LANES * LANE + MORE;
       const fit = Math.floor((avail - 26) / weeks.length);
-      setRowH(wide ? Math.max(96, fit) : Math.max(64, Math.min(fit, need + 6)));
+      setRowH(wide ? Math.max(96, fit) : fit >= 72 ? need : Math.max(64, fit));
     };
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, [weeks.length]);
-  const maxLanes = Math.max(1, Math.min(MAX_LANES, Math.floor((rowH - DAYNUM - 4) / LANE)));
+  const lanesFor = (h: number) => Math.max(1, Math.min(MAX_LANES, Math.floor(h / LANE)));
   return (
     <div ref={box} className="cm">
       <div className="cm-dows">
@@ -513,10 +544,13 @@ function MonthGrid({
         ))}
       </div>
       {weeks.map((week) => {
-        const bars = weekBars(week, events, tz);
+        const bars = weekBars(week, events, tz, rank);
         // je Tag: wie viele Termine, und passen sie alle?
         const count = week.map((_, c) => bars.filter((b) => b.s <= c && b.s + b.n > c).length);
-        const visible = bars.filter((b) => b.lane < maxLanes);
+        // passt nicht alles, bleibt unten Platz für „+n“
+        const all = lanesFor(rowH - DAYNUM - 2);
+        const maxLanes = bars.some((b) => b.lane >= all) ? lanesFor(rowH - DAYNUM - MORE) : all;
+        const visible = fillGaps(bars, maxLanes, week.length);
         const hidden = week.map((_, c) => count[c] - visible.filter((b) => b.s <= c && b.s + b.n > c).length);
         return (
           <div key={week[0]} className="cm-week" style={{ height: rowH, '--lane': `${LANE}px`, '--daynum': `${DAYNUM}px` } as CSSProperties}>
@@ -539,7 +573,7 @@ function MonthGrid({
             <div className="cm-bars" aria-hidden="true">
               {visible.map((b) => (
                 <span
-                  key={b.e.key}
+                  key={`${b.e.key}-${b.s}`}
                   className={`cm-bar${b.cutL ? ' cut-l' : ''}${b.cutR ? ' cut-r' : ''}${b.e.busyOnly ? ' busy' : ''}`}
                   style={{ gridColumn: `${b.s + 1} / span ${b.n}`, gridRow: b.lane + 1, '--pc': colorOf(b.e) } as CSSProperties}
                 >
@@ -600,6 +634,7 @@ function Timeline({
   hour: number;
   onHour: (h: number) => void;
 }) {
+  const rank = useMineRank();
   const tz = householdTz();
   const t = today();
   const scroller = useRef<HTMLDivElement>(null);
@@ -699,7 +734,7 @@ function Timeline({
     const { first, last } = eventDays(e, tz);
     return first !== last;
   };
-  const topBars = weekBars(days, events.filter(multi), tz);
+  const topBars = weekBars(days, events.filter(multi), tz, rank);
   const topLanes = topBars.reduce((n, b) => Math.max(n, b.lane + 1), 0);
   // Tage, über die ein mehrtägiger Termin läuft, leicht in dessen Farbe – bei mehreren schraffiert
   const dayTint = (d: DateStr, i: number): CSSProperties | undefined => {
@@ -1078,6 +1113,7 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
             {e.creator.at ? `, ${dayLabel(dateOf(e.creator.at))}` : ''}
           </div>
         )}
+        {!e.busyOnly && <LinkedList type="event" id={e.key} />}
         {e.busyOnly && <div className="small muted">Nur als „Beschäftigt“ freigegeben.</div>}
         {e.htmlLink && (
           <a className="small" href={e.htmlLink} target="_blank" rel="noreferrer">

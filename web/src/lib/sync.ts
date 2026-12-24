@@ -32,6 +32,7 @@ let serverVersion: string | null = null;
 const subs = new Set<() => void>();
 const celebrateSubs = new Set<(c: Celebration) => void>();
 let lastSeen = Date.now();
+let hiddenAt = 0;
 
 function set(s: Conn) {
   if (s === state) return;
@@ -112,6 +113,15 @@ function open() {
   };
 }
 
+/** Sofort neu verbinden (ohne Wartezeit); das „hello“ des Servers lädt dann Verpasstes nach */
+function reconnectNow() {
+  backoff = 1000;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  lastBeat = Date.now();
+  open();
+}
+
 function scheduleReconnect() {
   set('offline');
   es?.close();
@@ -137,7 +147,7 @@ export function startSync() {
     // Gerät war im Standby (Timer standen still) → sofort neu verbinden
     const slept = now - lastSeen > 20_000;
     lastSeen = now;
-    if (slept || (now - lastBeat > 75_000 && state !== 'connecting')) {
+    if (slept || (now - lastBeat > 35_000 && state !== 'connecting')) {
       backoff = 1000;
       scheduleReconnect();
     }
@@ -149,10 +159,20 @@ export function startSync() {
   });
   window.addEventListener('offline', () => set('offline'));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastBeat > 40_000) {
-      backoff = 1000;
-      scheduleReconnect();
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
     }
+    const away = Date.now() - hiddenAt;
+    // Im Hintergrund friert das Handy die Verbindung oft ein, ohne sie zu schließen → im Zweifel neu
+    if (away > 15_000 || Date.now() - lastBeat > 25_000) reconnectNow();
+    else if (away > 2_000) invalidateTopics(['notifications', 'chat', 'tasks', 'shopping', 'calendar']);
+  });
+  // Push angekommen, während die App offen ist → gleich nachladen, auch wenn die Live-Verbindung gerade schläft
+  navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
+    if (e.data?.type !== 'push') return;
+    if (Date.now() - lastBeat > 25_000) reconnectNow();
+    else invalidateTopics(['notifications']);
   });
 }
 

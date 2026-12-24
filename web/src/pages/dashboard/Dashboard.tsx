@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { Fab } from '../../ui/Fab';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
-import { WIDGET_COMPONENTS, useNow, useWeather, weatherIcon } from './widgets';
+import { WIDGET_COMPONENTS, useNow, widgetWho, useWeather, weatherIcon } from './widgets';
 import { greeting, greetingEmoji } from '../../lib/format';
 import { useEmojiText } from '../../ui/Glyph';
 import { openNudge } from '../../ui/Nudge';
@@ -82,6 +82,7 @@ const MODULE_OF: Partial<Record<WidgetType, ModuleKey>> = {
   budget: 'office',
   rules: 'rules',
   goals: 'goals',
+  smoke: 'smoke',
 };
 /** Widgets, die zu einem ausblendbaren Teil gehören (Einstellungen → Ausblenden) */
 const PART_OF: Partial<Record<WidgetType, string>> = { office: 'office.cases', finance: 'office.finance', budget: 'office.finance', countdowns: 'board.countdowns' };
@@ -396,6 +397,7 @@ export default function Dashboard() {
           actions={[
             { label: 'Anfrage', icon: 'help', onClick: () => openNudge('request'), hidden: !canNudge },
             { label: 'Anstupsen', icon: 'pointer', onClick: () => openNudge('nudge'), hidden: !canNudge },
+            { label: 'Geraucht', icon: 'cigarette', onClick: () => nav('/rauchen?neu=1'), hidden: !modules.includes('smoke') },
             { label: 'Notiz', icon: 'sticky-note', onClick: () => nav('/pinnwand?neu=1'), hidden: !modules.includes('board') },
             { label: 'Einkauf', icon: 'shopping-cart', onClick: () => nav('/einkauf?neu=1'), hidden: !modules.includes('shopping') },
             { label: 'Termin', icon: 'calendar', onClick: () => nav('/kalender?neu=1'), hidden: !modules.includes('calendar') },
@@ -447,6 +449,7 @@ function WidgetSettings({
   onClose: () => void;
   onSave: (p: Partial<WidgetConfig>) => void;
 }) {
+  const { members, isWall, me } = useSession();
   const [title, setTitle] = useState(w.title ?? '');
   const [size, setSize] = useState<WidgetSize>(w.size);
   const [variant, setVariant] = useState(w.variant ?? 'default');
@@ -523,14 +526,20 @@ function WidgetSettings({
           />
         </Field>
       )}
-      {w.type === 'tasks' && (
-        <Field label="Zeigen">
+      {(w.type === 'agenda' || w.type === 'tasks') && members.length > 1 && (
+        <Field label="Von wem">
+          {/* Handy: „Ich/Partner“ je nachdem, wer schaut; Wandtablet: feste Personen */}
           <Segmented
-            value={String(options.filter ?? 'all')}
-            onChange={(v) => opt('filter', v)}
+            value={widgetWho(options)}
+            onChange={(v) => setOptions(({ filter: _alt, ...o }) => ({ ...o, who: v }))}
             options={[
-              { value: 'all', label: 'Alle' },
-              { value: 'mine', label: 'Meine' },
+              { value: 'both', label: 'Beide' },
+              ...(isWall
+                ? members.map((m) => ({ value: m.id, label: m.name.split(' ')[0] }))
+                : [
+                    { value: 'mine', label: 'Ich' },
+                    { value: 'partner', label: members.find((m) => m.id !== me.user?.id)?.name.split(' ')[0] ?? 'Partner' },
+                  ]),
             ]}
           />
         </Field>
