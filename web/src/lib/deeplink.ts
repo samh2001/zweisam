@@ -1,8 +1,8 @@
-/** Verknüpfungen in eine Seite: ?neu=1 öffnet direkt das Anlegen (z. B. aus dem Plus der Startseite), ?<key>=<id> einen Eintrag. */
+/** Verknüpfungen in eine Seite: ?neu=1 öffnet direkt das Anlegen (z. B. aus dem Plus der Startseite; anderer Wert = Art, etwa ?neu=scan), ?<key>=<id> einen Eintrag. */
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-export function useNewParam(run: () => void) {
+export function useNewParam(run: (what: string) => void) {
   const [params, setParams] = useSearchParams();
   const flag = params.get('neu');
   const fn = useRef(run);
@@ -11,7 +11,7 @@ export function useNewParam(run: () => void) {
     if (!flag) return;
     // erst nach dem ersten Zeichnen, damit Eingabefelder schon da sind
     // (kein Abbrechen beim Aufräumen: das Entfernen von ?neu löst selbst ein erneutes Ausführen aus)
-    window.setTimeout(() => fn.current(), 60);
+    window.setTimeout(() => fn.current(flag), 60);
     setParams(
       (p) => {
         p.delete('neu');

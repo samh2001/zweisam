@@ -1,4 +1,5 @@
 /** Finanzen: Übersicht (Einnahmen, Ausgaben, Bilanz, Verlauf, Kategorien), Buchungen, Planung, Belege. */
+import { useNewParam } from '../../lib/deeplink';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import type { Receipt, Tx } from '@shared/types';
@@ -68,6 +69,7 @@ export default function Finance() {
 /** Plus unten rechts: Ausgabe, Einnahme oder Beleg fotografieren */
 function FinFab() {
   const [preset, setPreset] = useState<TxPreset | null>(null);
+  useNewParam((what) => setPreset({ kind: what === 'income' ? 'income' : 'expense' }));
   const canScan = useCanScanReceipt(useModules());
   return (
     <>

@@ -1,3 +1,4 @@
+import { QUICK_ACTIONS, type QuickKey } from '@shared/quick';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../config';
 import { db, nowIso, json } from '../db/db';
@@ -133,13 +134,15 @@ interface UserRow {
   disabled: number;
   glyphs?: string;
   nav_bar?: string | null;
+  quick_actions?: string | null;
 }
 
-function parseBar(v: string | null | undefined): ModuleKey[] | null {
+/** Gespeicherte Auswahl (JSON-Liste); unbekannte Schlüssel fallen weg */
+function parseKeys<K extends string>(v: string | null | undefined, known: object): K[] | null {
   if (!v) return null;
   try {
     const l = JSON.parse(v);
-    return Array.isArray(l) ? (l.filter((k) => typeof k === 'string' && k in MODULES) as ModuleKey[]) : null;
+    return Array.isArray(l) ? (l.filter((k) => typeof k === 'string' && k in known) as K[]) : null;
   } catch {
     return null;
   }
@@ -158,7 +161,8 @@ export function personDto(u: UserRow): Person {
     role: u.role,
     hasPin: !!u.pin_hash,
     glyphs: u.glyphs === 'icons' || u.glyphs === 'emoji' ? u.glyphs : 'hybrid',
-    navBar: parseBar(u.nav_bar),
+    navBar: parseKeys<ModuleKey>(u.nav_bar, MODULES),
+    quick: parseKeys<QuickKey>(u.quick_actions, QUICK_ACTIONS),
   };
 }
 

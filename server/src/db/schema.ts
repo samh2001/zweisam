@@ -806,4 +806,8 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN totp_recovery TEXT;
   `,
+  // 18: eigene Schnellaktionen im Plus der Übersicht
+  `
+  ALTER TABLE users ADD COLUMN quick_actions TEXT;
+  `,
 ];

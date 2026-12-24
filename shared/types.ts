@@ -1,4 +1,5 @@
 /** Datenobjekte zwischen Server und Oberfläche. */
+import type { QuickKey } from './quick';
 import type { DateStr } from './dates';
 import type { Rule } from './recurrence';
 import type { DesignSettings, HouseholdSettings, ModuleKey, NotifyPrefs, WallSettings, NotifType } from './settings';
@@ -25,6 +26,8 @@ export interface Person {
   glyphs: Glyphs;
   /** eigene untere Leiste (Bereiche in Reihenfolge), null = Standard */
   navBar: ModuleKey[] | null;
+  /** eigene Schnellaktionen im Plus der Übersicht, null = Standard */
+  quick: QuickKey[] | null;
 }
 
 export type Glyphs = 'icons' | 'hybrid' | 'emoji';

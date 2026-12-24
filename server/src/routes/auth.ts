@@ -1,3 +1,4 @@
+import { QUICK_KEYS, type QuickKey } from '@shared/quick';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config';
@@ -82,6 +83,7 @@ const zProfile = z.object({
   avatar: z.string().max(64).nullable().optional(),
   glyphs: z.enum(['icons', 'hybrid', 'emoji']).optional(),
   navBar: z.array(z.enum(Object.keys(MODULES) as [ModuleKey, ...ModuleKey[]])).min(1).max(BAR_MAX).nullable().optional(),
+  quick: z.array(z.enum(QUICK_KEYS as [QuickKey, ...QuickKey[]])).min(1).max(QUICK_KEYS.length).nullable().optional(),
 });
 
 export function buildMe(req: FastifyRequest): Me {
@@ -337,7 +339,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (b.avatar) assertFile(b.avatar);
     const cur = db().prepare('SELECT * FROM users WHERE id = ?').get(uid) as Record<string, string | null>;
     db()
-      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, glyphs = ?, nav_bar = ?, updated_at = ? WHERE id = ?')
+      .prepare('UPDATE users SET name = ?, color = ?, accent = ?, icon = ?, emoji = ?, avatar_file = ?, glyphs = ?, nav_bar = ?, quick_actions = ?, updated_at = ? WHERE id = ?')
       .run(
         b.name ?? cur.name,
         b.color ?? cur.color,
@@ -347,6 +349,7 @@ export async function authRoutes(app: FastifyInstance) {
         b.avatar !== undefined ? b.avatar : cur.avatar_file,
         b.glyphs ?? cur.glyphs ?? 'hybrid',
         b.navBar !== undefined ? (b.navBar ? JSON.stringify([...new Set(b.navBar)]) : null) : cur.nav_bar,
+        b.quick !== undefined ? (b.quick ? JSON.stringify([...new Set(b.quick)]) : null) : cur.quick_actions,
         nowIso(),
         uid,
       );

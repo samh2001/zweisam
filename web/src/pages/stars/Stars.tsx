@@ -1,4 +1,5 @@
 /** Gute Nudel Board: Sterne als Sticker je Person, antippen zeigt den Grund, „Stern abkratzen“ nimmt einen zurück. */
+import { useNewParam } from '../../lib/deeplink';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Person, Star } from '@shared/types';
 import { MONTHS_LONG, addMonths, startOfMonth, endOfMonth, parseDate } from '@shared/dates';
@@ -118,6 +119,7 @@ export default function Stars() {
     if (!isWall && acting) setGive(members.find((m) => m.id !== acting) ?? null);
     else setGive('pick');
   };
+  useNewParam(() => canGive && startGive());
 
   return (
     <>

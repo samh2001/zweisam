@@ -4949,10 +4949,19 @@ body.has-fab .main { padding-bottom: calc(170px + var(--safe-b)); }
 .fab-wrap.open .fab svg { transform: rotate(90deg); }
 .fab-label { display: none; }
 .fab-scrim { position: fixed; inset: 0; z-index: 44; background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fade-in 0.15s ease; }
-.fab-menu { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.fab-menu { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-height: calc(100dvh - var(--safe-b) - 200px); overflow-y: auto; scrollbar-width: none; margin: -14px -14px -8px; padding: 14px 14px 8px; }
+.fab-menu > * { flex: none; }
+.fab-edit { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; margin-right: 6px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--muted); font: inherit; font-size: 0.86rem; font-weight: 650; cursor: pointer; animation: fab-pop 0.22s var(--spring) 0.2s both; }
 .fab-item { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: var(--text); animation: fab-pop 0.22s var(--spring) both; }
 .fab-item-label { padding: 7px 12px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-2); font-weight: 700; font-size: 0.92rem; white-space: nowrap; }
 .fab-item-ic { width: 48px; height: 48px; margin-right: 6px; border-radius: 16px; display: grid; place-items: center; background: var(--surface); color: var(--accent-text); box-shadow: var(--shadow-2); }
+/* kleine Handys: enger, damit alle Schnellaktionen passen */
+@media (max-height: 740px) {
+  .fab-menu { gap: 4px; }
+  .fab-item-ic { width: 40px; height: 40px; margin-right: 10px; border-radius: 14px; }
+  .fab-item-label { padding: 5px 11px; }
+  .fab-edit { height: 32px; }
+}
 @keyframes fab-pop { from { opacity: 0; transform: translateY(10px) scale(0.9); } }
 @keyframes fade-in { from { opacity: 0; } }
 body.chat-typing .fab-wrap, body.kb-open .fab-wrap { display: none; }

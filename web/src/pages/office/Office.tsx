@@ -1,4 +1,5 @@
 /** Büro & Finanzen – Teil „Anträge“: Anträge, Beschwerden, Lob, Reparaturen als Formulare mit Status und Stempel. */
+import { useNewParam } from '../../lib/deeplink';
 import { lazy, Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Documents } from './Documents';
@@ -81,6 +82,7 @@ export default function Office() {
   const [tab, setTab] = useState<Tab>('open');
   const [who, setWho] = useState<'all' | 'to' | 'from'>('all');
   const [newOpen, setNewOpen] = useState(false);
+  useNewParam(() => setNewOpen(true));
   const [form, setForm] = useState<FormType | null>(null);
   const [money, setMoney] = useState<'expense' | 'income' | null>(null);
 

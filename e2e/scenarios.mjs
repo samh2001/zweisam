@@ -1550,6 +1550,39 @@ export async function runScenarios(c) {
     await shot(A, 'handy-termin-erledigt');
   });
 
+  await check('Schnellaktionen anpassen: hinzufügen, entfernen, umsortieren – nur für mich, Ziele öffnen sich', async () => {
+    const items = async () => (await A.locator('.fab-item-label').allInnerTexts()).join('|');
+    await go(A, '/');
+    await A.locator('.fab').click();
+    await A.locator('.fab-item').first().waitFor();
+    const before = await items();
+    await A.getByRole('menuitem', { name: 'Anpassen' }).click();
+    const sheet = A.locator('.sheet');
+    await sheet.getByRole('button', { name: 'Anstupsen entfernen' }).click();
+    await sheet.getByRole('button', { name: 'Stern geben hinzufügen' }).click();
+    // schnell hintereinander tippen: nichts geht verloren
+    for (let i = 0; i < 3; i++) await sheet.getByRole('button', { name: 'Stern geben nach oben' }).click();
+    const quick = async (p) => (await api(p, 'GET', '/api/me')).json.user.quick;
+    const want = before.split('|').filter((x) => x !== 'Anstupsen');
+    want.splice(want.length - 3, 0, 'Stern geben');
+    await A.waitForTimeout(700);
+    await shot(A, 'handy-schnellaktionen');
+    await go(A, '/');
+    await A.locator('.fab').click();
+    await A.locator('.fab-item').first().waitFor();
+    assert((await items()) === want.join('|'), `${await items()} statt ${want.join('|')}`);
+    assert((await quick(B)) === null, 'andere Person mit geändert');
+    await A.getByRole('menuitem', { name: 'Stern geben' }).click();
+    await A.locator('.sheet').waitFor();
+    for (const [path, wait] of [['/finanzen?neu=income', '.sheet'], ['/essen?neu=1', '.sheet'], ['/buero?neu=1', '.sheet'], ['/ziele?neu=1', '.sheet'], ['/regeln?neu=1', '.sheet']]) {
+      await go(A, path);
+      await A.locator(wait).first().waitFor({ timeout: 6000 }).catch(() => assert(false, `${path} öffnet nichts`));
+    }
+    await go(A, '/einstellungen/design');
+    await A.getByRole('button', { name: 'Standard wiederherstellen' }).last().click();
+    await waitFor(async () => (await quick(A)) === null, { msg: 'nicht zurückgesetzt' });
+  });
+
   await check('Beleg einscannen: Start-Plus statt Notiz, Fenster sofort, Schließen fragt (Hintergrund / Abbrechen)', async () => {
     // Beleg malen, den die lokale Erkennung lesen kann
     const paint = (store, sum) =>

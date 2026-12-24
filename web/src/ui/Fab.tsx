@@ -17,7 +17,7 @@ export interface FabAction {
 /** Anzahl eingeblendeter Plus-Knöpfe (Seitenabstand unten nur, solange einer da ist) */
 let mounted = 0;
 
-export function Fab({ label, icon = 'plus', onClick, actions }: { label: string; icon?: string; onClick?: () => void; actions?: FabAction[] }) {
+export function Fab({ label, icon = 'plus', onClick, actions, onEdit }: { label: string; icon?: string; onClick?: () => void; actions?: FabAction[]; onEdit?: () => void }) {
   const [open, setOpen] = useState(false);
   const list = actions?.filter((a) => !a.hidden) ?? [];
   useEffect(() => {
@@ -35,7 +35,8 @@ export function Fab({ label, icon = 'plus', onClick, actions }: { label: string;
   }, [open]);
   const multi = list.length > 1;
   const run = () => {
-    if (multi) setOpen((o) => !o);
+    if (!list.length && onEdit) onEdit();
+    else if (multi) setOpen((o) => !o);
     else if (list.length === 1) list[0].onClick();
     else onClick?.();
   };
@@ -45,6 +46,19 @@ export function Fab({ label, icon = 'plus', onClick, actions }: { label: string;
       <div className={`fab-wrap${open ? ' open' : ''}`}>
         {open && (
           <div className="fab-menu" role="menu" aria-label={label}>
+            {onEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                className="fab-edit"
+                onClick={() => {
+                  setOpen(false);
+                  onEdit();
+                }}
+              >
+                <Icon name="settings" size={15} /> Anpassen
+              </button>
+            )}
             {list.map((a, i) => (
               <button
                 key={a.label}

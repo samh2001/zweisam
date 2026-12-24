@@ -1,4 +1,5 @@
 /** Essensplanung: Wochenplan, eigene Rezepte (Recipe.tsx), Zutaten der Woche auf die Einkaufsliste. */
+import { useNewParam } from '../../lib/deeplink';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { Dish, Meal } from '@shared/types';
@@ -156,6 +157,7 @@ function WeekPlan() {
       {add && <PickDish target={add} dishes={dishes.data ?? []} onClose={() => setAdd(null)} />}
       {edit && <MealSheet key={edit.id} meal={edit} dish={dish(edit.dishId)} slots={slots} onClose={() => setEditId(null)} />}
       {shop && <WeekShopping meals={withIng} dishes={dishes.data ?? []} onClose={() => setShop(false)} />}
+      <NewMeal run={() => setAdd({ date: days.includes(t0) ? t0 : week, slot: slots[0] })} />
       <Fab
         label="Essen planen"
         actions={[
@@ -396,4 +398,10 @@ function MealSheet({ meal, dish, slots, onClose }: { meal: Meal; dish?: Dish; sl
       {view && dish && <RecipeView dish={dish} servings={d.servings} onClose={() => setView(false)} />}
     </Sheet>
   );
+}
+
+/** ?neu=1 (Plus der Übersicht) – erst, wenn die Woche steht */
+function NewMeal({ run }: { run: () => void }) {
+  useNewParam(run);
+  return null;
 }

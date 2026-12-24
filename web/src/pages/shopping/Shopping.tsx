@@ -54,7 +54,7 @@ export default function Shopping() {
   const canScan = useCanScanReceipt(modules);
   const canShare = !isWall && modules.includes('chat') && !hidden('chat.refs');
   const queue = useOutbox();
-  useNewParam(focusQuick);
+  useNewParam((what) => (what === 'scan' ? setScanOpen(true) : focusQuick()));
   const cats = me.household.shopping.categories.length ? me.household.shopping.categories : SHOPPING_CATEGORIES;
 
   // Handy: Hand-/Funkscanner auf dieser Seite (am Wandtablet läuft er global)

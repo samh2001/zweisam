@@ -10,14 +10,12 @@ import { useHidden } from '../../lib/hidden';
 import { pageScroller } from '../../lib/scroll';
 import { useModules } from '../../shell/Shell';
 import { useNavigate } from 'react-router-dom';
-import { Fab } from '../../ui/Fab';
-import { scanReceipt, useCanScanReceipt } from '../../ui/ReceiptScan';
+import { QuickFab } from '../../ui/QuickActions';
 import { Icon } from '../../ui/icons';
 import { Button, ErrorBox, Field, IconButton, Segmented, Sheet, Skeleton, ToggleRow, confirmDialog } from '../../ui/kit';
 import { WIDGET_COMPONENTS, useNow, widgetWho, useWeather, weatherIcon } from './widgets';
 import { greeting, greetingEmoji } from '../../lib/format';
 import { useEmojiText } from '../../ui/Glyph';
-import { openNudge } from '../../ui/Nudge';
 
 /** Handy-Ansicht (schmal) – dort ersetzt die Begrüßung die Uhr */
 function useIsPhone() {
@@ -114,8 +112,6 @@ export default function Dashboard() {
   const q = useApi<Layouts>(['layouts'], '/api/layouts');
   const modules = useModules();
   const nav = useNavigate();
-  const canScan = useCanScanReceipt(modules);
-  const canNudge = !isWall && !!me.user && me.members.length > 1;
   const [editing, setEditing] = useState(false);
   const [scope, setScope] = useState<'shared' | 'personal'>('personal');
   const [draft, setDraft] = useState<WidgetConfig[] | null>(null);
@@ -393,21 +389,7 @@ export default function Dashboard() {
           }}
         />
       )}
-      {!isWall && !editing && !hidden('dashboard.quick') && (
-        <Fab
-          label="Schnell hinzufügen"
-          actions={[
-            { label: 'Anfrage', icon: 'help', onClick: () => openNudge('request'), hidden: !canNudge },
-            { label: 'Anstupsen', icon: 'pointer', onClick: () => openNudge('nudge'), hidden: !canNudge },
-            { label: 'Geraucht', icon: 'cigarette', onClick: () => nav('/rauchen?neu=1'), hidden: !modules.includes('smoke') },
-            { label: 'Notiz', icon: 'sticky-note', onClick: () => nav('/pinnwand?neu=1'), hidden: !isWall || !modules.includes('board') },
-            { label: 'Beleg einscannen', icon: 'receipt', onClick: () => scanReceipt(), hidden: !canScan },
-            { label: 'Einkauf', icon: 'shopping-cart', onClick: () => nav('/einkauf?neu=1'), hidden: !modules.includes('shopping') },
-            { label: 'Termin', icon: 'calendar', onClick: () => nav('/kalender?neu=1'), hidden: !modules.includes('calendar') },
-            { label: 'Aufgabe', icon: 'check-circle', onClick: () => nav('/aufgaben?neu=1'), hidden: !modules.includes('tasks') },
-          ]}
-        />
-      )}
+      {!isWall && !editing && !hidden('dashboard.quick') && <QuickFab />}
     </>
   );
 }

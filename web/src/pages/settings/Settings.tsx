@@ -1,4 +1,5 @@
 /** Einstellungen: übersichtlich gruppiert, Details erst beim Öffnen eines Bereichs. */
+import { QuickEditor } from '../../ui/QuickActions';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { preloadFont } from '../../lib/theme';
@@ -475,6 +476,13 @@ function Design() {
       )}
       <GlyphSetting />
       <NavBarSetting />
+      {own && (
+        <div className="card">
+          <Field label="Schnellaktionen – nur für dich" help="Was im Plus auf der Übersicht steht, in deiner Reihenfolge.">
+            <QuickEditor />
+          </Field>
+        </div>
+      )}
       <div className="card col" style={{ gap: 12 }}>
         <Field label="Hell oder dunkel">
           <Segmented<DesignSettings['theme']>

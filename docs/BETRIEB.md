@@ -194,9 +194,9 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 229 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 230 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
-- Browser-Abnahme mit 94 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
+- Browser-Abnahme mit 95 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,
   Wandtablet quer/hochkant, PC und Dunkelmodus – auch gegen den fertigen Container
   (`E2E_IMAGE=zweisam:test node e2e/acceptance.mjs`).

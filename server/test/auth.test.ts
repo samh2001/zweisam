@@ -45,6 +45,20 @@ describe('Konten, Sitzungen, Zugriff', () => {
     expect((await h.a.get('/api/me')).body.design).toBe(null);
   });
 
+  it('Schnellaktionen der Übersicht je Person wählbar, sortierbar, zurücksetzbar', async () => {
+    const quick = async (c: typeof h.a) => (await c.get('/api/me')).body.user.quick;
+    expect(await quick(h.a)).toBe(null);
+    expect((await h.a.patch('/api/me/profile', { quick: ['star', 'task', 'star'] })).status).toBe(200);
+    expect(await quick(h.a)).toEqual(['star', 'task']);
+    expect(await quick(h.b)).toBe(null);
+    await h.a.patch('/api/me/profile', { name: 'Anna' }); // anderes Feld lässt die Auswahl stehen
+    expect(await quick(h.a)).toEqual(['star', 'task']);
+    expect((await h.a.patch('/api/me/profile', { quick: ['gibtsnicht'] })).status).toBe(400);
+    expect((await h.a.patch('/api/me/profile', { quick: [] })).status).toBe(400);
+    await h.a.patch('/api/me/profile', { quick: null });
+    expect(await quick(h.a)).toBe(null);
+  });
+
   it('Untere Leiste je Person wählbar, sortierbar, zurücksetzbar', async () => {
     expect((await h.a.get('/api/me')).body.user.navBar).toBe(null);
     expect((await h.a.patch('/api/me/profile', { navBar: ['meals', 'shopping', 'dashboard'] })).status).toBe(200);

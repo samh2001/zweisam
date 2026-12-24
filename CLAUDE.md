@@ -27,12 +27,12 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 229 Servertests
+npx vitest run                      # 230 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 94/94.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 95/95.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
@@ -311,6 +311,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    **Anmeldung:** jeder Passwort-Vergleich zählt **vor** der Prüfung (`checkLogin`, `confirmOwnPassword`) – neue Stellen genauso; Zwei-Faktor (`lib/totp.ts`),
    Notfallcodes nur als Hash, Mitteilung bei neuer Anmeldung. Antworten mit Geheimnissen in `holdsSecret()` (app.ts) eintragen.
    **Sprachnachrichten** gehen als WAV raus (`lib/voice.ts`): WebM ohne Längenangabe spielt das iPhone stumm endlos.
+9zzzz. **Schnellaktionen der Übersicht** (`shared/quick.ts`, `ui/QuickActions.tsx`, Migration 18 `users.quick_actions`, null = Standard): je Person
+   Auswahl/Reihenfolge, Editor im Plus („Anpassen“) und unter Aussehen. Neue Aktion: Eintrag in `QUICK_ACTIONS` + `useAvailable` + Weg in `PATHS`
+   (Seite öffnet per `useNewParam`, das auch die Art bekommt, z. B. `?neu=scan`).
 10. Nach UI-Änderungen Layout-Rundgang (Handy 390, Wand 1280×800 + hochkant, PC 1440, dunkel) – macht `tour.mjs`.
 
 ## Fallen
