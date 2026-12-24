@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { household, today, addDays, type Household } from './helpers';
+import { household, today, addDays, upload, type Household } from './helpers';
 
 let h: Household;
 let url = '';
@@ -194,5 +194,67 @@ describe('KI-Anbindung (MCP)', () => {
     expect((await h.b.del(`/api/ai/tokens/${id}`)).status).toBe(404);
     expect((await h.a.del(`/api/ai/tokens/${id}`)).status).toBe(200);
     expect((await rpc(url, 'ping')).status).toBe(401);
+  });
+});
+
+describe('KI-Anbindung: Umwege und Spicy', () => {
+  const hex = (n: number) => 'ab'.repeat(n);
+  it('verschlüsselte Zeichen im Pfad umgehen keine Sperre', async () => {
+    const r = await h.a.post('/api/ai/tokens', { name: 'Ohne Rechte', access: 'write' });
+    const u = pathOf(r.body.url);
+    for (const pfad of [
+      '/api/tasks/%2e%2e/finance/tx',
+      '/api/tasks/%2E%2e/chat',
+      '/api/tasks/.%2e/settings/household',
+      '/api/tasks/%2e%2e/spicy',
+      '/api/tasks/%2e%2e/export',
+      '/api/tasks/%2e%2e/ai/tokens',
+      '/api/tasks/..%2fspicy',
+      '/api/%73picy/items',
+      '/api/spicy',
+      '/api/spicy/items',
+      '/api/spicy/wishes',
+      '/api/me/%73essions',
+      '/api/activity/%66inance',
+      '/api/tasks\\..\\spicy',
+    ]) {
+      const t = await tool(u, 'api_anfrage', { methode: 'GET', pfad });
+      expect(t.error, `${pfad} → ${t.text.slice(0, 120)}`).toBe(true);
+    }
+  });
+
+  it('auch mit allen Freigaben: vom Spicy-Bereich ist nichts zu sehen, nicht einmal dass es ihn gibt', async () => {
+    const all = await h.a.post('/api/ai/tokens', { name: 'Alles', access: 'write', perms: { chat: true, finance: true, media: true } });
+    const url = pathOf(all.body.url);
+    const box = Buffer.alloc(60, 7).toString('base64');
+    await h.b.post('/api/spicy/vault', { checkBox: box, device: { id: hex(16), auth: hex(32), share: hex(32) } });
+    const id = hex(16);
+    expect((await upload(h.b, '/api/spicy/items', { id, metaBox: box }, { name: 'box', type: 'application/octet-stream', data: Buffer.alloc(99, 3) })).status).toBe(200);
+    await h.b.post('/api/spicy/wishes', { id: 'wunsch-ki-1', bodyBox: box });
+    const m = await h.b.post('/api/chat', { id: 'spicy-ki-1', kind: 'spicy', spicyId: id });
+    await h.b.post('/api/chat/spicy-ki-1/pin', { pinned: true });
+    expect(m.status).toBe(200);
+    for (const [name, args] of [
+      ['chat_lesen', { anzahl: 200 }],
+      ['api_anfrage', { methode: 'GET', pfad: '/api/chat?limit=200' }],
+      ['api_anfrage', { methode: 'GET', pfad: `/api/chat/search?q=${id.slice(0, 12)}` }],
+      ['api_anfrage', { methode: 'GET', pfad: '/api/notifications?all=1' }],
+      ['api_anfrage', { methode: 'GET', pfad: '/api/me' }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      const t = await tool(url, name, args);
+      expect(t.error, t.text).toBe(false);
+      expect(t.text.toLowerCase(), name).not.toContain('spicy');
+      expect(t.text).not.toContain(id);
+    }
+    expect((await tool(url, 'bild_ansehen', { id })).error).toBe(true);
+    for (const a of [
+      { methode: 'POST', pfad: '/api/chat', daten: { id: 'spicy-ki-2', kind: 'spicy', spicyId: id } },
+      { methode: 'POST', pfad: '/api/chat/spicy-ki-1/react', daten: { emoji: '❤️' } },
+      { methode: 'DELETE', pfad: '/api/chat/spicy-ki-1' },
+      { methode: 'DELETE', pfad: `/api/spicy/items/${id}` },
+    ])
+      expect((await tool(url, 'api_anfrage', a)).error, a.pfad).toBe(true);
+    // Der Chat selbst funktioniert für die Personen weiter
+    expect((await h.a.get('/api/chat')).body.messages.at(-1)).toMatchObject({ kind: 'spicy', reactions: {} });
   });
 });

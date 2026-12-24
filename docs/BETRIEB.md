@@ -176,6 +176,7 @@ jederzeit trennen. Was die KI liest, geht an den jeweiligen Anbieter (Anthropic 
 - Bilder, Videos, Wünsche und Antworten werden auf dem Handy verschlüsselt. Server und Sicherungen enthalten nur Unlesbares.
 - **Den Code aufbewahren** (Spicy → ⋯ → „Code zeigen“). Ohne Handy *und* ohne Code sind die Inhalte verloren; niemand kann sie zurückholen.
 - Jedes Handy hat seine eigene PIN. Zehn falsche Versuche sperren dieses Handy, danach geht es nur mit dem Code weiter.
+- KI-Assistenten (Claude, ChatGPT) sehen davon nichts, auch nicht mit allen Freigaben.
 - Sichtbar für den Server: wer wann etwas gespeichert hat und wie groß es ist.
 - Grenzen: Wer die App auf dem Server unbemerkt austauschen könnte, könnte beim nächsten Öffnen mitlesen. Bildschirmfotos kann eine Web-App nicht verhindern.
 - Gelöschtes ist sofort weg; in älteren Sicherungen kann die verschlüsselte Datei noch liegen.
@@ -203,7 +204,7 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 236 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 238 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
 - Browser-Abnahme mit 96 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,

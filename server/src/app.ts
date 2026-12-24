@@ -100,6 +100,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       if (!okSite || !okOrigin) throw new AppError(403, 'csrf', 'Anfrage von fremder Seite abgelehnt');
     }
     req.auth = resolveAuth(req, reply) ?? internalAuth(req);
+    // Spicy ist für KI-Zugänge ganz gesperrt – hier noch einmal für alle Routen, egal wie der Pfad geschrieben ist
+    if (req.auth?.sessionId.startsWith('mcp:') && `${req.routeOptions.url ?? ''}`.startsWith('/api/spicy')) throw new AppError(404, 'not_found', 'Nicht gefunden');
     // Zweite Sicherung: Ohne Anmeldung sind nur wenige Routen erreichbar – auch wenn eine Route die Prüfung vergisst
     if (!req.auth && !isPublicApi(req.method, url)) throw new AppError(401, 'unauthorized', 'Bitte anmelden');
   });

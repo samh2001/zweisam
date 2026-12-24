@@ -115,8 +115,48 @@ type Json = Record<string, unknown>;
 class ToolError extends Error {}
 const IMAGE = Symbol('image');
 
+/**
+ * Pfad so, wie ihn der Server am Ende versteht („%2e%2e“ = „..“, „%66“ = „f“). Alle Sperren prüfen diesen Pfad –
+ * sonst ließen sie sich mit umschriebenen Zeichen umgehen. Alles, was den Pfad verschiebt, wird abgelehnt.
+ */
+function realPath(url: string): string {
+  const raw = url.split('?')[0];
+  let p: string;
+  try {
+    p = decodeURIComponent(raw);
+    if (new URL(url, 'http://intern').pathname !== new URL(raw, 'http://intern').pathname) throw new Error('Pfad');
+  } catch {
+    throw new ToolError('Ungültiger Pfad');
+  }
+  if (!raw.startsWith('/api/') || /[\\#\s]/.test(raw) || /(^|\/)\.{1,2}(\/|$)/.test(p) || /[\\\0]/.test(p) || raw.includes('//')) throw new ToolError('Ungültiger Pfad');
+  return p;
+}
+
+/** Spicy ist für die KI tabu – auch der Hinweis, dass es etwas gibt */
+const isSpicy = (v: unknown): boolean => {
+  if (typeof v === 'string') return /^\/?spicy\b/.test(v);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const o = v as Json;
+  return o.kind === 'spicy' || (typeof o.link === 'string' && o.link.startsWith('/spicy'));
+};
+function withoutSpicy(v: unknown): unknown {
+  if (Array.isArray(v)) return v.filter((x) => !isSpicy(x)).map(withoutSpicy);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k, x]) => k !== 'spicy' && !isSpicy(x))
+      .map(([k, x]) => [k, withoutSpicy(x)]),
+  );
+}
+function spicyMessage(path: string): boolean {
+  const id = /^\/api\/chat\/([^/]+)/.exec(path)?.[1];
+  return !!id && !!db().prepare("SELECT 1 FROM chat_messages WHERE id = ? AND kind = 'spicy'").get(id);
+}
+
 async function call(ctx: Ctx, method: string, url: string, body?: unknown): Promise<unknown> {
-  const need = permFor(url);
+  const path = realPath(url);
+  if (path.startsWith('/api/spicy') || isSpicy(body) || spicyMessage(path)) throw new ToolError('Nicht gefunden');
+  const need = permFor(path);
   if (need && !ctx.perms[need]) throw new ToolError(`Kein Zugriff auf ${PERM_NAME[need]} – in der App unter Einstellungen → KI-Assistent freigeben`);
   const r = await ctx.app.inject({
     method: method as 'GET',
@@ -138,7 +178,8 @@ async function call(ctx: Ctx, method: string, url: string, body?: unknown): Prom
     const msg = (data as { message?: string } | null)?.message ?? `Fehler ${r.statusCode}`;
     throw new ToolError(msg);
   }
-  return data;
+  if (isSpicy(data)) throw new ToolError('Nicht gefunden');
+  return withoutSpicy(data);
 }
 
 const people = () => members().map((m) => ({ id: m.id, name: m.name }));
@@ -811,9 +852,9 @@ const TOOLS: Tool[] = [
     async run(ctx, a) {
       const method = String(a.methode).toUpperCase();
       const path = String(a.pfad);
-      const bare = path.split('?')[0];
-      if (!/^\/api\/[a-z0-9\-/._:%]*$/i.test(bare) || bare.includes('..')) throw new ToolError('Ungültiger Pfad');
-      if (!API_ALLOW.some((p) => bare === p || bare.startsWith(`${p}/`) || bare.startsWith(`${p}?`)) || API_DENY.some((r) => r.test(path)))
+      if (!/^\/api\/[a-z0-9\-/._:%]*$/i.test(path.split('?')[0])) throw new ToolError('Ungültiger Pfad');
+      const bare = realPath(path);
+      if (!API_ALLOW.some((p) => bare === p || bare.startsWith(`${p}/`)) || API_DENY.some((r) => r.test(bare)))
         throw new ToolError('Dieser Bereich ist für die KI gesperrt');
       if (method !== 'GET' && !ctx.write) throw new ToolError('Dieser Zugang darf nur lesen');
       if (bare === '/api/me' && method !== 'GET') throw new ToolError('Dieser Bereich ist für die KI gesperrt');

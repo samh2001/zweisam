@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 236 Servertests
+npx vitest run                      # 238 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -321,6 +321,8 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
    Dateiauswahl `allowPick()`. Inhalte nur innerhalb von `<SpicyGate>` einbauen. Nie: Wandtablet, KI-Zugang, Export, Aktivitäten, Papierkorb,
    Zwischenspeicher (`shouldPersist`), Wörter wie „Spicy“ in Mitteilungen. Chat-Art `spicy` ist nur ein Verweis, Text dazu wird abgelehnt.
+   KI-Zugang (`routes/mcp.ts`): `call()` lehnt Spicy ab und entfernt es aus jeder Antwort (`withoutSpicy`); Sperren immer auf `realPath()` prüfen,
+   nie auf dem rohen Pfad (sonst mit `%2e%2e` umgehbar).
 
 ## Fallen
 - Servertests sind uhrzeitabhängig, wenn Ruhezeiten aktiv sind (ab Werk aus; wer sie einschaltet: 22–7 Uhr) → in Tests `quiet.enabled = false`.
