@@ -5806,3 +5806,11 @@ a.btn { text-decoration: none; }
 .spicy-info { position: absolute; inset: auto 0 0; z-index: 1; display: grid; gap: 4px; max-height: 34vh; overflow-y: auto; padding: 34px 18px calc(env(safe-area-inset-bottom) + 20px); background: linear-gradient(#0000, #000c); overflow-wrap: anywhere; white-space: pre-wrap; }
 .spicy-info.vid { bottom: calc(env(safe-area-inset-bottom) + 72px); padding-bottom: 8px; background: none; text-shadow: 0 1px 5px #000; pointer-events: none; }
 .spicy-info strong { font-size: 1.05rem; }
+.spicy-top .icon-btn.flash-on { background: #ffd43b; color: #221c00; }
+/* Frontkamera mit Blitz: der Bildschirm selbst ist das Licht */
+.spicy-full.lit { background: #fff; color: #111; }
+.spicy-full.lit > video.cam { inset: calc(env(safe-area-inset-top) + 84px) 34px calc(env(safe-area-inset-bottom) + 190px); width: calc(100% - 68px); height: calc(100% - 274px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 26px; }
+.spicy-full.lit :is(.spicy-top, .spicy-bottom) { background: none; }
+.spicy-full.lit .spicy-top .icon-btn:not(.flash-on) { background: #0001; color: #111; }
+.spicy-full.lit .spicy-shutter { border-color: #111; }
+.spicy-full.lit .spicy-shutter:not(.vid) i { background: #111; }

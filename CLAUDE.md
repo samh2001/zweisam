@@ -321,6 +321,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
    Dateiauswahl `allowPick()`. Inhalte nur innerhalb von `<SpicyGate>` einbauen. Nie: Wandtablet, KI-Zugang, Export, Aktivitäten, Papierkorb,
    Zwischenspeicher (`shouldPersist`), Wörter wie „Spicy“ in Mitteilungen. Chat-Art `spicy` ist nur ein Verweis, Text dazu wird abgelehnt.
+   Kamera-Blitz: hinten Handy-Licht (`torch`, Knopf nur, wenn der Browser es meldet), vorne weißer Bildschirm (`.spicy-full.lit`).
    KI-Zugang (`routes/mcp.ts`): `call()` lehnt Spicy ab und entfernt es aus jeder Antwort (`withoutSpicy`); Sperren immer auf `realPath()` prüfen,
    nie auf dem rohen Pfad (sonst mit `%2e%2e` umgehbar).
 

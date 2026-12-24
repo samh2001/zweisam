@@ -31,7 +31,31 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [info, setInfo] = useState<Details>({});
   const [edit, setEdit] = useState(false);
+  /** Blitz: hinten das Licht am Handy (falls der Browser es hergibt), vorne leuchtet der Bildschirm weiß */
+  const [flash, setFlash] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [firing, setFiring] = useState(false);
+  const canFlash = front || torch;
   const video = mode === 'video' && typeof MediaRecorder !== 'undefined';
+
+  const light = useCallback(async (on: boolean) => {
+    const t = stream.current?.getVideoTracks()[0];
+    await t?.applyConstraints({ advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] }).catch(() => undefined);
+  }, []);
+  // manche Handys melden das Licht erst kurz nach dem Start der Kamera
+  useEffect(() => {
+    setTorch(false);
+    if (!ready || front) return;
+    const look = () => setTorch(!!(stream.current?.getVideoTracks()[0]?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch);
+    look();
+    const t = window.setTimeout(look, 700);
+    return () => window.clearTimeout(t);
+  }, [ready, front]);
+  // Video: Licht durchgehend an, solange der Blitz eingeschaltet ist
+  useEffect(() => {
+    if (!torch || !video) return;
+    void light(flash);
+  }, [torch, video, flash, light]);
 
   const stop = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -84,7 +108,19 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
 
   const take = async () => {
     if (!video) {
-      const blob = await snapshot(el.current!);
+      if (firing) return;
+      const lit = flash && canFlash;
+      if (lit) {
+        setFiring(true);
+        if (!front) await light(true);
+        // Belichtung braucht einen Moment
+        await new Promise((r) => window.setTimeout(r, 650));
+      }
+      const blob = el.current ? await snapshot(el.current) : null;
+      if (lit) {
+        setFiring(false);
+        if (!front) void light(false);
+      }
       if (blob) setShot({ blob, url: URL.createObjectURL(blob), meta: { kind: 'image', mime: 'image/jpeg', duration: null } });
       return;
     }
@@ -112,7 +148,7 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   };
 
   return createPortal(
-    <div className="spicy-full" role="dialog" aria-modal="true" aria-label="Kamera">
+    <div className={`spicy-full${!shot && front && flash && (video || firing) ? ' lit' : ''}`} role="dialog" aria-modal="true" aria-label="Kamera">
       {shot ? (
         shot.meta.kind === 'image' ? <img src={shot.url} alt="Aufnahme" /> : <video src={shot.url} controls playsInline autoPlay loop />
       ) : (
@@ -126,7 +162,12 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
           </span>
         )}
         {shot && <IconButton icon="pencil" label="Titel und Details" disabled={!!busy} onClick={() => setEdit(true)} />}
-        {!shot && sec === null && <IconButton icon="switch-camera" label="Kamera drehen" onClick={() => setFront((f) => !f)} />}
+        {!shot && (
+          <span className="row" style={{ gap: 8 }}>
+            {canFlash && <IconButton icon="zap" label={flash ? 'Blitz aus' : 'Blitz an'} className={flash ? 'flash-on' : ''} aria-pressed={flash} disabled={firing} onClick={() => setFlash((f) => !f)} />}
+            {sec === null && <IconButton icon="switch-camera" label="Kamera drehen" disabled={firing} onClick={() => setFront((f) => !f)} />}
+          </span>
+        )}
       </div>
       {shot && edit && (
         <DetailsSheet
@@ -155,7 +196,7 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
           </>
         ) : (
           <div className="col" style={{ alignItems: 'center', gap: 16 }}>
-            <button type="button" className={`spicy-shutter${video ? ' vid' : ''}${sec !== null ? ' on' : ''}`} aria-label={sec !== null ? 'Aufnahme beenden' : video ? 'Aufnahme starten' : 'Foto aufnehmen'} disabled={!ready} onClick={() => void take()}>
+            <button type="button" className={`spicy-shutter${video ? ' vid' : ''}${sec !== null ? ' on' : ''}`} aria-label={sec !== null ? 'Aufnahme beenden' : video ? 'Aufnahme starten' : 'Foto aufnehmen'} disabled={!ready || firing} onClick={() => void take()}>
               <i />
             </button>
             {sec === null ? (
