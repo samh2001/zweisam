@@ -35,6 +35,8 @@ export const config = {
   turn: {
     host: env.TURN_HOST || null,
     port: Number(env.TURN_PORT || 3478),
+    /** zusätzlicher Weg nur über UDP (443), leer = aus */
+    altPort: Number(env.TURN_ALT_PORT || 0),
     /** Ordner, in den die Einstellungen für den Vermittler geschrieben werden */
     confDir: env.TURN_CONF_DIR || null,
   },

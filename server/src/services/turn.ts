@@ -61,9 +61,11 @@ export interface IceServer {
 }
 
 export function iceServers(ttlSec = 6 * 3600): IceServer[] {
-  const { host, port } = config.turn;
+  const { host, port, altPort } = config.turn;
   if (!host) return [];
   const username = `${Math.floor(Date.now() / 1000) + ttlSec}:zweisam`;
   const credential = crypto.createHmac('sha1', turnSecret()).update(username).digest('base64');
-  return [{ urls: [`stun:${host}:${port}`] }, { urls: [`turn:${host}:${port}?transport=udp`, `turn:${host}:${port}?transport=tcp`], username, credential }];
+  // Zweiter Weg über 443/UDP: der ist in fast jeder Firewall und jedem Netz offen
+  const alt = altPort ? [`turn:${host}:${altPort}?transport=udp`] : [];
+  return [{ urls: [`stun:${host}:${altPort || port}`] }, { urls: [...alt, `turn:${host}:${port}?transport=udp`, `turn:${host}:${port}?transport=tcp`], username, credential }];
 }

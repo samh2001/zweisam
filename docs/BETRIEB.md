@@ -66,7 +66,7 @@ docker compose exec zweisam node dist/server/cli.js backup           # Sicherung
 docker compose exec -it zweisam node dist/server/cli.js reset-password alex   # Passwort vergessen
 docker compose exec zweisam node dist/server/cli.js reset-pin alex   # PIN entfernen + Sperre aufheben
 docker compose exec zweisam node dist/server/cli.js reset-2fa alex   # Zwei-Faktor aus (Handy und Notfallcodes weg)
-docker compose logs --tail=50 turn                                   # Anruf-Vermittler
+docker compose logs --tail=50 turn turn443                                   # Anruf-Vermittler
 ```
 
 ## 3. Google Kalender (optional)
@@ -187,14 +187,14 @@ jederzeit trennen. Was die KI liest, geht an den jeweiligen Anbieter (Anthropic 
 | WebDAV-Speicher (zweiter Speicher) | nur wenn eingerichtet | jede Sicherungsdatei (Daten beider Personen) |
 
 Anrufe laufen verschlüsselt von Handy zu Handy, notfalls über den eigenen Vermittler (`turn`) – der sieht nur verschlüsselte
-Pakete. Braucht in der Firewall eingehend Port 3478 (UDP und TCP).
+Pakete. Braucht in der Firewall eingehend 443 (UDP) oder 3478 (UDP und TCP).
 
 Feiertage und Müllkalender berechnet Zweisam selbst; Kalender-Importe (ICS) werden nur von der angegebenen
 Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 228 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 229 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
 - Browser-Abnahme mit 94 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,

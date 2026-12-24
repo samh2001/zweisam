@@ -61,6 +61,8 @@ let queue: Promise<void> = Promise.resolve();
 let poll = 0;
 let pendingIce: RTCIceCandidateInit[] = [];
 let lostTimer = 0;
+/** Vermittler hat geantwortet (sonst gehen Anrufe nur im selben WLAN) */
+let relayed = false;
 let restartTimer = 0;
 let lock: { release(): Promise<void> } | null = null;
 /** zählt jeden Anruf hoch – verspätete Antworten eines alten Anrufs laufen ins Leere */
@@ -174,7 +176,12 @@ async function buildPeer(me: number) {
   pc = p;
   const remote = new MediaStream();
   set({ remote });
-  p.onicecandidate = (e) => e.candidate && void send({ ice: e.candidate.toJSON() });
+  relayed = false;
+  p.onicecandidate = (e) => {
+    if (!e.candidate) return;
+    if (/ typ relay/.test(e.candidate.candidate)) relayed = true;
+    void send({ ice: e.candidate.toJSON() });
+  };
   p.ontrack = (e) => {
     if (!remote.getTracks().includes(e.track)) remote.addTrack(e.track);
     set({ remote });
@@ -205,7 +212,7 @@ async function buildPeer(me: number) {
       if (!restartTimer) restartTimer = window.setTimeout(() => ((restartTimer = 0), restart()), s === 'failed' ? 0 : 3000);
     }
   };
-  giveUpIn(35_000);
+  giveUpIn(25_000);
   if (view.info?.role === 'caller') {
     addLocal(p);
     await offer();
@@ -216,8 +223,9 @@ function giveUpIn(ms: number) {
   if (lostTimer) return;
   lostTimer = window.setTimeout(() => {
     const was = view.since;
+    const reached = relayed;
     void hangup(true);
-    onNote({ text: was ? 'Verbindung verloren' : 'Verbindung kam nicht zustande', error: true });
+    onNote({ text: was ? 'Verbindung verloren' : reached ? 'Verbindung kam nicht zustande' : 'Anruf-Vermittler nicht erreichbar', error: true });
   }, ms);
 }
 

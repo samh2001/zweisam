@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 228 Servertests
+npx vitest run                      # 229 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -306,7 +306,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Basic-Auth, Passwort = Token nur als Hash in `location_senders`, darf nur melden). **Route** (`location_points`, `ROUTE_DAYS` = 14): nur, wenn die Person
    selbst „Meine Route aufzeichnen“ einschaltet; Ausschalten löscht. Immer über `savePosition()` speichern.
    **Anrufe** (`routes/calls.ts` nur im Speicher, `web/src/lib/call.ts`, `ui/Call.tsx`): WebRTC von Gerät zu Gerät, Server vermittelt nur; Anrufer macht
-   immer das Angebot; Sicherheitscode aus beiden DTLS-Zertifikaten. Vermittler = Dienst `turn` (coturn, Port 3478), Einstellungen schreibt die App nach
+   immer das Angebot; Sicherheitscode aus beiden DTLS-Zertifikaten. Vermittler = Dienste `turn` (coturn, 3478) und `turn443` (443/UDP, deshalb Caddy ohne HTTP/3; `TURN_ALT_PORT`), Einstellungen schreibt die App nach
    `TURN_CONF_DIR` (`services/turn.ts`), Zugangsdaten kurzlebig. Test nur über den Vermittler: `localStorage['zw.relay']='1'`.
    **Anmeldung:** jeder Passwort-Vergleich zählt **vor** der Prüfung (`checkLogin`, `confirmOwnPassword`) – neue Stellen genauso; Zwei-Faktor (`lib/totp.ts`),
    Notfallcodes nur als Hash, Mitteilung bei neuer Anmeldung. Antworten mit Geheimnissen in `holdsSecret()` (app.ts) eintragen.
@@ -324,7 +324,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 
 ## Betrieb (Server)
 Eigener Hetzner-Cloud-Server, Checkout `/opt/zweisam` (Branch `main`), `deploy/server/` mit eigenem Caddy (Let's Encrypt).
-Firewall: Hetzner Cloud Firewall (ein: 22/80/443/3478 TCP, 443/3478 UDP – 3478 für Anrufe; aus: 80/443 TCP, 53, 123 UDP), SSH nur per Schlüssel.
+Firewall: Hetzner Cloud Firewall (ein: 22/80/443/3478 TCP, 443/3478 UDP – Anrufe über 443/UDP oder 3478; aus: 80/443 TCP, 53, 123 UDP), SSH nur per Schlüssel.
 Update für den Nutzer:
 ```bash
 cd /opt/zweisam/deploy/server && ./update.sh

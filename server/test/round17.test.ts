@@ -5,6 +5,8 @@ import { resetAllLimits } from '../src/lib/auth';
 import { totpAt, totpStep } from '../src/lib/totp';
 import { sweepCalls, RING_MS, SILENT_MS } from '../src/routes/calls';
 import { db } from '../src/db/db';
+import { config } from '../src/config';
+import { iceServers } from '../src/services/turn';
 import { cleanup } from '../src/services/scheduler';
 
 let h: Household;
@@ -166,4 +168,14 @@ it('Sprachnachricht als WAV wird angenommen', async () => {
   wav.write('WAVEfmt ', 8);
   const r = await upload(h.a, '/api/chat/upload?kind=audio', {}, { name: 'a.wav', type: 'audio/wav', data: wav });
   expect(r.body.mime).toBe('audio/wav');
+});
+
+it('Anruf-Vermittler: beide Wege (443/UDP und 3478) mit kurzlebigen Zugangsdaten', () => {
+  const before = { ...config.turn };
+  Object.assign(config.turn, { host: 'zuhause.example', port: 3478, altPort: 443 });
+  const [stun, turn] = iceServers(60);
+  Object.assign(config.turn, before);
+  expect(stun.urls).toEqual(['stun:zuhause.example:443']);
+  expect(turn.urls).toEqual(['turn:zuhause.example:443?transport=udp', 'turn:zuhause.example:3478?transport=udp', 'turn:zuhause.example:3478?transport=tcp']);
+  expect(Number(turn.username!.split(':')[0])).toBeLessThan(Date.now() / 1000 + 61);
 });

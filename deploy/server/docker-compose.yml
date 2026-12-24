@@ -33,6 +33,7 @@ services:
       # Anruf-Vermittler (Dienst „turn“ unten)
       TURN_HOST: ${ZWEISAM_DOMAIN}
       TURN_CONF_DIR: /turn
+      TURN_ALT_PORT: "443"
       LOG_LEVEL: ${LOG_LEVEL:-warn}
     volumes:
       - ./data:/data
@@ -51,8 +52,9 @@ services:
     networks: [intern]
 
   # Anruf-Vermittler: hilft den Handys unterwegs, sich zu finden, und reicht notfalls die verschlüsselten Pakete durch
-  # (mithören kann er nicht). Braucht in der Firewall eingehend Port 3478 (UDP und TCP).
-  turn:
+  # (mithören kann er nicht). Zwei Wege: Port 3478 (UDP und TCP) und 443/UDP (Dienst „turn443“) – einer davon muss in der
+  # Firewall eingehend offen sein.
+  turn: &turn
     image: coturn/coturn:4.19.2
     restart: unless-stopped
     depends_on:
@@ -83,6 +85,16 @@ services:
     mem_limit: 96m
     logging: *logging
 
+  turn443:
+    <<: *turn
+    # Port unter 1024: braucht root im Container, aber nur mit genau dieser einen Berechtigung
+    user: "0:0"
+    command: ["-c", "/turn/turnserver.conf", "--listening-port=443", "--no-tcp", "--min-port=49221", "--max-port=49280"]
+    # erst starten, wenn Caddy 443/UDP freigegeben hat
+    depends_on:
+      caddy:
+        condition: service_started
+
   caddy:
     image: caddy:2.8.4
     restart: unless-stopped
@@ -94,7 +106,6 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Zertifikate (Let's Encrypt) – bleiben bei Updates erhalten

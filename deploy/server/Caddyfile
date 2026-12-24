@@ -1,4 +1,11 @@
 # Zweisam auf eigenem Server. Adresse aus .env (ZWEISAM_DOMAIN); Caddy holt das Zertifikat automatisch.
+{
+	servers {
+		# ohne HTTP/3: 443/UDP gehört dem Anruf-Vermittler
+		protocols h1 h2
+	}
+}
+
 {$ZWEISAM_DOMAIN} {
 	encode zstd gzip
 	header {
@@ -6,6 +13,8 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"
 		-Server
+		# Handys sollen sich früheres HTTP/3 nicht weiter merken
+		Alt-Svc "clear"
 	}
 	# Belegfotos/PDFs und Sicherungen (Wiederherstellen) – die App prüft selbst
 	request_body {
