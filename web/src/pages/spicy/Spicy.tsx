@@ -8,20 +8,34 @@ import { ago } from '../../lib/format';
 import { fmtSeconds } from '../chat/recorder';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { allowPick, cleanPhoto, itemMeta, itemThumb, lock, openJson, saveItem, sealJson, useUnlocked, videoLength, type SpicyMeta } from '../../lib/spicy';
+import { allowPick, cleanPhoto, itemMeta, itemThumb, lock, openJson, saveItem, sealJson, sealMeta, useUnlocked, videoLength, type SpicyMeta } from '../../lib/spicy';
 import { toast, toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Fab } from '../../ui/Fab';
 import { Icon } from '../../ui/icons';
 import { Button, Chips, Empty, ErrorBox, Field, Menu, Segmented, Sheet, Skeleton, confirmDialog } from '../../ui/kit';
 import { SpicyCamera, type Shot } from './Camera';
+import { DetailsSheet, type Details } from './Details';
 import { RevealSheet, SpicyGate, WipeSheet } from './Gate';
 import { SpicyViewer } from './Viewer';
 
+type Size = 's' | 'm' | 'l';
+const SIZES: Array<{ value: Size; label: string }> = [
+  { value: 's', label: 'Klein' },
+  { value: 'm', label: 'Mittel' },
+  { value: 'l', label: 'Groß' },
+];
+const SIZE_KEY = 'zw.spicy.size';
+const savedSize = (): Size => {
+  const v = localStorage.getItem(SIZE_KEY);
+  return v === 's' || v === 'l' ? v : 'm';
+};
+
 export default function Spicy() {
+  const [size, setSize] = useState<Size>(savedSize);
   const [tab, setTab] = useState<'vault' | 'wishes'>('vault');
   const [cam, setCam] = useState(false);
-  const [sheet, setSheet] = useState<'code' | 'wipe' | null>(null);
+  const [sheet, setSheet] = useState<'code' | 'wipe' | 'size' | null>(null);
   const unlocked = useUnlocked();
   // aus dem Chat: nach der PIN gleich die Kamera
   useNewParam(() => setCam(true));
@@ -41,6 +55,7 @@ export default function Spicy() {
           unlocked && (
             <Menu
               items={[
+                { label: 'Größe der Vorschau', icon: 'image', onClick: () => setSheet('size'), hidden: tab !== 'vault' },
                 { label: 'Sperren', icon: 'lock', onClick: lock },
                 { label: 'Code zeigen', icon: 'qr-code', onClick: () => setSheet('code') },
                 { label: 'Alles löschen', icon: 'trash-2', onClick: () => setSheet('wipe'), danger: true },
@@ -63,7 +78,21 @@ export default function Spicy() {
         }
       />
       <SpicyGate>
-        {tab === 'vault' ? <Vault cam={cam} setCam={setCam} /> : <Wishes />}
+        {tab === 'vault' ? <Vault size={size} cam={cam} setCam={setCam} /> : <Wishes />}
+        {sheet === 'size' && (
+          <Sheet open onClose={() => setSheet(null)} title="Größe der Vorschau">
+            <Segmented
+              value={size}
+              onChange={(v) => {
+                setSize(v);
+                localStorage.setItem(SIZE_KEY, v);
+              }}
+              label="Größe"
+              full
+              options={SIZES}
+            />
+          </Sheet>
+        )}
         {sheet === 'code' && <RevealSheet onClose={() => setSheet(null)} />}
         {sheet === 'wipe' && <WipeSheet onClose={() => setSheet(null)} onDone={() => undefined} />}
       </SpicyGate>
@@ -78,10 +107,12 @@ async function sendToChat(id: string): Promise<boolean> {
   return r.ok;
 }
 
-function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) {
+function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: boolean) => void }) {
   const q = useApi<SpicyItem[]>(['spicy', 'items'], '/api/spicy/items');
   const [view, setView] = useState<SpicyItem | null>(null);
   const [busy, setBusy] = useState(0);
+  const [picked, setPicked] = useState<File[] | null>(null);
+  const [edit, setEdit] = useState<{ item: SpicyItem; meta: SpicyMeta } | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   const save = async (s: Shot, send: boolean) => {
@@ -95,7 +126,8 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
       return false;
     }
   };
-  const pick = async (files: File[]) => {
+  const pick = async (files: File[], info: Details) => {
+    setPicked(null);
     setBusy(files.length);
     let n = 0;
     for (const f of files) {
@@ -103,7 +135,7 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
         const video = f.type.startsWith('video/');
         if (video && f.size > 95 * 1024 * 1024) throw new Error('Video ist zu groß (höchstens 95 MB)');
         const meta: SpicyMeta = video ? { kind: 'video', mime: f.type, duration: await videoLength(f) } : { kind: 'image', mime: 'image/jpeg', duration: null };
-        if (await save({ blob: video ? f : await cleanPhoto(f), meta }, false)) n++;
+        if (await save({ blob: video ? f : await cleanPhoto(f), meta: { ...meta, ...info } }, false)) n++;
       } catch (e) {
         toastError(errorText(e));
       }
@@ -119,7 +151,7 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
       {q.isLoading && <Skeleton rows={3} />}
       {q.error && !q.data && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
       {q.data?.length === 0 && !busy && <Empty icon="flame" title="Noch leer" />}
-      <div className="spicy-grid">
+      <div className={`spicy-grid ${size}`}>
         {Array.from({ length: busy }, (_, i) => (
           <span key={`b${i}`} className="spicy-tile">
             <span className="spinner" />
@@ -136,7 +168,7 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
         onChange={(e) => {
           const l = [...(e.target.files ?? [])];
           e.target.value = '';
-          if (l.length) void pick(l);
+          if (l.length) setPicked(l);
         }}
       />
       <Fab
@@ -154,6 +186,7 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
         ]}
       />
       {cam && <SpicyCamera onClose={() => setCam(false)} onSave={save} />}
+      {picked && <DetailsSheet title={picked.length > 1 ? `${picked.length} Dateien in den Tresor` : 'In den Tresor'} onClose={() => setPicked(null)} onSave={(d) => void pick(picked, d)} />}
       {view && (
         <SpicyViewer
           item={view}
@@ -161,6 +194,7 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
           onSend={async () => {
             if (await confirmDialog({ title: 'In den Chat schicken?', text: 'Dort steht nur eine Warnung. Öffnen geht mit PIN.', ok: 'Schicken' })) await sendToChat(view.id);
           }}
+          onEdit={(meta) => setEdit({ item: view, meta })}
           onDelete={async () => {
             if (!(await confirmDialog({ title: 'Endgültig löschen?', text: 'Für euch beide, ohne Papierkorb.', ok: 'Löschen', danger: true }))) return;
             const r = await act('DELETE', `/api/spicy/items/${view.id}`, undefined, { topics: ['spicy', 'chat'], label: 'Löschen', ok: 'Gelöscht' });
@@ -168,11 +202,25 @@ function Vault({ cam, setCam }: { cam: boolean; setCam: (v: boolean) => void }) 
           }}
         />
       )}
+      {edit && (
+        <DetailsSheet
+          title="Titel und Details"
+          start={edit.meta}
+          onClose={() => setEdit(null)}
+          onSave={async (d) => {
+            const metaBox = await sealMeta(edit.item.id, { ...edit.meta, ...d });
+            const r = await act('PATCH', `/api/spicy/items/${edit.item.id}`, { metaBox }, { topics: ['spicy'], label: 'Titel' });
+            if (!r.ok) return;
+            setView({ ...edit.item, metaBox });
+            setEdit(null);
+          }}
+        />
+      )}
     </>
   );
 }
 
-/** Verschwommene Kachel – scharf erst beim Öffnen */
+/** Kachel mit scharfer Vorschau – zu sehen erst nach der PIN */
 function Tile({ item, onOpen }: { item: SpicyItem; onOpen: () => void }) {
   const { members } = useSession();
   const [d, setD] = useState<{ url: string | null; meta: SpicyMeta } | null>(null);
@@ -195,9 +243,10 @@ function Tile({ item, onOpen }: { item: SpicyItem; onOpen: () => void }) {
   }, [item]);
   const who = members.find((m) => m.id === item.by)?.name ?? '';
   return (
-    <button type="button" className="spicy-tile" disabled={bad} aria-label={`${d?.meta.kind === 'video' ? 'Video' : 'Bild'} von ${who}, ${ago(item.createdAt)}`} onClick={onOpen}>
+    <button type="button" className="spicy-tile" disabled={bad} aria-label={`${d?.meta.kind === 'video' ? 'Video' : 'Bild'}${d?.meta.title ? ` „${d.meta.title}“` : ''} von ${who}, ${ago(item.createdAt)}`} onClick={onOpen}>
       {d?.url && <img src={d.url} alt="" draggable={false} />}
-      <Icon name={bad ? 'alert' : d?.meta.kind === 'video' ? 'play' : 'eye'} size={24} />
+      {(bad || !d?.url || d.meta.kind === 'video') && <Icon name={bad ? 'alert' : d?.meta.kind === 'video' ? 'play' : 'image'} size={24} />}
+      {d?.meta.title && <span className="spicy-title">{d.meta.title}</span>}
       {!!d?.meta.duration && <small>{fmtSeconds(d.meta.duration)}</small>}
     </button>
   );

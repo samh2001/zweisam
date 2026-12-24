@@ -1986,15 +1986,19 @@ export async function runScenarios(c) {
     await A.getByRole('button', { name: 'Hinzufügen' }).click();
     await A.getByText('Aufnehmen', { exact: true }).click();
     await A.getByRole('button', { name: 'Foto aufnehmen' }).click();
+    await A.getByRole('button', { name: 'Titel und Details' }).click();
+    await A.locator('.sheet input').fill('Geheimtitel');
+    await A.getByRole('button', { name: 'Fertig' }).click();
     await A.locator('.spicy-full').getByRole('button', { name: 'Schicken' }).click();
     await A.locator('.spicy-tile img').waitFor();
+    await A.locator('.spicy-title', { hasText: 'Geheimtitel' }).waitFor();
     await A.getByText('Ausprobieren', { exact: true }).click();
     await A.getByRole('button', { name: 'Neuer Wunsch' }).click();
     await A.locator('.sheet input').fill('Geheimwunsch');
     await A.getByRole('button', { name: 'Fragen' }).click();
     await A.locator('.spicy-wish', { hasText: 'Geheimwunsch' }).waitFor();
     const raw = JSON.stringify([(await api(A, 'GET', '/api/spicy/items')).json, (await api(A, 'GET', '/api/spicy/wishes')).json, (await api(A, 'GET', '/api/spicy')).json]);
-    assert(!raw.includes('Geheimwunsch') && !raw.includes('image/jpeg'), 'Klartext auf dem Server');
+    assert(!raw.includes('Geheimwunsch') && !raw.includes('Geheimtitel') && !raw.includes('image/jpeg'), 'Klartext auf dem Server');
     assert((await api(W, 'GET', '/api/spicy/items')).status === 403, 'am Wandtablet erreichbar');
     // zweites Handy: mit Code verbinden, aus dem Chat ansehen
     await go(B, '/spicy');
@@ -2009,6 +2013,7 @@ export async function runScenarios(c) {
     await B.getByRole('button', { name: 'Ansehen', exact: true }).click();
     await pin(B, '270492');
     await waitFor(() => B.evaluate(() => document.querySelector('.spicy-full img')?.naturalWidth > 0), { msg: 'Bild nicht entschlüsselt' });
+    await B.locator('.spicy-info', { hasText: 'Geheimtitel' }).waitFor();
     await shot(B, 'spicy-chat');
     await B.locator('.spicy-full').getByRole('button', { name: 'Schließen' }).click();
     // wieder zu: erneut Warnung und PIN

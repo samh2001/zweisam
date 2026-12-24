@@ -233,8 +233,12 @@ export interface SpicyMeta {
   kind: 'image' | 'video';
   mime: string;
   duration: number | null;
+  /** freiwillig; wie alles hier nur verschlüsselt gespeichert */
+  title?: string;
+  note?: string;
 }
 export const itemMeta = (i: SpicyItem) => openJson<SpicyMeta>(`${i.id}:meta`, i.metaBox);
+export const sealMeta = (id: string, m: SpicyMeta) => sealJson(`${id}:meta`, m);
 export async function itemThumb(i: SpicyItem): Promise<Blob | null> {
   return i.thumbBox ? new Blob([await unseal(need(), fromB64(i.thumbBox), `${i.id}:thumb`)], { type: 'image/jpeg' }) : null;
 }
@@ -307,10 +311,10 @@ async function withVideo<T>(blob: Blob, run: (v: HTMLVideoElement) => Promise<T>
 }
 export const videoLength = (b: Blob) => withVideo(b, async (v) => (Number.isFinite(v.duration) ? Math.round(v.duration) : null)).catch(() => null);
 async function makeThumb(blob: Blob, kind: SpicyMeta['kind']): Promise<Blob | null> {
-  if (kind === 'video') return withVideo(blob, (v) => snapshot(v, 320, 0.6));
+  if (kind === 'video') return withVideo(blob, (v) => snapshot(v, 560, 0.68));
   const bmp = await createImageBitmap(blob);
   try {
-    return await draw(bmp, bmp.width, bmp.height, 320, 0.6);
+    return await draw(bmp, bmp.width, bmp.height, 560, 0.68);
   } finally {
     bmp.close();
   }

@@ -65,6 +65,11 @@ describe('Spicy', () => {
     expect((await item(h.a, id, data)).status).toBe(409);
     expect(fs.readFileSync(filePath(id)).equals(data)).toBe(true);
     expect((await h.b.get('/api/spicy/items')).body).toHaveLength(1);
+    // Titel/Details ändern: nur verschlüsselt
+    const meta = box(200);
+    expect((await h.b.patch(`/api/spicy/items/${id}`, { metaBox: meta })).body.metaBox).toBe(meta);
+    expect((await h.b.patch(`/api/spicy/items/${id}`, { metaBox: '{"title":"offen lesbar"}' })).status).toBe(400);
+    expect((await h.b.patch(`/api/spicy/items/${hex(16)}`, { metaBox: meta })).status).toBe(404);
     // nicht über die normalen Dateien erreichbar
     expect((await h.b.get(`/api/files/${id}`)).status).toBe(404);
     const raw = await h.app.inject({ method: 'GET', url: `/api/spicy/items/${id}/box`, headers: { cookie: h.b.cookie } });

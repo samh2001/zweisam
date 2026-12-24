@@ -154,7 +154,7 @@ export async function spicyRoutes(app: FastifyInstance) {
     const part = await req.file({ limits: { fileSize: CHAT_MAX, fieldSize: 400_000 } });
     if (!part) throw badRequest('Keine Datei');
     const f = (k: string) => (part.fields[k] as { value?: unknown } | undefined)?.value;
-    const b = parse(z.object({ id: zFileId, metaBox: box(4000), thumbBox: box(300_000).optional() }), { id: f('id'), metaBox: f('metaBox'), thumbBox: f('thumbBox') });
+    const b = parse(z.object({ id: zFileId, metaBox: box(8000), thumbBox: box(300_000).optional() }), { id: f('id'), metaBox: f('metaBox'), thumbBox: f('thumbBox') });
     const p = filePath(b.id);
     if (fs.existsSync(p) || item(b.id)) throw conflict('Schon gespeichert');
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -188,6 +188,17 @@ export async function spicyRoutes(app: FastifyInstance) {
     if (!r || !fs.existsSync(filePath(id))) throw notFound('Nicht mehr da');
     reply.header('Content-Type', 'application/octet-stream').header('Content-Length', fs.statSync(filePath(id)).size);
     return reply.send(fs.createReadStream(filePath(id)));
+  });
+
+  /** Titel und Details ändern (beide) – kommt als neu verschlüsselte Angaben */
+  app.patch('/api/spicy/items/:id', async (req) => {
+    person(req);
+    const { id } = parse(z.object({ id: zFileId }), req.params);
+    const b = parse(z.object({ metaBox: box(8000) }), req.body);
+    if (!item(id)) throw notFound('Nicht mehr da');
+    db().prepare('UPDATE spicy_items SET meta = ? WHERE id = ?').run(b.metaBox, id);
+    emit(['spicy']);
+    return itemDto(item(id)!);
   });
 
   /** Beide dürfen alles löschen – sofort, ohne Papierkorb */

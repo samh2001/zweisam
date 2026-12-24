@@ -6,6 +6,7 @@ import { snapshot, type SpicyMeta } from '../../lib/spicy';
 import { toastError } from '../../lib/toast';
 import { audioSession } from '../../lib/voice';
 import { fmtSeconds } from '../chat/recorder';
+import { DetailsSheet, type Details } from './Details';
 import { Icon } from '../../ui/icons';
 import { Button, IconButton, Segmented } from '../../ui/kit';
 
@@ -28,6 +29,8 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   const [sec, setSec] = useState<number | null>(null);
   const [shot, setShot] = useState<(Shot & { url: string }) | null>(null);
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
+  const [info, setInfo] = useState<Details>({});
+  const [edit, setEdit] = useState(false);
   const video = mode === 'video' && typeof MediaRecorder !== 'undefined';
 
   const stop = useCallback(() => {
@@ -104,7 +107,7 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
   const save = async (send: boolean) => {
     if (!shot) return;
     setBusy(send ? 'send' : 'save');
-    if (await onSave(shot, send)) onClose();
+    if (await onSave({ blob: shot.blob, meta: { ...shot.meta, ...info } }, send)) onClose();
     else setBusy(null);
   };
 
@@ -122,8 +125,21 @@ export function SpicyCamera({ onClose, onSave }: { onClose: () => void; onSave: 
             <i /> {fmtSeconds(sec)}
           </span>
         )}
+        {shot && <IconButton icon="pencil" label="Titel und Details" disabled={!!busy} onClick={() => setEdit(true)} />}
         {!shot && sec === null && <IconButton icon="switch-camera" label="Kamera drehen" onClick={() => setFront((f) => !f)} />}
       </div>
+      {shot && edit && (
+        <DetailsSheet
+          title="Titel und Details"
+          ok="Fertig"
+          start={info}
+          onClose={() => setEdit(false)}
+          onSave={(d) => {
+            setInfo(d);
+            setEdit(false);
+          }}
+        />
+      )}
       <div className="spicy-bottom">
         {shot ? (
           <>
