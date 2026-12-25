@@ -1,5 +1,5 @@
 /** Spicy: Tresor für Bilder und Videos + „Ausprobieren“ (Wünsche mit Antwort). Alles Ende-zu-Ende verschlüsselt. */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SpicyItem, SpicyWish } from '@shared/types';
 import { act } from '../../lib/actions';
 import { errorText, uuid } from '../../lib/api';
@@ -8,7 +8,7 @@ import { ago } from '../../lib/format';
 import { fmtSeconds } from '../chat/recorder';
 import { useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { allowPick, cleanPhoto, itemMeta, itemThumb, lock, openJson, saveItem, sealJson, sealMeta, useUnlocked, videoLength, type SpicyMeta } from '../../lib/spicy';
+import { allowPick, cleanPhoto, holdKey, openDraft, itemMeta, itemThumb, lock, openJson, saveItem, sealJson, sealMeta, useUnlocked, videoLength, type Draft, type SpicyMeta, type VaultKey } from '../../lib/spicy';
 import { toast, toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Fab } from '../../ui/Fab';
@@ -115,9 +115,20 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
   const [edit, setEdit] = useState<{ item: SpicyItem; meta: SpicyMeta } | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
-  const save = async (s: Shot, send: boolean) => {
+  const { me } = useSession();
+  const uid = me.user!.id;
+  // Aufnahme vom letzten Mal, die noch nicht gespeichert war
+  const [left, setLeft] = useState<(Shot & { draft: Draft }) | null>(null);
+  const look = useCallback(async () => {
+    const d = await openDraft(uid).catch(() => null);
+    setLeft(d);
+    if (d) toast('Deine letzte Aufnahme war noch nicht gespeichert');
+  }, [uid]);
+  useEffect(() => void look(), [look]);
+
+  const save = async (s: Shot & { id?: string; vault: VaultKey }, send: boolean) => {
     try {
-      const i = await saveItem(s.blob, s.meta);
+      const i = await saveItem(s.blob, s.meta, s.vault, s.id);
       void q.refetch();
       if (send) await sendToChat(i.id);
       return true;
@@ -129,13 +140,14 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
   const pick = async (files: File[], info: Details) => {
     setPicked(null);
     setBusy(files.length);
+    const vault = holdKey();
     let n = 0;
     for (const f of files) {
       try {
         const video = f.type.startsWith('video/');
-        if (video && f.size > 95 * 1024 * 1024) throw new Error('Video ist zu groß (höchstens 95 MB)');
+        if (video && f.size > 200 * 1024 * 1024) throw new Error('Video ist zu groß (höchstens 200 MB)');
         const meta: SpicyMeta = video ? { kind: 'video', mime: f.type, duration: await videoLength(f) } : { kind: 'image', mime: 'image/jpeg', duration: null };
-        if (await save({ blob: video ? f : await cleanPhoto(f), meta: { ...meta, ...info } }, false)) n++;
+        if (await save({ vault, blob: video ? f : await cleanPhoto(f), meta: { ...meta, ...info } }, false)) n++;
       } catch (e) {
         toastError(errorText(e));
       }
@@ -185,7 +197,17 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
           { label: 'Aufnehmen', icon: 'camera', onClick: () => setCam(true) },
         ]}
       />
-      {cam && <SpicyCamera onClose={() => setCam(false)} onSave={save} />}
+      {(cam || left) && (
+        <SpicyCamera
+          key={left?.draft.id ?? 'neu'}
+          start={left ?? undefined}
+          onClose={() => {
+            setCam(false);
+            void look();
+          }}
+          onSave={save}
+        />
+      )}
       {picked && <DetailsSheet title={picked.length > 1 ? `${picked.length} Dateien in den Tresor` : 'In den Tresor'} onClose={() => setPicked(null)} onSave={(d) => void pick(picked, d)} />}
       {view && (
         <SpicyViewer

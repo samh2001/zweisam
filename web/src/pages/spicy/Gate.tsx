@@ -4,7 +4,7 @@ import type { SpicyState } from '@shared/types';
 import { api, ApiError, errorText, get } from '../../lib/api';
 import { getDetector } from '../../lib/scanner';
 import { useSession } from '../../lib/session';
-import { cleanCode, CODE_LEN, codeFits, createVault, forgetDevice, hasDevice, joinVault, lock, revealCode, showCode, spicySupported, unlock, useAutoLock, useUnlocked } from '../../lib/spicy';
+import { cleanCode, CODE_LEN, codeFits, createVault, dropDrafts, forgetDevice, hasDevice, joinVault, lock, pinLength, revealCode, showCode, spicySupported, unlock, useAutoLock, useUnlocked } from '../../lib/spicy';
 import { toast, toastError } from '../../lib/toast';
 import { PasswordInput } from '../auth/PasswordInput';
 import { Icon } from '../../ui/icons';
@@ -50,7 +50,8 @@ export function SpicyGate({ children, title = 'Spicy' }: { children: ReactNode; 
 function Cover({ children }: { children: ReactNode }) {
   const [on, setOn] = useState(false);
   useEffect(() => {
-    const blur = () => setOn(true);
+    // die Freigabe-Abfrage für Kamera/Mikrofon nimmt auch den Fokus weg – dabei nichts abdecken
+    const blur = () => !document.querySelector('.spicy-full .cam') && setOn(true);
     const focus = () => setOn(false);
     window.addEventListener('blur', blur);
     window.addEventListener('focus', focus);
@@ -71,9 +72,17 @@ function Cover({ children }: { children: ReactNode }) {
   );
 }
 
+/** Wie lang die eigene PIN ist (merkt sich dieses Handy beim ersten Öffnen) */
+function usePinLength(uid: string): number | undefined {
+  const [n, setN] = useState<number>();
+  useEffect(() => void pinLength(uid).then(setN), [uid]);
+  return n;
+}
+
 function Unlock({ uid, title, onGone, onForgot }: { uid: string; title: string; onGone: () => void; onForgot: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const auto = usePinLength(uid);
   const submit = async (pin: string) => {
     setBusy(true);
     setErr(null);
@@ -93,7 +102,7 @@ function Unlock({ uid, title, onGone, onForgot }: { uid: string; title: string; 
         <Icon name="lock" size={30} />
       </span>
       <h2>{title}</h2>
-      <PinPad length={MIN_PIN} onDone={(p) => void submit(p)} error={err} busy={busy} />
+      <PinPad length={auto ?? MIN_PIN} auto={auto} onDone={(p) => void submit(p)} error={err} busy={busy} />
       <Button
         size="small"
         variant="ghost"
@@ -125,7 +134,7 @@ function NewPin({ onPin, busy }: { onPin: (pin: string) => void; busy: boolean }
   return (
     <>
       <h2>{first === null ? 'Eigene PIN festlegen' : 'PIN wiederholen'}</h2>
-      <PinPad key={first === null ? 'a' : 'b'} length={MIN_PIN} onDone={done} error={err} busy={busy} />
+      <PinPad key={first === null ? 'a' : 'b'} length={first?.length ?? MIN_PIN} auto={first?.length} onDone={done} error={err} busy={busy} />
     </>
   );
 }
@@ -312,6 +321,7 @@ export function WipeSheet({ onClose, onDone }: { onClose: () => void; onDone: ()
             try {
               await api('POST', '/api/spicy/wipe', { password: pw });
               await forgetDevice(me.user!.id);
+              await dropDrafts(me.user!.id);
               lock();
               toast('Tresor geleert');
               onClose();
@@ -338,6 +348,7 @@ export function WipeSheet({ onClose, onDone }: { onClose: () => void; onDone: ()
 export function RevealSheet({ onClose }: { onClose: () => void }) {
   const { me } = useSession();
   const [code, setCode] = useState<string | null>(null);
+  const auto = usePinLength(me.user!.id);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -346,7 +357,8 @@ export function RevealSheet({ onClose }: { onClose: () => void }) {
         <CodeCard code={code} onDone={onClose} />
       ) : (
         <PinPad
-          length={MIN_PIN}
+          length={auto ?? MIN_PIN}
+          auto={auto}
           busy={busy}
           error={err}
           onDone={async (pin) => {

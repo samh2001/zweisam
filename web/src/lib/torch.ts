@@ -8,26 +8,45 @@ export const forgetLedLens = () => localStorage.removeItem(KEY);
 
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-export async function setTorch(t: MediaStreamTrack | undefined, on: boolean): Promise<void> {
-  if (!t || t.readyState !== 'live') return;
-  // Größe wieder mitgeben – sonst dürfte der Browser die Auflösung ändern
-  const { width, height } = t.getConstraints();
-  await t.applyConstraints({ width, height, advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] }).catch(() => undefined);
+type LightCaps = { torch?: boolean | boolean[] };
+const reports = (t: MediaStreamTrack) => {
+  const c = (t.getCapabilities?.() as LightCaps | undefined)?.torch;
+  return Array.isArray(c) ? c.includes(true) : !!c;
+};
+
+/** Nur das Licht, sonst nichts: Chrome lehnt Licht und Bildgröße in einem Aufruf ab */
+export async function setTorch(t: MediaStreamTrack | undefined, on: boolean): Promise<boolean> {
+  if (!t || t.readyState !== 'live') return false;
+  try {
+    await t.applyConstraints({ advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] });
+    return true;
+  } catch (e) {
+    console.warn('Licht', e);
+    return false;
+  }
 }
 
 export async function hasTorch(t: MediaStreamTrack | undefined): Promise<boolean> {
   if (!t) return false;
-  for (let i = 0; i < 6; i++) {
-    const c = (t.getCapabilities?.() as { torch?: boolean | boolean[] } | undefined)?.torch;
-    if (Array.isArray(c) ? c.includes(true) : c) return true;
+  if (reports(t)) return true;
+  // Android liest die Angaben der Kamera erst auf Nachfrage – das kann ein, zwei Sekunden dauern
+  const IC = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { getPhotoCapabilities(): Promise<unknown> } }).ImageCapture;
+  if (IC) await Promise.race([Promise.resolve().then(() => new IC(t).getPhotoCapabilities()).catch(() => undefined), wait(2500)]);
+  for (let i = 0; i < 10; i++) {
+    if (reports(t)) return true;
     if (t.readyState !== 'live') return false;
     await wait(150);
   }
   // nicht gemeldet, geht aber vielleicht trotzdem
-  await setTorch(t, true);
-  const ok = (t.getSettings() as { torch?: boolean }).torch === true;
+  const ok = (await setTorch(t, true)) && (t.getSettings() as { torch?: boolean }).torch === true;
   if (ok) await setTorch(t, false);
   return ok;
+}
+
+/** Android: die Hauptkamera hinten (Nr. 0) – der Browser nimmt von sich aus manchmal Weitwinkel oder Makro. Sonst null. */
+export async function mainLens(): Promise<string | null> {
+  const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  return all.find((d) => d.kind === 'videoinput' && d.deviceId && /\b0, facing back/i.test(d.label))?.deviceId ?? null;
 }
 
 /** Andere hintere Linsen durchprobieren (vorher muss die Kamera zu sein). Findet sie eine mit LED, wird sie gemerkt. */

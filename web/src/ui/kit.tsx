@@ -847,7 +847,8 @@ export function PersonPicker({
   );
 }
 
-export function PinPad({ length = 4, onDone, error, busy }: { length?: number; onDone: (pin: string) => void; error?: string | null; busy?: boolean }) {
+/** auto: Länge der PIN – mit der letzten Ziffer geht es ohne Bestätigen weiter */
+export function PinPad({ length = 4, auto, onDone, error, busy }: { length?: number; auto?: number; onDone: (pin: string) => void; error?: string | null; busy?: boolean }) {
   const [pin, setPin] = useState('');
   const [shake, setShake] = useState(false);
   useEffect(() => {
@@ -862,6 +863,7 @@ export function PinPad({ length = 4, onDone, error, busy }: { length?: number; o
     if (busy) return;
     const next = (pin + d).slice(0, 8);
     setPin(next);
+    if (next.length === auto) onDone(next);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

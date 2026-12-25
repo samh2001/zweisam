@@ -1969,14 +1969,15 @@ export async function runScenarios(c) {
   });
 
   await check('Spicy: PIN-Tresor, Aufnahme in der App, im Chat gesperrt, Server sieht nichts', async () => {
-    const pin = async (p, code) => {
+    // „ok“ nur beim ersten Festlegen – sonst springt es mit der letzten Ziffer weiter
+    const pin = async (p, code, ok = false) => {
       const pad = p.locator('.pinpad');
       await pad.waitFor();
       for (const d of code) await pad.getByRole('button', { name: d, exact: true }).click();
-      await pad.getByRole('button', { name: 'Bestätigen' }).click();
+      if (ok) await pad.getByRole('button', { name: 'Bestätigen' }).click();
     };
     await go(A, '/spicy');
-    await pin(A, '481516');
+    await pin(A, '481516', true);
     await A.getByText('PIN wiederholen').waitFor();
     await pin(A, '481516');
     const code = await A.locator('.spicy-code').innerText();
@@ -2004,7 +2005,7 @@ export async function runScenarios(c) {
     await go(B, '/spicy');
     await B.locator('.spicy-field input').fill(code);
     await B.getByRole('button', { name: 'Verbinden', exact: true }).click();
-    await pin(B, '270492');
+    await pin(B, '270492', true);
     await B.getByText('PIN wiederholen').waitFor();
     await pin(B, '270492');
     await B.locator('.spicy-lock').waitFor();

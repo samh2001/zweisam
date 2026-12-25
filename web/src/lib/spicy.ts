@@ -71,15 +71,20 @@ interface DeviceRec {
   key: CryptoKey;
   salt: Bytes;
   box: Bytes;
+  /** Länge der PIN: mit der letzten Ziffer wird gleich geöffnet */
+  len?: number;
 }
-function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+type Store = 'geraet' | 'entwurf';
+function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>, store: Store = 'geraet'): Promise<T> {
   return new Promise((res, rej) => {
-    const open = indexedDB.open('zw-spicy', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('geraet');
+    const open = indexedDB.open('zw-spicy', 2);
+    open.onupgradeneeded = () => {
+      for (const s of ['geraet', 'entwurf']) if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s);
+    };
     open.onerror = () => rej(open.error);
     open.onsuccess = () => {
-      const t = open.result.transaction('geraet', mode);
-      const r = run(t.objectStore('geraet'));
+      const t = open.result.transaction(store, mode);
+      const r = run(t.objectStore(store));
       t.oncomplete = () => {
         open.result.close();
         res(r.result);
@@ -93,6 +98,7 @@ function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest
 }
 const readDevice = (uid: string) => idb<DeviceRec | undefined>('readonly', (s) => s.get(uid) as IDBRequest<DeviceRec | undefined>);
 export const forgetDevice = (uid: string) => idb('readwrite', (s) => s.delete(uid));
+export const pinLength = async (uid: string) => (await readDevice(uid).catch(() => undefined))?.len;
 export const hasDevice = async (uid: string) => !!(await readDevice(uid));
 
 async function makeDevice(pin: string, code: string) {
@@ -102,7 +108,7 @@ async function makeDevice(pin: string, code: string) {
   const { auth, own } = await fromPin(pin, salt);
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const inner = await seal(await hkdf(concat(own, share), 'pin'), te.encode(code), id);
-  return { rec: { id, key, salt, box: await seal(key, inner, id) } satisfies DeviceRec, wire: { id, auth, share: toHex(share) } };
+  return { rec: { id, key, salt, len: pin.length, box: await seal(key, inner, id) } satisfies DeviceRec, wire: { id, auth, share: toHex(share) } };
 }
 
 // ---------------------------------------------------------------- Offen / gesperrt
@@ -165,7 +171,9 @@ async function codeByPin(uid: string, pin: string): Promise<string> {
   try {
     const { share } = await api<{ share: string }>('POST', '/api/spicy/unlock', { id: d.id, auth });
     const inner = await unseal(d.key, d.box, d.id);
-    return td.decode(await unseal(await hkdf(concat(own, fromHex(share)), 'pin'), inner, d.id));
+    const code = td.decode(await unseal(await hkdf(concat(own, fromHex(share)), 'pin'), inner, d.id));
+    if (d.len !== pin.length) await idb('readwrite', (s) => s.put({ ...d, len: pin.length }, uid)).catch(() => undefined);
+    return code;
   } catch (e) {
     // Zugang gibt es am Server nicht mehr (zu oft falsch oder Tresor geleert)
     if (e instanceof ApiError && (e.code === 'device_gone' || e.status === 404)) {
@@ -236,6 +244,8 @@ export interface SpicyMeta {
   /** freiwillig; wie alles hier nur verschlüsselt gespeichert */
   title?: string;
   note?: string;
+  /** in Stücken dieser Größe verschlüsselt (ältere Dateien: in einem) */
+  seg?: number;
 }
 export const itemMeta = (i: SpicyItem) => openJson<SpicyMeta>(`${i.id}:meta`, i.metaBox);
 export const sealMeta = (id: string, m: SpicyMeta) => sealJson(`${id}:meta`, m);
@@ -243,27 +253,86 @@ export async function itemThumb(i: SpicyItem): Promise<Blob | null> {
   return i.thumbBox ? new Blob([await unseal(need(), fromB64(i.thumbBox), `${i.id}:thumb`)], { type: 'image/jpeg' }) : null;
 }
 
-export async function itemBlob(i: SpicyItem, signal?: AbortSignal): Promise<{ blob: Blob; meta: SpicyMeta }> {
+/** Laden mit Fortschritt; kommt 20 Sekunden nichts mehr, abbrechen statt ewig zu drehen */
+async function loadBox(r: Response, onPart?: (part: number) => void): Promise<Blob> {
+  const total = Number(r.headers.get('content-length')) || 0;
+  if (!r.body) return r.blob();
+  const rd = r.body.getReader();
+  const parts: Blob[] = [];
+  let buf: Uint8Array<ArrayBuffer>[] = [];
+  let held = 0;
+  let got = 0;
+  for (;;) {
+    let t = 0;
+    const x = await Promise.race([rd.read(), new Promise<never>((_, no) => (t = window.setTimeout(() => no(new OfflineError()), 20_000)))]).finally(() => window.clearTimeout(t));
+    if (x.done) break;
+    buf.push(x.value as Uint8Array<ArrayBuffer>);
+    held += x.value.length;
+    got += x.value.length;
+    if (held > SEG) {
+      parts.push(new Blob(buf));
+      buf = [];
+      held = 0;
+    }
+    if (total) onPart?.(got / total);
+  }
+  return new Blob([...parts, ...buf]);
+}
+
+/** iPhone-Videos (.mov) sind innen fast immer MP4 – unter dem Namen spielt sie auch Android */
+const playType = (mime: string) => (mime === 'video/quicktime' && /Android|Windows|Linux/.test(navigator.userAgent) ? 'video/mp4' : mime);
+
+/** Womit ein Video gepackt ist – für eine verständliche Meldung, wenn es nicht läuft */
+export async function codecOf(b: Blob): Promise<string> {
+  const span = 1_500_000;
+  const s = (await Promise.all([b.slice(0, span), b.slice(Math.max(0, b.size - span))].map(async (x) => new TextDecoder('latin1').decode(await x.arrayBuffer())))).join('');
+  return /hvc1|hev1|dvh1|dvhe/.test(s) ? 'HEVC' : /avc1|avc3/.test(s) ? 'H.264' : /av01/.test(s) ? 'AV1' : /V_VP8|V_VP9|vp09/.test(s) ? 'VP8/9' : 'unbekannt';
+}
+
+export async function itemBlob(i: SpicyItem, signal?: AbortSignal, onPart?: (part: number) => void): Promise<{ blob: Blob; meta: SpicyMeta }> {
   const meta = await itemMeta(i);
+  const type = playType(meta.mime);
   const r = await fetch(`/api/spicy/items/${i.id}/box`, { credentials: 'same-origin', cache: 'no-store', signal }).catch((e) => {
     if (signal?.aborted) throw e;
     throw new OfflineError();
   });
   if (!r.ok) throw new Error(r.status === 404 ? 'Nicht mehr da' : 'Konnte nicht geladen werden');
-  return { blob: new Blob([await unseal(need(), new Uint8Array(await r.arrayBuffer()), `${i.id}:datei`)], { type: meta.mime }), meta };
+  const box = await loadBox(r, onPart);
+  const key = need();
+  if (!meta.seg) return { blob: new Blob([await unseal(key, new Uint8Array(await box.arrayBuffer()), `${i.id}:datei`)], { type }), meta };
+  const step = meta.seg + 28;
+  const parts: Blob[] = [];
+  for (let n = 0, at = 0; at < box.size; n++, at += step)
+    parts.push(new Blob([await unseal(key, new Uint8Array(await box.slice(at, at + step).arrayBuffer()), segCtx(i.id, n, at + step >= box.size))]));
+  return { blob: new Blob(parts, { type }), meta };
 }
 
-/** Verschlüsseln und hochladen. Der Schlüssel wird am Anfang geholt: Sperren währenddessen bricht nichts Halbes ab. */
-export async function saveItem(blob: Blob, meta: SpicyMeta): Promise<SpicyItem> {
-  const key = need();
-  const id = toHex(rand(16));
+/** Große Videos stückweise, sonst reicht der Speicher am Handy nicht. Nummer + „letztes“ sind mitgeschützt (nichts vertauschen/kürzen). */
+const SEG = 4 * 1024 * 1024;
+const segCtx = (id: string, n: number, last: boolean) => `${id}:datei:${n}:${last ? 1 : 0}`;
+
+export type VaultKey = { key: CryptoKey };
+/** Schlüssel für eine längere Arbeit festhalten: Sperren währenddessen bricht nichts Halbes ab */
+export const holdKey = (): VaultKey => ({ key: need() });
+
+/** Verschlüsseln und hochladen. Gleiche Kennung ein zweites Mal = schon gespeichert, kein Doppel. */
+export async function saveItem(blob: Blob, given: SpicyMeta, { key }: VaultKey, id = toHex(rand(16))): Promise<SpicyItem> {
+  const meta: SpicyMeta = { ...given, seg: SEG };
   const thumb = await makeThumb(blob, meta.kind).catch(() => null);
   const fd = new FormData();
   fd.append('id', id);
   fd.append('metaBox', toB64(await seal(key, te.encode(JSON.stringify(meta)), `${id}:meta`)));
   if (thumb) fd.append('thumbBox', toB64(await seal(key, new Uint8Array(await thumb.arrayBuffer()), `${id}:thumb`)));
-  fd.append('file', new Blob([await seal(key, new Uint8Array(await blob.arrayBuffer()), `${id}:datei`)]), 'box');
-  return api<SpicyItem>('POST', '/api/spicy/items', fd, { timeoutMs: 15 * 60_000 });
+  const parts: Blob[] = [];
+  for (let n = 0, at = 0; at < blob.size; n++, at += SEG)
+    parts.push(new Blob([await seal(key, new Uint8Array(await blob.slice(at, at + SEG).arrayBuffer()), segCtx(id, n, at + SEG >= blob.size))]));
+  fd.append('file', new Blob(parts), 'box');
+  try {
+    return await api<SpicyItem>('POST', '/api/spicy/items', fd, { timeoutMs: 15 * 60_000 });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) return api<SpicyItem>('GET', `/api/spicy/items/${id}`);
+    throw e;
+  }
 }
 
 function draw(src: CanvasImageSource, w: number, h: number, max: number, q: number): Promise<Blob | null> {
@@ -318,4 +387,69 @@ async function makeThumb(blob: Blob, kind: SpicyMeta['kind']): Promise<Blob | nu
   } finally {
     bmp.close();
   }
+}
+
+// ---------------------------------------------------------------- Entwürfe: noch nicht gespeicherte Aufnahmen
+
+/**
+ * Jede Aufnahme landet sofort – beim Filmen jede Sekunde – verschlüsselt auf diesem Handy. Wegwischen, Sperren oder ein Absturz
+ * kosten sie dann nicht: Nach der nächsten PIN liegt sie wieder da. Weg ist sie erst nach Speichern oder Verwerfen.
+ */
+export interface Draft {
+  id: string;
+  add(b: Blob): void;
+  meta(m: SpicyMeta): void;
+  drop(): Promise<void>;
+}
+const META = -1;
+const range = (...k: Array<string | number>) => IDBKeyRange.bound(k, [...k, []]);
+
+function draft(uid: string, id: string, { key }: VaultKey, from: number): Draft {
+  let n = from;
+  let gone = false;
+  let queue: Promise<unknown> = Promise.resolve();
+  const put = (at: number, data: () => Promise<Uint8Array<ArrayBuffer>>) => {
+    queue = queue
+      .then(async () => {
+        if (gone) return;
+        const box = await seal(key, await data(), `${id}:entwurf:${at}`);
+        await idb('readwrite', (s) => s.put(box, [uid, id, at]), 'entwurf');
+      })
+      // z. B. Speicher voll: die Aufnahme selbst läuft trotzdem weiter
+      .catch((e) => console.warn('Entwurf', e));
+  };
+  return {
+    id,
+    add: (b) => put(n++, async () => new Uint8Array(await b.arrayBuffer())),
+    meta: (m) => put(META, async () => te.encode(JSON.stringify(m))),
+    drop: async () => {
+      gone = true;
+      await queue;
+      await idb('readwrite', (s) => s.delete(range(uid, id)) as IDBRequest<undefined>, 'entwurf').catch(() => undefined);
+    },
+  };
+}
+export const newDraft = (uid: string, key: VaultKey) => draft(uid, toHex(rand(16)), key, 0);
+export const dropDrafts = (uid: string) => idb('readwrite', (s) => s.delete(range(uid)) as IDBRequest<undefined>, 'entwurf').catch(() => undefined);
+
+/** Älteste liegengebliebene Aufnahme wiederherstellen; Unlesbares (anderer Tresor) wird entfernt */
+export async function openDraft(uid: string): Promise<{ draft: Draft; blob: Blob; meta: SpicyMeta } | null> {
+  const vk = holdKey();
+  const keys = (await idb('readonly', (s) => s.getAllKeys(range(uid)), 'entwurf').catch(() => [])) as Array<[string, string, number]>;
+  for (const id of new Set(keys.map((k) => k[1]))) {
+    const read = async (at: number) => unseal(vk.key, (await idb('readonly', (s) => s.get([uid, id, at]), 'entwurf')) as Bytes, `${id}:entwurf:${at}`);
+    const nums = keys.filter((k) => k[1] === id && k[2] !== META).map((k) => k[2]);
+    try {
+      const meta = JSON.parse(td.decode(await read(META))) as SpicyMeta;
+      const parts: Blob[] = [];
+      for (const at of nums) parts.push(new Blob([await read(at)]));
+      const blob = new Blob(parts, { type: meta.mime });
+      if (!blob.size) throw new Error('leer');
+      if (meta.kind === 'video' && !meta.duration) meta.duration = await videoLength(blob);
+      return { draft: draft(uid, id, vk, nums.length), blob, meta };
+    } catch {
+      await draft(uid, id, vk, 0).drop();
+    }
+  }
+  return null;
 }

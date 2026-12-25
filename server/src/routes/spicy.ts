@@ -7,6 +7,7 @@
  * durchprobieren, und mit den Serverdaten allein gibt es nichts zu entschlüsseln.
  * Nie am Wandtablet, nie über den KI-Zugang, nichts davon im Aktivitätsprotokoll oder im Klartext in Mitteilungen.
  */
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -22,6 +23,8 @@ import { confirmOwnPassword } from './auth';
 import type { SpicyItem, SpicyState, SpicyWish } from '@shared/types';
 
 export const MAX_FAILS = 10;
+/** 3 Minuten Video in voller Qualität */
+const ITEM_MAX = Math.max(CHAT_MAX, 220 * 1024 * 1024);
 /** Dateikennung wie bei anderen Dateien (32 Hex) – so sind sie in jeder vollständigen Sicherung dabei */
 const zFileId = z.string().regex(/^[a-f0-9]{32}$/, 'ungültige ID');
 const box = (max: number) => z.string().min(24).max(max).regex(/^[A-Za-z0-9+/]+=*$/, 'nicht verschlüsselt');
@@ -151,14 +154,15 @@ export async function spicyRoutes(app: FastifyInstance) {
   app.post('/api/spicy/items', async (req) => {
     const uid = person(req);
     needVault();
-    const part = await req.file({ limits: { fileSize: CHAT_MAX, fieldSize: 400_000 } });
+    const part = await req.file({ limits: { fileSize: ITEM_MAX, fieldSize: 400_000 } });
     if (!part) throw badRequest('Keine Datei');
     const f = (k: string) => (part.fields[k] as { value?: unknown } | undefined)?.value;
     const b = parse(z.object({ id: zFileId, metaBox: box(8000), thumbBox: box(300_000).optional() }), { id: f('id'), metaBox: f('metaBox'), thumbBox: f('thumbBox') });
     const p = filePath(b.id);
     if (fs.existsSync(p) || item(b.id)) throw conflict('Schon gespeichert');
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    const tmp = `${p}.part`;
+    // eigener Name je Anfrage: dieselbe Aufnahme kann nach dem Wegwischen ein zweites Mal kommen
+    const tmp = `${p}.${randomBytes(4).toString('hex')}.part`;
     let size = 0;
     const out = fs.createWriteStream(tmp, { mode: 0o600 });
     try {
@@ -167,8 +171,9 @@ export async function spicyRoutes(app: FastifyInstance) {
         if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
       }
       await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
-      if (part.file.truncated) throw badRequest(`Größer als ${Math.round(CHAT_MAX / 1024 / 1024)} MB`, 'file_too_large');
+      if (part.file.truncated) throw badRequest(`Größer als ${Math.round(ITEM_MAX / 1024 / 1024)} MB`, 'file_too_large');
       if (size < 29) throw badRequest('Datei ist leer');
+      if (item(b.id)) throw conflict('Schon gespeichert');
       fs.renameSync(tmp, p);
       db().prepare('INSERT INTO spicy_items (id, by_user, size, meta, thumb, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(b.id, uid, size, b.metaBox, b.thumbBox ?? null, nowIso());
     } catch (e) {

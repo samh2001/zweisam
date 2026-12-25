@@ -321,6 +321,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
    Dateiauswahl `allowPick()`. Inhalte nur innerhalb von `<SpicyGate>` einbauen. Nie: Wandtablet, KI-Zugang, Export, Aktivitäten, Papierkorb,
    Zwischenspeicher (`shouldPersist`), Wörter wie „Spicy“ in Mitteilungen. Chat-Art `spicy` ist nur ein Verweis, Text dazu wird abgelehnt.
+   Dateien ab `meta.seg` in 4-MB-Stücken verschlüsselt (Nummer + „letztes“ im AAD). Aufnahmen landen sofort als verschlüsselter Entwurf in
+   IndexedDB (`newDraft`/`openDraft`), Kennung = spätere Datei-ID (409 = schon gespeichert). PIN öffnet mit der letzten Ziffer (`PinPad auto`).
+   Licht (`torch`) immer allein in `applyConstraints` setzen – Chrome lehnt es zusammen mit Bildgröße ab. iPhone: nur `video/mp4` ohne Codec-Angabe.
    Kamera-Blitz: hinten LED (`lib/torch.ts`: Knopf immer da, sucht selbst die Linse mit LED und merkt sie), vorne weißer Bildschirm (`.spicy-full.lit`).
    KI-Zugang (`routes/mcp.ts`): `call()` lehnt Spicy ab und entfernt es aus jeder Antwort (`withoutSpicy`); Sperren immer auf `realPath()` prüfen,
    nie auf dem rohen Pfad (sonst mit `%2e%2e` umgehbar).

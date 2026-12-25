@@ -3,27 +3,33 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SpicyItem } from '@shared/types';
 import { errorText, get } from '../../lib/api';
-import { itemBlob, itemMeta, type SpicyMeta } from '../../lib/spicy';
+import { codecOf, itemBlob, itemMeta, type SpicyMeta } from '../../lib/spicy';
 import { toastError } from '../../lib/toast';
 import { IconButton, Sheet, Button } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
+import { Clip } from './Clip';
 import { SpicyGate } from './Gate';
 
 export function SpicyViewer({ item, onClose, onSend, onEdit, onDelete }: { item: SpicyItem; onClose: () => void; onSend?: () => void; onEdit?: (m: SpicyMeta) => void; onDelete?: () => void }) {
-  const [src, setSrc] = useState<{ url: string; meta: SpicyMeta } | null>(null);
+  const [src, setSrc] = useState<{ url: string; blob: Blob; meta: SpicyMeta } | null>(null);
+  const [part, setPart] = useState(0);
+  const [bad, setBad] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     const ctrl = new AbortController();
     let url = '';
-    itemBlob(item, ctrl.signal).then(
+    setSrc(null);
+    setPart(0);
+    setBad(null);
+    itemBlob(item, ctrl.signal, (p) => setPart(Math.floor(p * 100))).then(
       ({ blob, meta }) => {
         if (ctrl.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setSrc({ url, meta });
+        setSrc({ url, blob, meta });
       },
       (e) => {
         if (ctrl.signal.aborted) return;
-        toastError(errorText(e));
-        onClose();
+        setBad(e instanceof DOMException && e.name === 'OperationError' ? 'Datei ist beschädigt' : errorText(e));
       },
     );
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -34,7 +40,7 @@ export function SpicyViewer({ item, onClose, onSend, onEdit, onDelete }: { item:
       if (url) URL.revokeObjectURL(url);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id]);
+  }, [item.id, round]);
   // Titel geändert: nur die Angaben neu lesen, nicht die ganze Datei
   useEffect(() => {
     let on = true;
@@ -43,10 +49,27 @@ export function SpicyViewer({ item, onClose, onSend, onEdit, onDelete }: { item:
   }, [item]);
   return createPortal(
     <div className="spicy-full" role="dialog" aria-modal="true" aria-label="Spicy Inhalt" onContextMenu={(e) => e.preventDefault()}>
-      {!src ? (
-        <span className="spinner" />
+      {bad ? (
+        <div className="spicy-bad">
+          <Icon name="alert" size={34} />
+          <strong>{bad}</strong>
+          <Button icon="refresh" onClick={() => setRound((r) => r + 1)}>
+            Nochmal
+          </Button>
+        </div>
+      ) : !src ? (
+        <div className="spicy-bad" role="status" aria-label="Lädt">
+          <span className="spinner" />
+          {part > 0 && <span>{part} %</span>}
+        </div>
       ) : src.meta.kind === 'video' ? (
-        <video src={src.url} controls controlsList="nodownload noremoteplayback" disablePictureInPicture disableRemotePlayback playsInline autoPlay loop />
+        <Clip
+          src={src.url}
+          onBroken={async (why) => {
+            const c = await codecOf(src.blob).catch(() => 'unbekannt');
+            setBad(`Dieses Handy kann das Video nicht abspielen (${why}, ${c}, ${src.meta.mime})`);
+          }}
+          controlsList="nodownload noremoteplayback" disablePictureInPicture disableRemotePlayback />
       ) : (
         <img src={src.url} alt="Spicy Inhalt" draggable={false} />
       )}
