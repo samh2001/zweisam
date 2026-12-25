@@ -803,6 +803,11 @@ export interface SpicyState {
   /** verschlüsselter Prüftext: passt der Code zu diesem Tresor? */
   checkBox: string | null;
 }
+/** Kategorien, nur verschlüsselt; rev zählt bei jeder Änderung hoch */
+export interface SpicyCats {
+  box: string | null;
+  rev: number;
+}
 export interface SpicyItem {
   id: string;
   by: string;

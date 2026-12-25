@@ -844,4 +844,9 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // 20: Spicy-Kategorien (als ein verschlüsseltes Paket; rev gegen gleichzeitiges Überschreiben)
+  `
+  ALTER TABLE spicy_vault ADD COLUMN cats TEXT;
+  ALTER TABLE spicy_vault ADD COLUMN cats_rev INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

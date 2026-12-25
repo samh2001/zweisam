@@ -27,7 +27,7 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 238 Servertests
+npx vitest run                      # 239 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
@@ -324,6 +324,8 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    Dateien ab `meta.seg` in 4-MB-Stücken verschlüsselt (Nummer + „letztes“ im AAD). Aufnahmen landen sofort als verschlüsselter Entwurf in
    IndexedDB (`newDraft`/`openDraft`), Kennung = spätere Datei-ID (409 = schon gespeichert). PIN öffnet mit der letzten Ziffer (`PinPad auto`).
    Licht (`torch`) immer allein in `applyConstraints` setzen – Chrome lehnt es zusammen mit Bildgröße ab. iPhone: nur `video/mp4` ohne Codec-Angabe.
+   Kategorien (`Cats.tsx`, Migration 20): ein verschlüsseltes Paket in `spicy_vault.cats` mit `rev`; Zuordnung `meta.cat`. Verwalten nur über ⋯ im Spicy-Bereich.
+   Blitz-Helligkeit (lang drücken): vorne Bildschirm-Grau, hinten `exposureCompensation` – eine LED-Stärke gibt es im Browser nicht.
    Kamera-Blitz: hinten LED (`lib/torch.ts`: Knopf immer da, sucht selbst die Linse mit LED und merkt sie), vorne weißer Bildschirm (`.spicy-full.lit`).
    KI-Zugang (`routes/mcp.ts`): `call()` lehnt Spicy ab und entfernt es aus jeder Antwort (`withoutSpicy`); Sperren immer auf `realPath()` prüfen,
    nie auf dem rohen Pfad (sonst mit `%2e%2e` umgehbar).

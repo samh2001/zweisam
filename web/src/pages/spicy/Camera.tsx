@@ -1,18 +1,18 @@
 /** Kamera in der App: Foto oder Video landet nur im Arbeitsspeicher und danach verschlüsselt im Tresor – nie in der Galerie. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText } from '../../lib/api';
 import { useSession } from '../../lib/session';
 import { hold, release } from '../../lib/hold';
 import { holdKey, newDraft, snapshot, type Draft, type SpicyMeta, type VaultKey } from '../../lib/spicy';
 import { toastError } from '../../lib/toast';
-import { findLedLens, forgetLedLens, hasTorch, ledLens, mainLens, setTorch } from '../../lib/torch';
+import { canDim, findLedLens, forgetLedLens, hasTorch, ledLens, mainLens, setTorch } from '../../lib/torch';
 import { audioSession } from '../../lib/voice';
 import { fmtSeconds } from '../chat/recorder';
 import { Clip } from './Clip';
 import { DetailsSheet, type Details } from './Details';
 import { Icon } from '../../ui/icons';
-import { Button, IconButton, Segmented, chooseDialog } from '../../ui/kit';
+import { Button, IconButton, Segmented, chooseDialog, useLongPress } from '../../ui/kit';
 
 const MAX_SEC = 180;
 /** MP4 zuerst: spielt auch das iPhone. WebM nur, wo es nichts anderes gibt. */
@@ -56,6 +56,17 @@ export interface Shot {
   meta: SpicyMeta;
 }
 
+const LEVEL = 'zw.cam.flash';
+function readLevel(): { front: number; back: number } {
+  const ok = (n: unknown) => (typeof n === 'number' && n >= 0.1 && n <= 1 ? n : 1);
+  try {
+    const v = JSON.parse(localStorage.getItem(LEVEL) ?? '{}');
+    return { front: ok(v?.front), back: ok(v?.back) };
+  } catch {
+    return { front: 1, back: 1 };
+  }
+}
+
 export function SpicyCamera({
   start,
   onClose,
@@ -78,11 +89,19 @@ export function SpicyCamera({
   const [sec, setSec] = useState<number | null>(null);
   const [shot, setShot] = useState<(Shot & { url: string }) | null>(() => (start ? { blob: start.blob, meta: start.meta, url: URL.createObjectURL(start.blob) } : null));
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
-  const [info, setInfo] = useState<Details>({ title: start?.meta.title, note: start?.meta.note });
+  const [info, setInfo] = useState<Details>({ title: start?.meta.title, note: start?.meta.note, cat: start?.meta.cat });
   const [edit, setEdit] = useState(false);
   /** Blitz: hinten die LED am Handy, vorne leuchtet der Bildschirm weiß */
   const [flash, setFlash] = useState(false);
   const [led, setLed] = useState(false);
+  /** Helligkeit vom Blitz, vorne und hinten getrennt; lang auf den Blitz drücken zeigt den Regler */
+  const [level, setLevel] = useState(readLevel);
+  const side = front ? 'front' : 'back';
+  const [dim, setDim] = useState(false);
+  const lp = useLongPress(() => {
+    setFlash(true);
+    setDim(true);
+  });
   const [seek, setSeek] = useState(false);
   /** neu starten, z. B. mit anderer Linse */
   const [round, setRound] = useState(0);
@@ -184,13 +203,38 @@ export function SpicyCamera({
     })();
     return () => void (gone = true);
   }, [front, ready, flash, stop]);
-  // Video: Licht an, solange der Blitz eingeschaltet ist; beim Ausschalten wieder aus
+  // Video: Licht an, solange der Blitz eingeschaltet ist; beim Ausschalten wieder aus. Beim Einstellen auch fürs Foto.
+  const shine = led && (video || dim);
   useEffect(() => {
-    if (!led || !video) return;
+    if (!shine) return;
     const t = track();
-    void setTorch(t, true).then((ok) => !ok && t?.readyState === 'live' && toastError(`Licht geht nicht (${t.label || 'Kamera unbekannt'})`));
+    void setTorch(t, true, readLevel().back).then((ok) => !ok && t?.readyState === 'live' && toastError(`Licht geht nicht (${t.label || 'Kamera unbekannt'})`));
     return () => void setTorch(track(), false);
-  }, [led, video]);
+  }, [shine]);
+  useEffect(() => {
+    if (!shine) return;
+    const t = window.setTimeout(() => void setTorch(track(), true, level.back), 80);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level.back]);
+  // Regler wieder weg: Blitz aus, Kamera gedreht, daneben getippt oder ein paar Sekunden nichts
+  useEffect(() => setDim(false), [front, video, shot]);
+  useEffect(() => {
+    if (!dim) return;
+    if (!flash) return setDim(false);
+    if (!front && led && !canDim(track())) {
+      setDim(false);
+      toastError('Die LED kann hier nur an und aus');
+      return;
+    }
+    const t = window.setTimeout(() => setDim(false), 5000);
+    const away = (e: PointerEvent) => !(e.target as Element).closest?.('.spicy-dim') && setDim(false);
+    window.addEventListener('pointerdown', away);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('pointerdown', away);
+    };
+  }, [dim, flash, front, led, level]);
   useEffect(() => () => void (shot && URL.revokeObjectURL(shot.url)), [shot]);
   const keep = () => (draft.current = newDraft(me.user!.id, vault));
   const discard = () => {
@@ -211,7 +255,7 @@ export function SpicyCamera({
       const lit = flash && (front || led);
       if (lit) {
         setFiring(true);
-        if (!front) await setTorch(track(), true);
+        if (!front) await setTorch(track(), true, level.back);
         // Belichtung braucht einen Moment
         await new Promise((r) => window.setTimeout(r, front ? 1000 : 650));
       }
@@ -289,7 +333,7 @@ export function SpicyCamera({
   };
 
   return createPortal(
-    <div className={`spicy-full${!shot && front && flash ? ' lit' : ''}`} role="dialog" aria-modal="true" aria-label="Kamera">
+    <div className={`spicy-full${!shot && front && flash ? ` lit${level.front < 0.6 ? ' low' : ''}` : ''}`} style={{ '--lit': `${level.front * 100}%` } as CSSProperties} role="dialog" aria-modal="true" aria-label="Kamera">
       {shot ? (
         shot.meta.kind === 'image' ? <img src={shot.url} alt="Aufnahme" /> : <Clip src={shot.url} />
       ) : (
@@ -306,11 +350,30 @@ export function SpicyCamera({
         {shot && <IconButton icon="pencil" label="Titel und Details" disabled={!!busy} onClick={() => setEdit(true)} />}
         {!shot && (
           <span className="row" style={{ gap: 8 }}>
-            <IconButton icon="zap" label={flash ? 'Blitz aus' : 'Blitz an'} className={flash ? 'flash-on' : ''} aria-pressed={flash} disabled={firing || seek} onClick={() => setFlash((f) => !f)} />
+            <IconButton icon="zap" label={flash ? 'Blitz aus' : 'Blitz an'} className={flash ? 'flash-on' : ''} aria-pressed={flash} disabled={firing || seek} onClick={() => setFlash((f) => !f)} {...lp} />
             {sec === null && <IconButton icon="switch-camera" label="Kamera drehen" disabled={firing || seek} onClick={() => setFront((f) => !f)} />}
           </span>
         )}
       </div>
+      {!shot && dim && flash && (front || led) && (
+        <label className="spicy-dim">
+          <Icon name="sun" size={16} />
+          <input
+            type="range"
+            aria-label="Helligkeit vom Blitz"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={level[side]}
+            onChange={(e) => {
+              const l = { ...level, [side]: Number(e.target.value) };
+              setLevel(l);
+              localStorage.setItem(LEVEL, JSON.stringify(l));
+            }}
+          />
+          <Icon name="sun" size={24} />
+        </label>
+      )}
       {shot && edit && (
         <DetailsSheet
           title="Titel und Details"

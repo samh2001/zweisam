@@ -20,7 +20,7 @@ import { limitFail, limitHit, limitReset, memberName, partnerOf } from '../lib/a
 import { CHAT_MAX, filePath } from '../lib/files';
 import { notify } from '../services/notify';
 import { confirmOwnPassword } from './auth';
-import type { SpicyItem, SpicyState, SpicyWish } from '@shared/types';
+import type { SpicyCats, SpicyItem, SpicyState, SpicyWish } from '@shared/types';
 
 export const MAX_FAILS = 10;
 /** 3 Minuten Video in voller Qualität */
@@ -134,6 +134,22 @@ export async function spicyRoutes(app: FastifyInstance) {
     files.forEach(removeFile);
     emit(['spicy', 'chat']);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------------ Kategorien
+  const cats = (): SpicyCats => (db().prepare('SELECT cats AS box, cats_rev AS rev FROM spicy_vault WHERE id = 1').get() as SpicyCats | undefined) ?? { box: null, rev: 0 };
+  app.get('/api/spicy/cats', async (req) => {
+    person(req);
+    return cats();
+  });
+  app.put('/api/spicy/cats', async (req) => {
+    person(req);
+    needVault();
+    const b = parse(z.object({ box: box(12_000), rev: z.number().int().min(0) }), req.body);
+    const { changes } = db().prepare('UPDATE spicy_vault SET cats = ?, cats_rev = cats_rev + 1 WHERE id = 1 AND cats_rev = ?').run(b.box, b.rev);
+    if (!changes) throw conflict('Die Kategorien wurden gerade geändert – bitte nochmal öffnen');
+    emit(['spicy']);
+    return cats();
   });
 
   // ------------------------------------------------------------ Bilder & Videos

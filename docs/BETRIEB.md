@@ -204,7 +204,7 @@ Adresse geladen.
 
 ## 9. Was getestet ist
 
-- 238 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
+- 239 Server-Tests (u. a. alle Abnahmeszenarien des Auftrags auf API-Ebene, Rechte/Privatsphäre zwischen den
   Personen, Finanz-Ausgleich 60/20/40 → 40 € → 0 €, Offline-Warteschlange ohne Duplikate, KI-Zugang, Sicherung nach Plan).
 - Browser-Abnahme mit 96 Prüfungen (`node e2e/acceptance.mjs`): zwei Handys + Wandtablet gleichzeitig,
   Live-Sync, Offline/Wiederverbinden, Server-Neustart, PIN, Kamera- und Handscanner, Layout auf Handy,

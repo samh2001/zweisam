@@ -5808,12 +5808,23 @@ a.btn { text-decoration: none; }
 .spicy-info strong { font-size: 1.05rem; }
 .spicy-top .icon-btn.flash-on { background: #ffd43b; color: #221c00; }
 /* Frontkamera mit Blitz: der Bildschirm selbst ist das Licht */
-.spicy-full.lit { background: #fff; color: #111; }
+.spicy-full.lit { background: color-mix(in srgb, #fff var(--lit, 100%), #000); color: #111; }
 .spicy-full.lit > video.cam { inset: calc(env(safe-area-inset-top) + 104px) auto auto 50%; translate: -50% 0; width: min(56vw, 300px); height: min(44vh, 400px); border-radius: 30px; }
 /* Moment des Fotos: alles weiß, das Kamerabild läuft darunter weiter */
-.spicy-burst { position: absolute; inset: 0; z-index: 5; background: #fff; }
+.spicy-burst { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, #fff var(--lit, 100%), #000); }
 .spicy-full.lit :is(.spicy-top, .spicy-bottom) { background: none; }
 .spicy-full.lit .spicy-top .icon-btn:not(.flash-on) { background: #0001; color: #111; }
 .spicy-full.lit .spicy-shutter { border-color: #111; }
 .spicy-full.lit .spicy-shutter:not(.vid) i { background: #111; }
+.spicy-full.lit.low { color: #fff; }
+.spicy-full.lit.low .spicy-top .icon-btn:not(.flash-on) { background: #fff3; color: #fff; }
+.spicy-full.lit.low .spicy-shutter { border-color: #fff; }
+.spicy-full.lit.low .spicy-shutter:not(.vid) i { background: #fff; }
+.spicy-dim { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 62px); left: 50%; translate: -50% 0; width: min(78vw, 320px); height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 10px; border-radius: 20px; background: #000a; color: #fff; }
+.spicy-dim input { flex: 1; min-width: 0; height: 40px; margin: 0; accent-color: #ffd43b; touch-action: none; }
 .spicy-bad { display: grid; justify-items: center; gap: 14px; padding: 24px; max-width: 340px; text-align: center; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.spicy-opening { min-height: min(46vh, 340px); display: grid; align-content: center; justify-items: center; gap: 14px; text-align: center; font-variant-numeric: tabular-nums; }
+.spicy-opening .spicy-lock { animation: spicy-open 0.9s ease-in-out infinite alternate; }
+@keyframes spicy-open { to { transform: scale(1.12); box-shadow: 0 0 0 14px color-mix(in srgb, #d6336c 12%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .spicy-opening .spicy-lock { animation: none; } }
+.chips:has(+ .spicy-grid) { margin-bottom: 12px; }

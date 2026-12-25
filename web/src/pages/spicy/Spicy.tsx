@@ -13,7 +13,9 @@ import { toast, toastError } from '../../lib/toast';
 import { PageHead } from '../../shell/Shell';
 import { Fab } from '../../ui/Fab';
 import { Icon } from '../../ui/icons';
-import { Button, Chips, Empty, ErrorBox, Field, Menu, Segmented, Sheet, Skeleton, confirmDialog } from '../../ui/kit';
+import { Button, Chips, Empty, ErrorBox, Field, Menu, Segmented, Sheet, confirmDialog, useLongPress } from '../../ui/kit';
+import { CatsSheet, useCats } from './Cats';
+import { Decrypting } from './Decrypting';
 import { SpicyCamera, type Shot } from './Camera';
 import { DetailsSheet, type Details } from './Details';
 import { RevealSheet, SpicyGate, WipeSheet } from './Gate';
@@ -35,7 +37,7 @@ export default function Spicy() {
   const [size, setSize] = useState<Size>(savedSize);
   const [tab, setTab] = useState<'vault' | 'wishes'>('vault');
   const [cam, setCam] = useState(false);
-  const [sheet, setSheet] = useState<'code' | 'wipe' | 'size' | null>(null);
+  const [sheet, setSheet] = useState<'code' | 'wipe' | 'size' | 'cats' | null>(null);
   const unlocked = useUnlocked();
   // aus dem Chat: nach der PIN gleich die Kamera
   useNewParam(() => setCam(true));
@@ -56,6 +58,7 @@ export default function Spicy() {
             <Menu
               items={[
                 { label: 'Größe der Vorschau', icon: 'image', onClick: () => setSheet('size'), hidden: tab !== 'vault' },
+                { label: 'Kategorien', icon: 'tag', onClick: () => setSheet('cats'), hidden: tab !== 'vault' },
                 { label: 'Sperren', icon: 'lock', onClick: lock },
                 { label: 'Code zeigen', icon: 'qr-code', onClick: () => setSheet('code') },
                 { label: 'Alles löschen', icon: 'trash-2', onClick: () => setSheet('wipe'), danger: true },
@@ -93,6 +96,7 @@ export default function Spicy() {
             />
           </Sheet>
         )}
+        {sheet === 'cats' && <CatsSheet onClose={() => setSheet(null)} />}
         {sheet === 'code' && <RevealSheet onClose={() => setSheet(null)} />}
         {sheet === 'wipe' && <WipeSheet onClose={() => setSheet(null)} onDone={() => undefined} />}
       </SpicyGate>
@@ -114,6 +118,17 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
   const [picked, setPicked] = useState<File[] | null>(null);
   const [edit, setEdit] = useState<{ item: SpicyItem; meta: SpicyMeta } | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  // Kategorien: welche hat was, und wonach wird gefiltert
+  const cats = useCats().list ?? [];
+  const [metas, setMetas] = useState<Record<string, SpicyMeta>>({});
+  const [only, setOnly] = useState('');
+  const cat = cats.some((c) => c.id === only) ? only : '';
+  useEffect(() => {
+    let on = true;
+    void Promise.all((q.data ?? []).map(async (i) => [i.id, await itemMeta(i).catch(() => null)] as const)).then((l) => on && setMetas(Object.fromEntries(l.filter((x): x is [string, SpicyMeta] => !!x[1]))));
+    return () => void (on = false);
+  }, [q.data]);
+  const list = q.data?.filter((i) => !cat || metas[i.id]?.cat === cat);
 
   const { me } = useSession();
   const uid = me.user!.id;
@@ -160,16 +175,18 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
 
   return (
     <>
-      {q.isLoading && <Skeleton rows={3} />}
+      {q.isLoading && <Decrypting />}
       {q.error && !q.data && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
       {q.data?.length === 0 && !busy && <Empty icon="flame" title="Noch leer" />}
+      {!!cats.length && !!q.data?.length && <Chips scroll value={cat} onChange={setOnly} options={[{ value: '', label: 'Alle' }, ...cats.map((c) => ({ value: c.id, label: c.name }))]} />}
+      {cat && !busy && !list?.length && <Empty icon="tag" title="Nichts in dieser Kategorie" />}
       <div className={`spicy-grid ${size}`}>
         {Array.from({ length: busy }, (_, i) => (
           <span key={`b${i}`} className="spicy-tile">
             <span className="spinner" />
           </span>
         ))}
-        {q.data?.map((i) => <Tile key={i.id} item={i} onOpen={() => setView(i)} />)}
+        {list?.map((i) => <Tile key={i.id} item={i} onOpen={() => setView(i)} onEdit={(meta) => setEdit({ item: i, meta })} />)}
       </div>
       <input
         ref={file}
@@ -233,7 +250,7 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
             const metaBox = await sealMeta(edit.item.id, { ...edit.meta, ...d });
             const r = await act('PATCH', `/api/spicy/items/${edit.item.id}`, { metaBox }, { topics: ['spicy'], label: 'Titel' });
             if (!r.ok) return;
-            setView({ ...edit.item, metaBox });
+            setView((v) => v && { ...edit.item, metaBox });
             setEdit(null);
           }}
         />
@@ -243,7 +260,7 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
 }
 
 /** Kachel mit scharfer Vorschau – zu sehen erst nach der PIN */
-function Tile({ item, onOpen }: { item: SpicyItem; onOpen: () => void }) {
+function Tile({ item, onOpen, onEdit }: { item: SpicyItem; onOpen: () => void; /** lang drücken */ onEdit: (m: SpicyMeta) => void }) {
   const { members } = useSession();
   const [d, setD] = useState<{ url: string | null; meta: SpicyMeta } | null>(null);
   const [bad, setBad] = useState(false);
@@ -263,9 +280,10 @@ function Tile({ item, onOpen }: { item: SpicyItem; onOpen: () => void }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [item]);
+  const lp = useLongPress(() => d && onEdit(d.meta));
   const who = members.find((m) => m.id === item.by)?.name ?? '';
   return (
-    <button type="button" className="spicy-tile" disabled={bad} aria-label={`${d?.meta.kind === 'video' ? 'Video' : 'Bild'}${d?.meta.title ? ` „${d.meta.title}“` : ''} von ${who}, ${ago(item.createdAt)}`} onClick={onOpen}>
+    <button type="button" className="spicy-tile" disabled={bad} aria-label={`${d?.meta.kind === 'video' ? 'Video' : 'Bild'}${d?.meta.title ? ` „${d.meta.title}“` : ''} von ${who}, ${ago(item.createdAt)}`} onClick={onOpen} {...lp}>
       {d?.url && <img src={d.url} alt="" draggable={false} />}
       {(bad || !d?.url || d.meta.kind === 'video') && <Icon name={bad ? 'alert' : d?.meta.kind === 'video' ? 'play' : 'image'} size={24} />}
       {d?.meta.title && <span className="spicy-title">{d.meta.title}</span>}
@@ -308,7 +326,7 @@ function Wishes() {
   const done = list?.filter((w) => w.doneAt) ?? [];
   return (
     <div className="col" style={{ gap: 12 }}>
-      {!list && !q.error && <Skeleton rows={3} />}
+      {!list && !q.error && <Decrypting />}
       {q.error && !q.data && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
       {list?.length === 0 && <Empty icon="sparkles" title="Worauf hättest du mal Lust?" />}
       {open.map((w) => (

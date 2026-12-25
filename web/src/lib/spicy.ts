@@ -244,6 +244,8 @@ export interface SpicyMeta {
   /** freiwillig; wie alles hier nur verschlüsselt gespeichert */
   title?: string;
   note?: string;
+  /** Kennung der Kategorie */
+  cat?: string;
   /** in Stücken dieser Größe verschlüsselt (ältere Dateien: in einem) */
   seg?: number;
 }

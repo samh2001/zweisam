@@ -7,6 +7,7 @@ import { useSession } from '../../lib/session';
 import { cleanCode, CODE_LEN, codeFits, createVault, dropDrafts, forgetDevice, hasDevice, joinVault, lock, pinLength, revealCode, showCode, spicySupported, unlock, useAutoLock, useUnlocked } from '../../lib/spicy';
 import { toast, toastError } from '../../lib/toast';
 import { PasswordInput } from '../auth/PasswordInput';
+import { Decrypting } from './Decrypting';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, ErrorBox, Field, Help, PinPad, Sheet, Skeleton } from '../../ui/kit';
 
@@ -96,13 +97,14 @@ function Unlock({ uid, title, onGone, onForgot }: { uid: string; title: string; 
     }
     setBusy(false);
   };
+  if (busy) return <Decrypting />;
   return (
     <div className="spicy-gate">
       <span className="spicy-lock">
         <Icon name="lock" size={30} />
       </span>
       <h2>{title}</h2>
-      <PinPad length={auto ?? MIN_PIN} auto={auto} onDone={(p) => void submit(p)} error={err} busy={busy} />
+      <PinPad length={auto ?? MIN_PIN} auto={auto} onDone={(p) => void submit(p)} error={err} />
       <Button
         size="small"
         variant="ghost"

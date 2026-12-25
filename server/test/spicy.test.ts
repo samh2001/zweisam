@@ -80,6 +80,18 @@ describe('Spicy', () => {
     expect(fs.existsSync(filePath(id))).toBe(false);
   });
 
+  it('Kategorien: nur verschlüsselt, kein stilles Überschreiben, nach dem Leeren weg', async () => {
+    expect((await h.a.put('/api/spicy/cats', { box: box(), rev: 0 })).status).toBe(400);
+    await h.a.post('/api/spicy/vault', { checkBox: box(), device: dev() });
+    expect((await h.a.get('/api/spicy/cats')).body).toEqual({ box: null, rev: 0 });
+    const b = box();
+    expect((await h.a.put('/api/spicy/cats', { box: b, rev: 0 })).body).toEqual({ box: b, rev: 1 });
+    expect((await h.b.put('/api/spicy/cats', { box: box(), rev: 0 })).status).toBe(409);
+    expect((await h.b.put('/api/spicy/cats', { box: 'Klartext', rev: 1 })).status).toBe(400);
+    expect((await h.b.get('/api/spicy/cats')).body).toEqual({ box: b, rev: 1 });
+    expect((await h.wall.get('/api/spicy/cats')).status).toBe(403);
+  });
+
   it('im Chat steht nur ein Hinweis – auch auf dem Sperrbildschirm', async () => {
     await h.a.post('/api/spicy/vault', { checkBox: box(), device: dev() });
     const id = (await item()).body.id;

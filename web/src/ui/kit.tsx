@@ -97,6 +97,7 @@ export function Sheet({
   still?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const began = useRef(false);
   const titleId = useId();
   // onClose ist oft eine Inline-Funktion: über eine Ref lesen, sonst läuft der Effekt bei jedem Tastendruck neu,
   // holt den Fokus ins Blatt zurück und schließt am Handy die Tastatur.
@@ -132,8 +133,10 @@ export function Sheet({
   return createPortal(
     <div
       className={`overlay${still ? ' still' : ''}`}
+      onPointerDown={(e) => (began.current = e.target === e.currentTarget)}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && dismissable) onClose();
+        // nur, wenn auch daneben aufgesetzt: Loslassen nach langem Drücken schließt das eben geöffnete Blatt sonst gleich wieder
+        if (e.target === e.currentTarget && began.current && dismissable) onClose();
       }}
     >
       <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} ref={ref} tabIndex={-1}>

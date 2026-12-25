@@ -14,9 +14,30 @@ const reports = (t: MediaStreamTrack) => {
   return Array.isArray(c) ? c.includes(true) : !!c;
 };
 
-/** Nur das Licht, sonst nichts: Chrome lehnt Licht und Bildgröße in einem Aufruf ab */
-export async function setTorch(t: MediaStreamTrack | undefined, on: boolean): Promise<boolean> {
+const dimmed = new WeakSet<MediaStreamTrack>();
+const exposure = (t: MediaStreamTrack) => {
+  const c = (t.getCapabilities?.() as { exposureCompensation?: { min?: number; step?: number } } | undefined)?.exposureCompensation;
+  return c?.min && c.min < 0 ? { min: Math.max(c.min, -4), step: c.step || 0.1 } : null;
+};
+export const canDim = (t: MediaStreamTrack | undefined) => !!t && !!exposure(t);
+
+/** Nur das Licht (und Belichtung), nie die Bildgröße: Chrome lehnt Licht und Bildgröße in einem Aufruf ab */
+export async function setTorch(t: MediaStreamTrack | undefined, on: boolean, level = 1): Promise<boolean> {
   if (!t || t.readyState !== 'live') return false;
+  // Eine LED-Stärke gibt es im Browser nicht: dunkler heißt hier knapper belichten
+  const ev = exposure(t);
+  if (ev && ((on && level < 1) || dimmed.has(t))) {
+    const want = on ? Math.round(((1 - level) * ev.min) / ev.step) * ev.step : 0;
+    const ok = await t.applyConstraints({ advanced: [{ torch: on, exposureCompensation: want } as unknown as MediaTrackConstraintSet] }).then(
+      () => true,
+      () => false,
+    );
+    if (ok) {
+      if (want) dimmed.add(t);
+      else dimmed.delete(t);
+      return true;
+    }
+  }
   try {
     await t.applyConstraints({ advanced: [{ torch: on } as unknown as MediaTrackConstraintSet] });
     return true;

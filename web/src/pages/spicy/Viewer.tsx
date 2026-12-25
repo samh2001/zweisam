@@ -7,6 +7,7 @@ import { codecOf, itemBlob, itemMeta, type SpicyMeta } from '../../lib/spicy';
 import { toastError } from '../../lib/toast';
 import { IconButton, Sheet, Button } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
+import { Decrypting } from './Decrypting';
 import { Clip } from './Clip';
 import { SpicyGate } from './Gate';
 
@@ -58,10 +59,7 @@ export function SpicyViewer({ item, onClose, onSend, onEdit, onDelete }: { item:
           </Button>
         </div>
       ) : !src ? (
-        <div className="spicy-bad" role="status" aria-label="Lädt">
-          <span className="spinner" />
-          {part > 0 && <span>{part} %</span>}
-        </div>
+        <Decrypting part={part} />
       ) : src.meta.kind === 'video' ? (
         <Clip
           src={src.url}
@@ -131,5 +129,5 @@ function Load({ id, onClose }: { id: string; onClose: () => void }) {
     return () => void (on = false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  return item ? <SpicyViewer item={item} onClose={onClose} /> : <span className="spinner" />;
+  return item ? <SpicyViewer item={item} onClose={onClose} /> : <Decrypting />;
 }
