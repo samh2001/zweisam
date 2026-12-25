@@ -3,6 +3,8 @@
  * entstehen nur auf den beiden Handys); der Server vermittelt nur den Aufbau. Der Sicherheitscode wird aus den Zertifikaten
  * beider Geräte berechnet – steht auf beiden Handys derselbe, hängt niemand dazwischen.
  * Der Anrufer macht immer das Angebot, das andere Gerät antwortet nur (keine Kollisionen).
+ * Damit es nach dem Annehmen sofort losgeht: Der Anrufer legt Angebot und Wege schon beim Klingeln ab, das andere Gerät
+ * antwortet, ohne auf Kamera und Mikrofon zu warten – die Spuren kommen nach (`attachLocal`).
  */
 import { useSyncExternalStore } from 'react';
 import type { CallEnd, CallInfo } from '@shared/types';
@@ -58,6 +60,11 @@ let pc: RTCPeerConnection | null = null;
 let ctl: RTCDataChannel | null = null;
 let next = 0;
 let queue: Promise<void> = Promise.resolve();
+/** ein Abgleich wartet schon – der holt auch alles Neuere */
+let waiting = false;
+let out: Signal[] = [];
+let sending = false;
+let ice: Promise<RTCIceServer[]> | null = null;
 let poll = 0;
 let pendingIce: RTCIceCandidateInit[] = [];
 let lostTimer = 0;
@@ -97,6 +104,9 @@ function reset(note?: Note) {
   pendingIce = [];
   next = 0;
   queue = Promise.resolve();
+  waiting = sending = false;
+  out = [];
+  ice = peer = null;
   void lock?.release().catch(() => undefined);
   lock = null;
   release('call');
@@ -145,13 +155,35 @@ async function keepAwake() {
 
 // ---------------------------------------------------------------- Aufbau
 
-function send(s: Signal): Promise<unknown> {
-  const id = view.info?.id;
-  if (!id) return Promise.resolve();
-  return api('POST', `/api/calls/${id}/signal`, { data: JSON.stringify(s) }).catch((e) => {
-    // Netz kurz weg: einmal nachfassen
-    if (!(e instanceof ApiError)) return new Promise((r) => setTimeout(r, 1200)).then(() => api('POST', `/api/calls/${id}/signal`, { data: JSON.stringify(s) }).catch(() => undefined));
-  });
+/** Adressen der Vermittler – schon beim Klingeln holen */
+function iceServers(): Promise<RTCIceServer[]> {
+  ice ??= api<{ iceServers: RTCIceServer[] }>('GET', '/api/calls/ice').then((r) => r.iceServers);
+  ice.catch(() => (ice = null));
+  return ice;
+}
+
+/** An die andere Seite schicken: der Reihe nach, was sich inzwischen ansammelt in einem Rutsch */
+function send(s: Signal) {
+  out.push(s);
+  if (!sending) void flush();
+}
+async function flush() {
+  const me = run;
+  sending = true;
+  while (me === run && out.length && view.info) {
+    const data = JSON.stringify(out.splice(0, 40));
+    const post = () => api('POST', `/api/calls/${view.info!.id}/signal`, { data });
+    try {
+      await post();
+    } catch (e) {
+      // Netz kurz weg: einmal nachfassen
+      if (!(e instanceof ApiError)) {
+        await new Promise((r) => setTimeout(r, 1000));
+        if (me === run && view.info) await post().catch(() => undefined);
+      }
+    }
+  }
+  if (me === run) sending = false;
 }
 
 const tellPeer = () => {
@@ -168,22 +200,33 @@ async function safetyCode() {
   set({ code: String(n).padStart(12, '0').replace(/(\d{4})(?=\d)/g, '$1 ') });
 }
 
+/** Verbindung vorbereiten – beim angerufenen Gerät schon während es klingelt, die Wege ins Netz sind dann beim Annehmen bekannt */
+let peer: Promise<void> | null = null;
+function ensurePeer(me: number): Promise<void> {
+  peer ??= buildPeer(me);
+  peer.catch(() => (peer = null));
+  return peer;
+}
+
 async function buildPeer(me: number) {
-  const { iceServers } = await api<{ iceServers: RTCIceServer[] }>('GET', '/api/calls/ice');
+  const servers = await iceServers();
   if (me !== run) return;
   const force = localStorage.getItem('zw.relay') === '1';
-  const p = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle', iceTransportPolicy: force ? 'relay' : 'all' });
+  const p = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle', iceCandidatePoolSize: 1, iceTransportPolicy: force ? 'relay' : 'all' });
   pc = p;
   const remote = new MediaStream();
   set({ remote });
   relayed = false;
+  /** hat die andere Seite schon gemeldet, ob ihre Kamera an ist? Bis dahin zählt, ob Bilder ankommen (der Nebenkanal braucht länger) */
+  let told = false;
   p.onicecandidate = (e) => {
     if (!e.candidate) return;
     if (/ typ relay/.test(e.candidate.candidate)) relayed = true;
-    void send({ ice: e.candidate.toJSON() });
+    send({ ice: e.candidate.toJSON() });
   };
   p.ontrack = (e) => {
     if (!remote.getTracks().includes(e.track)) remote.addTrack(e.track);
+    if (e.track.kind === 'video') e.track.addEventListener('unmute', () => !told && pc === p && set({ peerCam: true }));
     set({ remote });
   };
   // Zustand von Kamera/Mikrofon direkt zwischen den Geräten (auch verschlüsselt)
@@ -192,6 +235,7 @@ async function buildPeer(me: number) {
   ctl.onmessage = (e) => {
     try {
       const m = JSON.parse(String(e.data)) as { cam?: boolean; mic?: boolean };
+      told = true;
       set({ peerCam: !!m.cam, peerMic: m.mic !== false });
     } catch {
       /* egal */
@@ -212,7 +256,6 @@ async function buildPeer(me: number) {
       if (!restartTimer) restartTimer = window.setTimeout(() => ((restartTimer = 0), restart()), s === 'failed' ? 0 : 3000);
     }
   };
-  giveUpIn(25_000);
   if (view.info?.role === 'caller') {
     addLocal(p);
     await offer();
@@ -233,7 +276,7 @@ function giveUpIn(ms: number) {
 function restart() {
   if (!pc || pc.connectionState === 'connected') return;
   if (view.info?.role === 'caller') void offer(true);
-  else void send({ restart: true });
+  else send({ restart: true });
 }
 
 /** Ton und Bild immer beidseitig anlegen – die Kamera lässt sich dann ohne neuen Aufbau zuschalten */
@@ -244,10 +287,19 @@ function addLocal(p: RTCPeerConnection) {
   p.addTransceiver(v ?? 'video', { direction: 'sendrecv' });
 }
 
+/** Mikrofon und Kamera sind da: in die (vielleicht schon stehende) Verbindung einhängen */
+async function attachLocal() {
+  for (const t of pc?.getTransceivers() ?? []) {
+    const track = view.local?.getTracks().find((x) => x.kind === t.receiver.track.kind) ?? null;
+    if (t.sender.track !== track) await t.sender.replaceTrack(track);
+  }
+  tellPeer();
+}
+
 async function offer(iceRestart = false) {
   const p = pc!;
   await p.setLocalDescription(await p.createOffer({ iceRestart }));
-  await send({ sdp: p.localDescription! });
+  send({ sdp: p.localDescription! });
 }
 
 async function handle(s: Signal) {
@@ -261,14 +313,10 @@ async function handle(s: Signal) {
     await p.setRemoteDescription(s.sdp);
     for (const c of pendingIce.splice(0)) await p.addIceCandidate(c).catch(() => undefined);
     if (s.sdp.type === 'offer') {
-      for (const t of p.getTransceivers()) {
-        const kind = t.receiver.track.kind;
-        const track = view.local?.getTracks().find((x) => x.kind === kind) ?? null;
-        t.direction = 'sendrecv';
-        if (t.sender.track !== track) await t.sender.replaceTrack(track);
-      }
+      for (const t of p.getTransceivers()) t.direction = 'sendrecv';
+      await attachLocal();
       await p.setLocalDescription(await p.createAnswer());
-      await send({ sdp: p.localDescription! });
+      send({ sdp: p.localDescription! });
     }
   } else if (s.ice) {
     if (p.remoteDescription) await p.addIceCandidate(s.ice).catch(() => undefined);
@@ -276,15 +324,27 @@ async function handle(s: Signal) {
   }
 }
 
+async function handleAll(me: number, signals: string[]) {
+  for (const data of signals)
+    for (const s of [JSON.parse(data)].flat() as Signal[]) {
+      if (me !== run) return;
+      await handle(s).catch((e) => console.warn('Anruf-Signal', e));
+    }
+}
+
 /** Stand vom Server holen und Neues abarbeiten (nacheinander) */
 function sync(): Promise<void> {
   const me = run;
+  if (waiting) return queue;
+  waiting = true;
   queue = queue.then(async () => {
+    if (me === run) waiting = false;
     const id = view.info?.id;
     if (!id || me !== run) return;
+    const from = next;
     let r: { call: CallInfo; signals: string[]; next: number };
     try {
-      r = await api('GET', `/api/calls/${id}?after=${next}`);
+      r = await api('GET', `/api/calls/${id}?after=${from}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && me === run) reset({ text: 'Anruf beendet' });
       return;
@@ -298,14 +358,12 @@ function sync(): Promise<void> {
     set({ info: r.call });
     if (r.call.state === 'active' && view.phase === 'calling') {
       set({ phase: 'connecting' });
-      await buildPeer(me).catch(fail);
+      giveUpIn(25_000);
     }
-    if (view.phase === 'incoming' || !pc) return;
+    // inzwischen schon mit der Antwort aufs Annehmen gekommen
+    if (view.phase === 'incoming' || !pc || from !== next) return;
     next = r.next;
-    for (const s of r.signals) {
-      if (me !== run) return;
-      await handle(JSON.parse(s) as Signal).catch((e) => console.warn('Anruf-Signal', e));
-    }
+    await handleAll(me, r.signals);
   });
   return queue;
 }
@@ -320,7 +378,7 @@ function startPolling() {
   window.clearInterval(poll);
   // Live-Ereignisse kommen sofort; das hier fängt nur Lücken der Live-Verbindung ab und hält den Anruf am Leben
   let i = 0;
-  poll = window.setInterval(() => (view.phase === 'active' && ++i % 5 ? undefined : void sync()), 1500);
+  poll = window.setInterval(() => (view.phase === 'active' && ++i % 8 ? undefined : void sync()), 1000);
 }
 
 // ---------------------------------------------------------------- Bedienung
@@ -330,6 +388,7 @@ export async function startCall(video: boolean) {
   const me = ++run;
   hold('call', 6 * 3600_000);
   set({ ...IDLE, phase: 'starting', cam: video });
+  void iceServers().catch(() => undefined);
   try {
     const local = await media(video);
     if (me !== run) return local.getTracks().forEach((t) => t.stop());
@@ -339,8 +398,9 @@ export async function startCall(video: boolean) {
     if (me !== run) return void api('POST', `/api/calls/${info.id}/end`, {}).catch(() => undefined);
     // beide haben gleichzeitig angerufen → schon verbunden
     set({ info, phase: info.role === 'callee' ? 'connecting' : 'calling' });
-    if (info.role === 'callee') await buildPeer(me);
+    if (info.role === 'callee') giveUpIn(25_000);
     startPolling();
+    await ensurePeer(me);
     void sync();
   } catch (e) {
     if (me === run) fail(e);
@@ -355,15 +415,29 @@ export async function acceptCall(video: boolean) {
   set({ phase: 'connecting', cam: video });
   closeNotes();
   try {
-    const local = await media(video);
-    if (me !== run) return local.getTracks().forEach((t) => t.stop());
-    set({ local, cam: local.getVideoTracks().length > 0 });
-    void keepAwake();
-    set({ info: await api<CallInfo>('POST', `/api/calls/${info.id}/accept`, {}) });
-    if (me !== run) return;
-    await buildPeer(me);
-    startPolling();
-    void sync();
+    // Kamera/Mikrofon starten und Annehmen gleichzeitig: die Verbindung steht dann meist schon, wenn das Bild kommt
+    const own = media(video).then(async (local) => {
+      if (me !== run) return local.getTracks().forEach((t) => t.stop());
+      set({ local, cam: local.getVideoTracks().length > 0 });
+      await attachLocal();
+    });
+    const link = (async () => {
+      const { signals, next: n, ...info2 } = await api<CallInfo & { signals: string[]; next: number }>('POST', `/api/calls/${info.id}/accept`, {});
+      if (me !== run) return;
+      set({ info: info2 });
+      giveUpIn(25_000);
+      await ensurePeer(me);
+      if (me !== run) return;
+      // sonst war ein Abgleich schneller
+      if (!next) {
+        next = n;
+        queue = queue.then(() => handleAll(me, signals));
+      }
+      startPolling();
+      void sync();
+    })();
+    await Promise.all([own, link]);
+    if (me === run) void keepAwake();
   } catch (e) {
     if (me === run) fail(e);
   }
@@ -414,6 +488,16 @@ export const flipCam = () => swapCamera(!view.front);
 
 // ---------------------------------------------------------------- Eingehend
 
+/** In der Mitteilung auf „Annehmen“ getippt: dieser Anruf wird ohne weiteres Antippen angenommen */
+let wanted: string | null = null;
+export function acceptFromNote(id: string) {
+  wanted = id;
+  if (view.phase === 'incoming' && view.info?.id === id) {
+    wanted = null;
+    void acceptCall(view.info.video);
+  } else void lookForCall();
+}
+
 async function lookForCall() {
   if (view.phase !== 'idle') return;
   const { call } = await api<{ call: CallInfo | null }>('GET', '/api/calls/current').catch(() => ({ call: null }));
@@ -421,7 +505,12 @@ async function lookForCall() {
   run++;
   set({ ...IDLE, phase: 'incoming', info: call });
   hold('call', 60_000);
+  void ensurePeer(run).catch(() => undefined);
   startPolling();
+  if (wanted === call.id) {
+    wanted = null;
+    void acceptCall(call.video);
+  }
 }
 
 /** Einmal im Rahmen der App starten */
@@ -439,7 +528,18 @@ export function initCalls(): () => void {
       if (view.phase === 'active') void keepAwake();
     }
   };
-  const push = (e: MessageEvent) => e.data?.type === 'push' && void lookForCall();
+  const push = (e: MessageEvent) => {
+    if (e.data?.type === 'push') void lookForCall();
+    if (e.data?.type === 'accept' && typeof e.data.call === 'string') acceptFromNote(e.data.call);
+  };
+  // App erst durch „Annehmen“ geöffnet
+  const url = new URL(window.location.href);
+  const id = url.searchParams.get('annehmen');
+  if (id) {
+    wanted = id;
+    url.searchParams.delete('annehmen');
+    window.history.replaceState(window.history.state, '', url);
+  }
   const bye = () => view.info && view.phase !== 'incoming' && navigator.sendBeacon?.(`/api/calls/${view.info.id}/end`);
   document.addEventListener('visibilitychange', vis);
   navigator.serviceWorker?.addEventListener('message', push);

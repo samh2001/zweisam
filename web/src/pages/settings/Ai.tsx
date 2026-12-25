@@ -177,7 +177,7 @@ function EditSheet({ t, onClose }: { t: Token; onClose: () => void }) {
   const patch = (body: { access?: Token['access']; perms?: Partial<Perms> }, label: string) => act('PATCH', `/api/ai/tokens/${t.id}`, body, { topics: ['ai'], label });
   const revoke = async () => {
     if (!(await confirmDialog({ title: `„${t.name}“ trennen?`, text: 'Die KI hat danach keinen Zugriff mehr.', ok: 'Trennen', danger: true }))) return;
-    const r = await act('DELETE', `/api/ai/tokens/${t.id}`, undefined, { topics: ['ai'], label: 'Zugang widerrufen', ok: 'Getrennt' });
+    const r = await act('DELETE', `/api/ai/tokens/${t.id}`, undefined, { closes: true, topics: ['ai'], label: 'Zugang widerrufen', ok: 'Getrennt' });
     if (r.ok) onClose();
   };
   return (

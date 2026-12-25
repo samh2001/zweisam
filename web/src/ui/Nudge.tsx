@@ -109,7 +109,7 @@ function NudgeSheet({ initial, onClose }: { initial: NudgeKind; onClose: () => v
       'POST',
       '/api/nudges',
       { id: uuid(), kind, emoji: pick?.emoji ?? null, text: finalText },
-      { topics: ['nudges'], label: kind === 'nudge' ? 'Anstupsen' : 'Anfrage', ok: kind === 'nudge' ? `${partner?.name ?? 'Partner'} angestupst` : 'Anfrage gesendet' },
+      { closes: true, topics: ['nudges'], label: kind === 'nudge' ? 'Anstupsen' : 'Anfrage', ok: kind === 'nudge' ? `${partner?.name ?? 'Partner'} angestupst` : 'Anfrage gesendet' },
     );
     setBusy(false);
     if (r.ok) onClose();

@@ -4,7 +4,7 @@ import type { DashboardLayout, WidgetConfig, WidgetSize, WidgetType } from '@sha
 import { SIZES, WIDGETS, normalizeLayout } from '@shared/widgets';
 import type { ModuleKey } from '@shared/settings';
 import { act } from '../../lib/actions';
-import { useApi } from '../../lib/query';
+import { qc, useApi } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useHidden } from '../../lib/hidden';
 import { pageScroller } from '../../lib/scroll';
@@ -120,7 +120,6 @@ export default function Dashboard() {
   const [settings, setSettings] = useState<WidgetConfig | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const kind = isWall ? 'wall' : 'phone';
   // Touch-Geräte: kein HTML-Drag (iOS markiert sonst Text) – dort nur der Greifpunkt
   const coarse = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
@@ -152,11 +151,20 @@ export default function Dashboard() {
   const scopeKey = isWall ? 'wall' : scope === 'personal' ? `user:${me.user?.id}` : 'phone';
   const save = async () => {
     if (!draft) return;
-    setBusy(true);
+    const mine = draft;
     const base = isWall ? q.data?.wall : scope === 'personal' ? q.data?.personal : q.data?.phone;
-    const r = await act('PUT', `/api/layouts/${scopeKey}`, { layout: { widgets: draft }, baseVersion: base?.custom ? base.version : undefined }, { topics: ['layouts'], label: 'Übersicht speichern', ok: 'Übersicht gespeichert' });
-    setBusy(false);
-    if (r.ok) cancel();
+    // sofort zeigen und im Hintergrund speichern
+    const slot = isWall ? 'wall' : scope === 'personal' ? 'personal' : 'phone';
+    await qc.cancelQueries({ queryKey: ['layouts'] });
+    const before = qc.getQueryData<Layouts>(['layouts']);
+    if (before) qc.setQueryData<Layouts>(['layouts'], { ...before, [slot]: { ...(before[slot] ?? before.phone), layout: { widgets: mine }, custom: true } });
+    cancel();
+    const r = await act('PUT', `/api/layouts/${scopeKey}`, { layout: { widgets: mine }, baseVersion: base?.custom ? base.version : undefined }, { topics: ['layouts'], label: 'Übersicht speichern', ok: 'Übersicht gespeichert' });
+    if (!r.ok) {
+      if (before) qc.setQueryData(['layouts'], before);
+      setDraft(mine);
+      setEditing(true);
+    }
   };
   const reset = async () => {
     const personal = scope === 'personal' && !isWall;
@@ -264,7 +272,7 @@ export default function Dashboard() {
           <Button size="small" variant="ghost" onClick={cancel}>
             Abbrechen
           </Button>
-          <Button size="small" variant="primary" icon="check" onClick={() => void save()} loading={busy}>
+          <Button size="small" variant="primary" icon="check" onClick={() => void save()}>
             Speichern
           </Button>
         </div>

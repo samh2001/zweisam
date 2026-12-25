@@ -160,7 +160,7 @@ function CompleteSheet({ req, onClose }: { req: Req; onClose: () => void }) {
       return;
     }
     setBusy(true);
-    const r = await act<{ task: Task }>('POST', `/api/tasks/${task.id}/complete`, proof, { topics: ['tasks', 'activity'], label: 'Nachweis', queue: true, ok: 'Gespeichert' });
+    const r = await act<{ task: Task }>('POST', `/api/tasks/${task.id}/complete`, proof, { closes: true, topics: ['tasks', 'activity'], label: 'Nachweis', queue: true, ok: 'Gespeichert' });
     setBusy(false);
     if (r.ok || r.queued) onClose();
   };

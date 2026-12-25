@@ -135,12 +135,12 @@ export function TxSheet({ tx, preset, onClose, onSaved }: { tx?: Tx; preset?: Tx
     } else body.payer = acting ?? undefined;
     setBusy(true);
     const r = editing
-      ? await act('PATCH', `/api/finance/tx/${tx!.id}`, { ...body, baseVersion: tx!.version }, { topics: ['finance'], label: 'Buchung ändern', ok: 'Gespeichert', queue: true })
+      ? await act('PATCH', `/api/finance/tx/${tx!.id}`, { ...body, baseVersion: tx!.version }, { closes: true, topics: ['finance'], label: 'Buchung ändern', ok: 'Gespeichert', queue: true })
       : await act(
           'POST',
           '/api/finance/tx',
           { ...body, id: uuid(), kind, receiptId: preset?.receiptId ?? null, refundOf: preset?.refundOf ?? null },
-          { topics: ['finance'], label: KIND_LABEL[kind], ok: `${KIND_LABEL[kind]} gespeichert`, queue: true },
+          { closes: true, topics: ['finance'], label: KIND_LABEL[kind], ok: `${KIND_LABEL[kind]} gespeichert`, queue: true },
         );
     setBusy(false);
     if (r.ok || ('queued' in r && r.queued)) (onSaved ?? onClose)();
@@ -152,7 +152,7 @@ export function TxSheet({ tx, preset, onClose, onSaved }: { tx?: Tx; preset?: Tx
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Buchung löschen?', text: 'Stornieren lässt sie sichtbar, Löschen entfernt sie aus allen Summen.', ok: 'Löschen', danger: true }))) return;
     const r = await act('DELETE', `/api/finance/tx/${tx!.id}`, undefined, {
-      topics: ['finance'],
+      closes: true, topics: ['finance'],
       label: 'Buchung löschen',
       ok: 'Gelöscht',
       undo: () => void act('POST', `/api/finance/tx/${tx!.id}/restore`, {}, { topics: ['finance'], label: 'Wiederherstellen', ok: 'Wiederhergestellt' }),
@@ -521,7 +521,7 @@ export function SettleSheet({ from, to, amount, onClose }: { from: string; to: s
               'POST',
               '/api/finance/tx',
               { id: uuid(), kind: 'settlement', amount: value, date, payer, to: receiver, description: 'Ausgleich', note: note.trim() || null },
-              { topics: ['finance'], label: 'Ausgleich', ok: 'Ausgleich gebucht', queue: true },
+              { closes: true, topics: ['finance'], label: 'Ausgleich', ok: 'Ausgleich gebucht', queue: true },
             );
             setBusy(false);
             if (r.ok || ('queued' in r && r.queued)) {

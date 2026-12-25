@@ -153,6 +153,43 @@ export async function runScenarios(c) {
     await shot(W, 'wand-einkauf');
   });
 
+  await check('Speichern im Hintergrund: Blatt sofort weg, neuer Name sofort da, bei Fehler alles wieder da, einmal nachgeladen', async () => {
+    await go(B, '/einkauf');
+    await B.getByLabel('Produkt hinzufügen').fill('Schnittlauch');
+    await B.getByLabel('Produkt hinzufügen').press('Enter');
+    await waitFor(async () => (await shoppingItems(B)).some((i) => i.name === 'Schnittlauch'), { msg: 'nicht angelegt' });
+    await B.waitForTimeout(500);
+    await B.getByText('Schnittlauch', { exact: true }).first().click();
+    const name = B.locator('.sheet').getByLabel('Name', { exact: true });
+    await name.fill('Schnittlauch frisch');
+    let mode = 'fail';
+    await B.route('**/api/shopping/*', async (r) => {
+      if (r.request().method() !== 'PATCH') return r.continue();
+      await new Promise((x) => setTimeout(x, 900));
+      return mode === 'fail' ? r.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"Test"}' }) : r.continue();
+    });
+    const save = B.locator('.sheet').getByRole('button', { name: 'Speichern' });
+    await save.click();
+    await B.locator('.sheet').waitFor({ state: 'hidden', timeout: 500 });
+    await B.getByText('Schnittlauch frisch', { exact: true }).waitFor({ timeout: 500 });
+    await B.locator('.sheet').waitFor({ state: 'visible', timeout: 3000 });
+    assert((await name.inputValue()) === 'Schnittlauch frisch', 'Eingabe verloren');
+    mode = 'ok';
+    let loads = 0;
+    const count = (r) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/shopping' && loads++;
+    B.on('request', count);
+    await save.click();
+    await B.locator('.sheet').waitFor({ state: 'detached', timeout: 4000 });
+    await waitFor(async () => (await shoppingItems(B)).some((i) => i.name === 'Schnittlauch frisch'), { msg: 'nicht gespeichert' });
+    await B.waitForTimeout(500);
+    B.off('request', count);
+    await B.unroute('**/api/shopping/*');
+    // eine Abfrage kommt von der Prüfung selbst
+    assert(loads <= 2, `${loads}× nachgeladen`);
+    const it = (await shoppingItems(B)).find((i) => i.name === 'Schnittlauch frisch');
+    await api(B, 'DELETE', `/api/shopping/${it.id}`);
+  });
+
   await check('Einkauf: lange drücken → Menge, entfernen, rückgängig', async () => {
     await go(B, '/einkauf');
     await B.getByLabel('Produkt hinzufügen').fill('Butter');
@@ -1984,6 +2021,19 @@ export async function runScenarios(c) {
     await A.getByRole('button', { name: 'Gespeichert' }).click();
     await pin(A, '481516');
     await A.getByText('Noch leer').waitFor();
+    await A.getByRole('button', { name: 'Hinzufügen' }).click();
+    await A.getByText('Aufnehmen', { exact: true }).click();
+    // App-Umschalter: Abdeckung ist im selben Moment da und stört sonst keinen Knopf
+    const cover = await A.evaluate(() => {
+      const op = () => getComputedStyle(document.querySelector('.spicy-cover')).opacity;
+      const before = op();
+      window.dispatchEvent(new Event('pagehide'));
+      const on = op();
+      window.dispatchEvent(new Event('focus'));
+      return [before, on, op()];
+    });
+    assert(cover.join() === '0,1,0', `Abdeckung ${cover}`);
+    await pin(A, '481516');
     await A.getByRole('button', { name: 'Hinzufügen' }).click();
     await A.getByText('Aufnehmen', { exact: true }).click();
     await A.getByRole('button', { name: 'Foto aufnehmen' }).click();

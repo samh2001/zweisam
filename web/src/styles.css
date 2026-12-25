@@ -5767,7 +5767,9 @@ a.btn { text-decoration: none; }
 .spicy-code { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.04em; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); max-width: 100%; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .spicy-field { width: 100%; max-width: 380px; text-align: left; }
 .spicy-scan { width: min(100%, 320px); aspect-ratio: 1; object-fit: cover; border-radius: 20px; background: #000; }
-.spicy-cover { position: fixed; inset: 0; z-index: 900; border: 0; display: grid; place-items: center; background: var(--bg); color: var(--muted); }
+/* liegt fertig gezeichnet bereit (eigene Ebene), Einblenden braucht kein neues Layout */
+.spicy-cover { position: fixed; inset: 0; z-index: 900; border: 0; display: grid; place-items: center; background: var(--bg); color: var(--muted); opacity: 0; pointer-events: none; will-change: opacity; }
+.spicy-cover.on { opacity: 1; pointer-events: auto; }
 .spicy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .spicy-grid.s { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 .spicy-grid.l { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }

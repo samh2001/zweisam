@@ -1,5 +1,5 @@
 /* Zweisam Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen. Daten (API) werden nie hier zwischengespeichert. */
-const SHELL = 'zweisam-shell-v8';
+const SHELL = 'zweisam-shell-v9';
 const ASSETS = 'zweisam-assets-v1';
 
 self.addEventListener('install', (e) => {
@@ -77,7 +77,7 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { title: 'Zweisam', body: e.data ? e.data.text() : '' };
   }
-  e.waitUntil(Promise.all([d.strong ? showStrong(d) : showGrouped(d), tellApp()]));
+  e.waitUntil(Promise.all([d.call ? ringCall(d) : d.strong ? showStrong(d) : showGrouped(d), tellApp()]));
 });
 
 /** Offene App sofort nachladen lassen */
@@ -118,18 +118,69 @@ async function showStrong(d) {
     badge: '/badge-96.png',
     lang: 'de',
   };
-  // Anruf klingelt länger und hört auf, sobald angenommen/aufgelegt wurde
-  for (let i = 0; i < (d.call ? 9 : 3); i++) {
-    if (i) await sleep(d.call ? 4000 : 1800);
-    if (i && d.call && !(await stillRinging(d.call))) {
-      for (const n of await self.registration.getNotifications({ tag: opts.tag })) n.close();
-      return;
-    }
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(1800);
     // schon weggetippt → nicht erneut melden
     if (i && !(await self.registration.getNotifications({ tag: opts.tag })).length) return;
     await self.registration.showNotification(title, { ...opts, timestamp: Date.now() });
   }
 }
+
+/**
+ * Eingehender Anruf: Mitteilung mit Annehmen/Ablehnen, die immer wieder brummt und läutet, bis abgenommen, abgelehnt oder vorbei.
+ * Der Server schickt denselben Anruf alle paar Sekunden nochmal (falls das Handy diese Schleife schlafen legt) – läuft sie noch, reicht das.
+ */
+const RING_MS = 45 * 1000;
+let ringingCall = null;
+/** hier weggewischte bzw. beantwortete Anrufe: nicht nochmal läuten */
+const doneCalls = new Set();
+async function ringCall(d) {
+  if (ringingCall === d.call) return;
+  const tag = d.group;
+  const close = async () => {
+    for (const n of await self.registration.getNotifications({ tag })) n.close();
+  };
+  const show = (silent) =>
+    self.registration.showNotification(d.title, {
+      body: d.body || '',
+      tag,
+      renotify: !silent,
+      silent,
+      requireInteraction: true,
+      vibrate: silent ? undefined : [900, 400, 900],
+      timestamp: Date.now(),
+      data: { link: d.link || '/chat', call: d.call },
+      actions: [
+        { action: 'accept', title: 'Annehmen' },
+        { action: 'decline', title: 'Ablehnen' },
+      ],
+      icon: '/icon-192.png',
+      badge: '/badge-96.png',
+      lang: 'de',
+    });
+  ringingCall = d.call;
+  try {
+    const until = Date.now() + RING_MS;
+    for (let first = true; first || Date.now() < until; first = false) {
+      if (!first) await sleep(2600);
+      if (doneCalls.has(d.call) || !(await stillRinging(d.call))) {
+        // iPhone verlangt zu jedem Push eine Mitteilung – die erste kurz zeigen, auch wenn der Anruf schon vorbei ist
+        if (first) await show(true);
+        return await close();
+      }
+      // App ist offen: dort klingelt es schon
+      const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some((c) => c.visibilityState === 'visible');
+      if (first || !open) await show(open);
+    }
+    await close();
+  } finally {
+    ringingCall = null;
+  }
+}
+self.addEventListener('notificationclose', (e) => {
+  const id = e.notification.data && e.notification.data.call;
+  if (id) doneCalls.add(id);
+});
 
 async function stillRinging(id) {
   try {
@@ -137,7 +188,8 @@ async function stillRinging(id) {
     const j = await r.json();
     return !!j.call && j.call.id === id;
   } catch {
-    return false;
+    // kein Netz in diesem Moment: lieber weiter läuten (Ende spätestens nach RING_MS)
+    return true;
   }
 }
 
@@ -201,8 +253,16 @@ self.addEventListener('notificationclick', (e) => {
   if (self.navigator && 'clearAppBadge' in self.navigator) self.navigator.clearAppBadge().catch(() => {});
   const data = e.notification.data || {};
   const link = data.link || '/';
+  const accept = !!data.call && e.action === 'accept';
   e.waitUntil(
     (async () => {
+      if (data.call) {
+        doneCalls.add(data.call);
+        if (e.action === 'decline') {
+          await fetch(`/api/calls/${data.call}/end`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: '{}' }).catch(() => {});
+          return;
+        }
+      }
       // Knopf „Erledigt“/„Morgen“: im Hintergrund, App nur öffnen, wenn es nicht klappt (z. B. Foto verlangt)
       if ((e.action === 'done' || e.action === 'later') && data.taskId) {
         const ok = await taskAction(data.taskId, e.action).catch(() => false);
@@ -212,11 +272,11 @@ self.addEventListener('notificationclick', (e) => {
       for (const c of all) {
         if ('focus' in c) {
           await c.focus();
-          c.postMessage({ type: 'navigate', link });
+          c.postMessage(accept ? { type: 'accept', call: data.call } : { type: 'navigate', link });
           return;
         }
       }
-      await self.clients.openWindow(link);
+      await self.clients.openWindow(accept ? `${link}?annehmen=${data.call}` : link);
     })(),
   );
 });

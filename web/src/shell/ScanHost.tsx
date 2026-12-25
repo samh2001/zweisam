@@ -242,7 +242,7 @@ export function AssignSheet({ scan, onClose }: { scan: { scanId: string; barcode
     if (!name.trim()) return;
     setBusy(true);
     const r = await act('POST', `/api/scan/${scan.scanId}/assign`, { name: name.trim(), category: cat || guessCategory(name) || undefined, addToList }, {
-      topics: ['shopping', 'scans', 'products'],
+      closes: true, topics: ['shopping', 'scans', 'products'],
       label: `Barcode zuordnen: ${name}`,
       queue: true,
       ok: addToList ? `„${name.trim()}“ gemerkt und hinzugefügt` : `„${name.trim()}“ gemerkt`,
@@ -251,8 +251,8 @@ export function AssignSheet({ scan, onClose }: { scan: { scanId: string; barcode
     if (r.ok || r.queued) onClose();
   };
   const dismissScan = async () => {
-    await act('POST', `/api/scan/${scan.scanId}/dismiss`, {}, { topics: ['scans'], label: 'Scan verwerfen', queue: true, silent: true });
     onClose();
+    await act('POST', `/api/scan/${scan.scanId}/dismiss`, {}, { topics: ['scans'], label: 'Scan verwerfen', queue: true, silent: true });
   };
   return (
     <Sheet

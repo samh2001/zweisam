@@ -20,7 +20,7 @@ function audio(): AudioContext | null {
 
 function tone(freq: number, start: number, dur: number, type: OscillatorType = 'sine', vol = 0.18) {
   const a = audio();
-  if (!a) return;
+  if (!a) return null;
   const o = a.createOscillator();
   const g = a.createGain();
   o.type = type;
@@ -32,11 +32,15 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
   o.connect(g).connect(a.destination);
   o.start(t);
   o.stop(t + dur + 0.02);
+  return o;
 }
+/** Abstand der Klingelmelodie; laufende Töne zum Abbrechen */
+export const RING_LOOP = 2800;
+const ringing: OscillatorNode[] = [];
 
 export const sounds = {
   /** Scan erkannt */
-  beep: () => tone(1320, 0, 0.09, 'square', 0.06),
+  beep: () => void tone(1320, 0, 0.09, 'square', 0.06),
   /** Scan unbekannt */
   unknown: () => {
     tone(520, 0, 0.12, 'triangle', 0.12);
@@ -53,10 +57,28 @@ export const sounds = {
   },
   /** Eingehender Anruf */
   ring: () => {
-    [784, 988, 784, 988, 1175].forEach((f, i) => tone(f, i * 0.16, 0.22, 'sine', 0.22));
+    ringing.length = 0;
+    const mel = [659, 784, 988, 784, 1175, 988, 0, 659, 784, 988, 1319, 1175];
+    mel.forEach((f, i) => {
+      if (!f) return;
+      ringing.push(...[tone(f, i * 0.17, 0.42, 'triangle', 0.42), tone(f * 2, i * 0.17, 0.22, 'sine', 0.13)].filter((o) => !!o));
+    });
+  },
+  /** Klingeln/Freizeichen sofort aus */
+  hush: () => {
+    for (const o of ringing.splice(0)) {
+      try {
+        o.stop();
+      } catch {
+        /* schon vorbei */
+      }
+    }
   },
   /** Freizeichen */
-  dial: () => tone(425, 0, 0.9, 'sine', 0.07),
+  dial: () => {
+    const o = tone(425, 0, 0.9, 'sine', 0.07);
+    if (o) ringing.push(o);
+  },
   /** Stempel */
   stamp: () => {
     tone(140, 0, 0.18, 'square', 0.12);

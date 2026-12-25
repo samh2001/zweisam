@@ -988,6 +988,7 @@ function EventDetail({ ev, info, onClose }: { ev: CalEvent; info?: CalendarOverv
   const remove = async (scope: 'one' | 'all') => {
     if (e.source === 'google' && !(await confirmDialog({ title: 'Termin löschen?', text: 'Der Termin wird auch in Google gelöscht.', ok: 'Löschen', danger: true }))) return;
     const r = await act<{ ok: boolean; undo: boolean }>('DELETE', `/api/calendar/events/${encodeURIComponent(e.key)}?scope=${scope}`, undefined, {
+      closes: true,
       topics: ['calendar'],
       label: 'Termin löschen',
       ok: scope === 'all' ? 'Serie gelöscht' : 'Termin gelöscht',
@@ -1254,8 +1255,8 @@ export function EventSheet({
     setBusy(true);
     const newId = f.calendarId === 'local' ? uuid() : undefined;
     const r = ev
-      ? await act('PATCH', `/api/calendar/events/${encodeURIComponent(ev.key)}`, { ...body, calendarId: undefined, scope, baseVersion: scope === 'one' && ev.recurring ? undefined : localEdit?.version }, { topics: ['calendar'], label: 'Termin ändern', ok: 'Gespeichert', queue: ev.source === 'local' })
-      : await act<{ key?: string | null }>('POST', '/api/calendar/events', { ...body, id: newId }, { topics: ['calendar'], label: 'Termin anlegen', ok: onCreated ? undefined : 'Termin gespeichert', queue: f.calendarId === 'local' && !onCreated });
+      ? await act('PATCH', `/api/calendar/events/${encodeURIComponent(ev.key)}`, { ...body, calendarId: undefined, scope, baseVersion: scope === 'one' && ev.recurring ? undefined : localEdit?.version }, { closes: true, topics: ['calendar'], label: 'Termin ändern', ok: 'Gespeichert', queue: ev.source === 'local' })
+      : await act<{ key?: string | null }>('POST', '/api/calendar/events', { ...body, id: newId }, { closes: true, topics: ['calendar'], label: 'Termin anlegen', ok: onCreated ? undefined : 'Termin gespeichert', queue: f.calendarId === 'local' && !onCreated });
     setBusy(false);
     if (r.ok && !ev) {
       const key = newId ? `l:${newId}` : (r.data as { key?: string | null } | undefined)?.key;

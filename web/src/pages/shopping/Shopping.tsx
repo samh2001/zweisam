@@ -368,8 +368,8 @@ function TripSheet({ edit, members, me, groups, onClose }: { edit: ShoppingTrip 
   const go = async (m: ShoppingTrip['mode']) => {
     setBusy(true);
     const r = edit
-      ? await act('PATCH', '/api/shopping/trip', { mode: m, split }, { topics: ['shopping'], label: 'Aufteilung ändern', silent: true })
-      : await act('POST', '/api/shopping/trip', { mode: m, split: m === 'split' ? split : undefined }, { topics: ['shopping'], label: 'Einkauf starten', silent: true });
+      ? await act('PATCH', '/api/shopping/trip', { mode: m, split }, { closes: true, topics: ['shopping'], label: 'Aufteilung ändern', silent: true })
+      : await act('POST', '/api/shopping/trip', { mode: m, split: m === 'split' ? split : undefined }, { closes: true, topics: ['shopping'], label: 'Einkauf starten', silent: true });
     setBusy(false);
     if (r.ok) onClose();
   };
@@ -631,7 +631,7 @@ function ItemSheet({ item, categories, onClose }: { item: ShoppingItem; categori
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await act('PATCH', `/api/shopping/${item.id}`, { ...d, baseVersion: item.version }, { topics: ['shopping'], label: `„${d.name}“ ändern`, ok: 'Gespeichert' });
+    const r = await act('PATCH', `/api/shopping/${item.id}`, { ...d, baseVersion: item.version }, { closes: true, topics: ['shopping'], label: `„${d.name}“ ändern`, ok: 'Gespeichert' });
     setBusy(false);
     if (r.ok) onClose();
   };
@@ -749,7 +749,7 @@ function ProductEdit({ p, categories, onClose }: { p: Product; categories: strin
             icon="trash-2"
             label="Vergessen"
             onClick={async () => {
-              const r = await act('DELETE', `/api/products/${p.id}`, undefined, { topics: ['products'], label: 'Produkt vergessen', ok: 'Vergessen' });
+              const r = await act('DELETE', `/api/products/${p.id}`, undefined, { closes: true, topics: ['products'], label: 'Produkt vergessen', ok: 'Vergessen' });
               if (r.ok) onClose();
             }}
           />
@@ -757,7 +757,7 @@ function ProductEdit({ p, categories, onClose }: { p: Product; categories: strin
           <Button
             variant="primary"
             onClick={async () => {
-              const r = await act('PATCH', `/api/products/${p.id}`, d, { topics: ['products', 'shopping'], label: 'Produkt ändern', ok: 'Gespeichert' });
+              const r = await act('PATCH', `/api/products/${p.id}`, d, { closes: true, topics: ['products', 'shopping'], label: 'Produkt ändern', ok: 'Gespeichert' });
               if (r.ok) onClose();
             }}
           >

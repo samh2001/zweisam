@@ -335,7 +335,7 @@ function EditStarSheet({ star, onClose }: { star: Star; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await act('PATCH', `/api/stars/${star.id}`, { reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { topics: ['stars'], label: 'Stern ändern', ok: 'Gespeichert' });
+    const r = await act('PATCH', `/api/stars/${star.id}`, { reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { closes: true, topics: ['stars'], label: 'Stern ändern', ok: 'Gespeichert' });
     setBusy(false);
     if (r.ok) onClose();
   };
@@ -393,7 +393,7 @@ export function GiveSheet({ to: initial, onClose }: { to: Person | null; onClose
   const give = async () => {
     if (!to) return;
     setBusy(true);
-    const r = await act('POST', '/api/stars', { id: uuid(), to: to.id, reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { topics: ['stars'], label: `Stern für ${to.name}`, queue: true });
+    const r = await act('POST', '/api/stars', { id: uuid(), to: to.id, reason: (custom.trim() || reason) ?? null, message: message.trim() || null }, { closes: true, topics: ['stars'], label: `Stern für ${to.name}`, queue: true });
     setBusy(false);
     if (r.ok || r.queued) onClose();
   };

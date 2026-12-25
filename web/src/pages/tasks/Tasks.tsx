@@ -370,8 +370,8 @@ export function TaskSheet({
       afterTask: d.after?.id ?? null,
     };
     const r = task
-      ? await act('PATCH', `/api/tasks/${task.id}`, { ...body, baseVersion: task.version }, { topics: ['tasks'], label: `„${body.title}“ ändern`, ok: 'Gespeichert' })
-      : await act('POST', '/api/tasks', { ...body, id: newId }, { topics: ['tasks'], label: `Aufgabe „${body.title}“`, queue: !onCreated, ok: onCreated ? undefined : 'Aufgabe angelegt' });
+      ? await act('PATCH', `/api/tasks/${task.id}`, { ...body, baseVersion: task.version }, { closes: true, topics: ['tasks'], label: `„${body.title}“ ändern`, ok: 'Gespeichert' })
+      : await act('POST', '/api/tasks', { ...body, id: newId }, { closes: true, topics: ['tasks'], label: `Aufgabe „${body.title}“`, queue: !onCreated, ok: onCreated ? undefined : 'Aufgabe angelegt' });
     setBusy(false);
     if (r.ok && !task && links.length) {
       await saveLinks('task', newId, links);
@@ -451,7 +451,7 @@ export function TaskSheet({
   const declined = task?.declined ?? null;
   const reassign = async (to: string | 'both' | null) => {
     if (!task) return;
-    const r = await act('PATCH', `/api/tasks/${task.id}`, { assignee: to, baseVersion: task.version }, { topics: ['tasks'], label: 'Neu vergeben', ok: 'Gespeichert' });
+    const r = await act('PATCH', `/api/tasks/${task.id}`, { assignee: to, baseVersion: task.version }, { closes: true, topics: ['tasks'], label: 'Neu vergeben', ok: 'Gespeichert' });
     if (r.ok) onClose();
   };
 
@@ -682,7 +682,7 @@ function Postpone({ task, onDone }: { task: Task; onDone: () => void }) {
     setBusy(true);
     const old = task.dueDate;
     const r = await act('POST', `/api/tasks/${task.id}/postpone`, { to, baseVersion: task.version }, {
-      topics: ['tasks', 'activity'],
+      closes: true, topics: ['tasks', 'activity'],
       label: 'Aufschieben',
       ok: `Aufgeschoben auf ${dayLabel(to, { weekday: true })}`,
       undo: () => void act('PATCH', `/api/tasks/${task.id}`, { dueDate: old }, { topics: ['tasks', 'activity'], label: 'Zurück' }),
@@ -751,7 +751,7 @@ function DeclineSheet({ task, onClose, onDone }: { task: Task; onClose: () => vo
   const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
-    const r = await act('POST', `/api/tasks/${task.id}/decline`, { reason: reason.trim() || null }, { topics: ['tasks'], label: 'Ablehnen', ok: 'Abgelehnt – die andere Person weiß Bescheid' });
+    const r = await act('POST', `/api/tasks/${task.id}/decline`, { reason: reason.trim() || null }, { closes: 2, topics: ['tasks'], label: 'Ablehnen', ok: 'Abgelehnt – die andere Person weiß Bescheid' });
     setBusy(false);
     if (r.ok) {
       onClose();

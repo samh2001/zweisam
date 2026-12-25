@@ -386,7 +386,7 @@ function CaseFormSheet({ type, onClose }: { type: FormType; onClose: () => void 
   const submit = async () => {
     setBusy(true);
     const id = uuid();
-    const r = await act<Case>('POST', '/api/cases', { id, typeId: type.id, data, to, deadline }, { topics: ['cases'], label: `${type.def.name} einreichen`, queue: true, ok: 'Eingereicht' });
+    const r = await act<Case>('POST', '/api/cases', { id, typeId: type.id, data, to, deadline }, { closes: true, topics: ['cases'], label: `${type.def.name} einreichen`, queue: true, ok: 'Eingereicht' });
     setBusy(false);
     if (r.ok) {
       onClose();

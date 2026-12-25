@@ -27,6 +27,7 @@ import { initials } from '../lib/format';
 import { textOn } from '../lib/theme';
 import { fileUrl } from '../lib/api';
 import { dismiss, useToasts } from '../lib/toast';
+import { registerSheet } from '../lib/away';
 
 // ---------------------------------------------------------------- Knöpfe
 
@@ -98,13 +99,16 @@ export function Sheet({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const began = useRef(false);
+  /** wird im Hintergrund gespeichert (`lib/away.ts`) */
+  const [away, setAway] = useState(false);
+  useEffect(() => (open ? registerSheet(setAway) : undefined), [open]);
   const titleId = useId();
   // onClose ist oft eine Inline-Funktion: über eine Ref lesen, sonst läuft der Effekt bei jedem Tastendruck neu,
   // holt den Fokus ins Blatt zurück und schließt am Handy die Tastatur.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    if (!open) return;
+    if (!open || away) return;
     openSheets++;
     document.body.style.overflow = 'hidden';
     const prev = document.activeElement as HTMLElement | null;
@@ -127,12 +131,13 @@ export function Sheet({
       if (!openSheets) document.body.style.overflow = '';
       prev?.focus?.({ preventScroll: true });
     };
-  }, [open, dismissable]);
+  }, [open, dismissable, away]);
   useSwipeDown(ref, open && dismissable, onClose);
   if (!open) return null;
   return createPortal(
     <div
-      className={`overlay${still ? ' still' : ''}`}
+      className={away ? 'overlay-away' : `overlay${still ? ' still' : ''}`}
+      hidden={away}
       onPointerDown={(e) => (began.current = e.target === e.currentTarget)}
       onMouseDown={(e) => {
         // nur, wenn auch daneben aufgesetzt: Loslassen nach langem Drücken schließt das eben geöffnete Blatt sonst gleich wieder

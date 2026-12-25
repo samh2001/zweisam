@@ -293,10 +293,13 @@ export default function Chat() {
     caret.current = null;
     countEmojis(uid, t);
     if (editing) {
-      const r = await act('PATCH', `/api/chat/${editing.id}`, { text: t }, { topics: ['chat'], label: 'Nachricht ändern' });
-      if (r.ok) {
-        setEditing(null);
-        setText('');
+      const was = editing;
+      setEditing(null);
+      setText('');
+      const r = await act('PATCH', `/api/chat/${was.id}`, { text: t }, { topics: ['chat'], label: 'Nachricht ändern' });
+      if (!r.ok) {
+        setEditing(was);
+        setText(t);
       }
       return;
     }

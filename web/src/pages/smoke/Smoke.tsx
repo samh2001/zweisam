@@ -219,8 +219,8 @@ function GoalWizard({ goal, onClose }: { goal: SmokeGoal | null; onClose: () => 
     setBusy(true);
     const body = { kind, max: mode === 'quit' ? 0 : (max ?? 1), period: mode === 'quit' ? 'day' : period, penalty: penalty.trim() || null };
     const r = goal
-      ? await act('PATCH', `/api/smoke/goals/${goal.id}`, body, { topics: ['smoke'], label: 'Ziel', ok: 'Gespeichert' })
-      : await act('POST', '/api/smoke/goals', { ...body, id: uuid() }, { topics: ['smoke'], label: 'Ziel', ok: 'Ziel gesetzt' });
+      ? await act('PATCH', `/api/smoke/goals/${goal.id}`, body, { closes: true, topics: ['smoke'], label: 'Ziel', ok: 'Gespeichert' })
+      : await act('POST', '/api/smoke/goals', { ...body, id: uuid() }, { closes: true, topics: ['smoke'], label: 'Ziel', ok: 'Ziel gesetzt' });
     setBusy(false);
     if (r.ok) onClose();
   };

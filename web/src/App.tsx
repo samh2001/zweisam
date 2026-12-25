@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Me } from '@shared/types';
 import { ApiError, get, onApiEvent } from './lib/api';
 import { makePersister, qc, shouldPersist } from './lib/query';
+import { warmUp } from './lib/warm';
 import { SessionProvider, useSession } from './lib/session';
 import { startSync, stopSync } from './lib/sync';
 import { clearOutbox } from './lib/outbox';
@@ -119,7 +120,10 @@ function Gate() {
   }, [meData]);
   const signedIn = !!meData;
   useEffect(() => {
-    if (signedIn) preloadChunks();
+    if (!signedIn) return;
+    preloadChunks();
+    const t = window.setTimeout(() => void warmUp(qc.getQueryData<Me>(['me'])!), 1500);
+    return () => window.clearTimeout(t);
   }, [signedIn]);
 
   if (loc.pathname.startsWith('/einladung/')) {

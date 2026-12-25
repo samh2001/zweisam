@@ -84,7 +84,7 @@ function BudgetSheet({ total: total0, onClose }: { total: Cents | null; onClose:
   const sum = list.reduce((n, c) => n + (valueOf(c.id, c.budget) ?? 0), 0);
   const save = async () => {
     setBusy(true);
-    const r = await act('PUT', '/api/finance/budget', { total: total || null, categories: changed }, { topics: ['finance'], label: 'Budget', ok: 'Budget gespeichert' });
+    const r = await act('PUT', '/api/finance/budget', { total: total || null, categories: changed }, { closes: true, topics: ['finance'], label: 'Budget', ok: 'Budget gespeichert' });
     setBusy(false);
     if (r.ok) onClose();
   };

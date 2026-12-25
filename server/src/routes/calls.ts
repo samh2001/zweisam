@@ -16,6 +16,8 @@ import { iceServers } from '../services/turn';
 import type { CallEnd, CallInfo, CallState } from '@shared/types';
 
 export const RING_MS = 45_000;
+/** Klingel-Push so oft wiederholen: iPhones zeigen nur eine Mitteilung je Push, Android legt die App dazwischen schlafen */
+export const RING_AGAIN_MS = 5000;
 /** so lange darf ein Gerät still sein, bevor der Anruf als abgerissen gilt */
 export const SILENT_MS = 60_000;
 
@@ -80,6 +82,24 @@ function pushAllowed(uid: string): boolean {
   return !quietUntil(uid);
 }
 
+/** Klingeln über Push, bis angenommen, abgelehnt oder vorbei */
+function ring(c: Call) {
+  const title = `${memberName(c.from)} ruft an`;
+  const go = () => {
+    sweepCalls();
+    if (c.state !== 'ringing') return;
+    void sendPush(
+      c.to,
+      { title, body: c.video ? 'Videoanruf' : 'Anruf', link: '/chat', group: `call-${c.id}`, strong: true, call: c.id },
+      Math.max(5, Math.round((c.createdAt + RING_MS - Date.now()) / 1000)),
+      // „Topic“ erlaubt höchstens 32 Zeichen
+      `call${c.id.replaceAll('-', '').slice(0, 24)}`,
+    ).catch(() => {});
+    setTimeout(go, RING_AGAIN_MS).unref();
+  };
+  go();
+}
+
 export async function callRoutes(app: FastifyInstance) {
   const timer = setInterval(() => sweepCalls(), 5000);
   timer.unref();
@@ -139,12 +159,7 @@ export async function callRoutes(app: FastifyInstance) {
     };
     current = c;
     emitPersonal(to, { call: c.id });
-    if (pushAllowed(to))
-      void sendPush(
-        to,
-        { title: `${memberName(uid)} ruft an`, body: b.video ? 'Videoanruf – antippen zum Annehmen' : 'Anruf – antippen zum Annehmen', link: '/chat', group: `call-${c.id}`, strong: true, call: c.id },
-        Math.round(RING_MS / 1000),
-      ).catch(() => {});
+    if (pushAllowed(to)) ring(c);
     return dto(c, uid);
   });
 
@@ -159,7 +174,8 @@ export async function callRoutes(app: FastifyInstance) {
     c.seen.to = Date.now();
     emitPersonal(c.from, { call: c.id });
     emitPersonal(c.to, { call: c.id });
-    return dto(c, uid);
+    // das Angebot des Anrufers liegt schon bereit: gleich mitgeben spart einen Weg
+    return { ...dto(c, uid), signals: c.box.to, next: c.box.to.length };
   });
 
   app.post('/api/calls/:id/end', async (req) => {
@@ -172,16 +188,17 @@ export async function callRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** Verbindungsdaten an die andere Seite */
+  /** Verbindungsdaten an die andere Seite. Der Anrufer darf sie schon beim Klingeln ablegen – heraus gibt es sie erst nach dem Annehmen. */
   app.post('/api/calls/:id/signal', async (req) => {
     const { c, side } = mine(req);
     assertDevice(req, c, side);
-    if (c.state !== 'active') throw badRequest('Anruf ist nicht verbunden', 'not_active');
+    const early = c.state === 'ringing' && side === 'from';
+    if (c.state !== 'active' && !early) throw badRequest('Anruf ist nicht verbunden', 'not_active');
     const b = parse(z.object({ data: z.string().min(2).max(60_000) }), req.body);
     const other: Side = side === 'from' ? 'to' : 'from';
     if (c.box[other].length >= 1500) throw tooMany();
     c.box[other].push(b.data);
-    emitPersonal(c[other], { call: c.id });
+    if (!early) emitPersonal(c[other], { call: c.id });
     return { ok: true };
   });
 

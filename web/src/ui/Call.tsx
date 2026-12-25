@@ -1,7 +1,7 @@
 /** Anruf-Fenster: klingeln, annehmen, Bild und Ton. Sitzt einmal im Rahmen der App und bleibt beim Seitenwechsel bestehen. */
 import { useEffect, useRef, useState } from 'react';
 import { acceptCall, canCall, flipCam, hangup, initCalls, setCallNote, startCall, toggleCam, toggleMic, useCall, type Phase } from '../lib/call';
-import { sounds } from '../lib/fx';
+import { RING_LOOP, sounds } from '../lib/fx';
 import { useHidden } from '../lib/hidden';
 import { useSession } from '../lib/session';
 import { toast, toastError } from '../lib/toast';
@@ -24,7 +24,7 @@ export function CallButton() {
   );
 }
 
-function Video({ stream, muted, mirror, className }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean; className?: string }) {
+function Video({ stream, muted, mirror, className, kick }: { stream: MediaStream | null; kick?: unknown; muted?: boolean; mirror?: boolean; className?: string }) {
   const el = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const v = el.current;
@@ -32,6 +32,11 @@ function Video({ stream, muted, mirror, className }: { stream: MediaStream | nul
     v.srcObject = stream;
     void v.play().catch(() => undefined);
   }, [stream]);
+  // iPhone spielt Ton erst ab, wenn das eigene Mikrofon läuft: danach nochmal anstoßen
+  useEffect(() => {
+    const v = el.current;
+    if (v?.srcObject && v.paused) void v.play().catch(() => undefined);
+  }, [kick]);
   return <video ref={el} className={`${className ?? ''}${mirror ? ' mirror' : ''}`} autoPlay playsInline muted={muted} />;
 }
 
@@ -64,15 +69,16 @@ export function CallHost() {
       if (!inc) return sounds.dial();
       sounds.ring();
       try {
-        navigator.vibrate?.([600, 200, 600]);
+        navigator.vibrate?.([900, 500, 900]);
       } catch {
         /* egal */
       }
     };
     go();
-    const t = setInterval(go, inc ? 2200 : 4000);
+    const t = setInterval(go, inc ? RING_LOOP : 4000);
     return () => {
       clearInterval(t);
+      sounds.hush();
       if (inc) navigator.vibrate?.(0);
     };
   }, [c.phase]);
@@ -105,7 +111,7 @@ export function CallHost() {
   return (
     <div className={`call${small ? ' small' : ''}${showRemote ? ' has-video' : ''}`} role="dialog" aria-label={`Anruf mit ${name}`} onClick={small ? () => setSmall(false) : undefined}>
       {/* immer eingebaut: darüber läuft auch der Ton */}
-      <Video stream={c.remote} className={`call-remote${showRemote ? '' : ' off'}`} />
+      <Video stream={c.remote} kick={c.local} className={`call-remote${showRemote ? '' : ' off'}`} />
       {!showRemote && (
         <div className="call-who">
           <Avatar person={partner} size="big" />

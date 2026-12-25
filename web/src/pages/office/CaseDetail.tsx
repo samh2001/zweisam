@@ -148,7 +148,7 @@ function StatusSheet({ c, statusKey, onClose }: { c: Case; statusKey: string; on
         <Button
           variant="primary"
           onClick={async () => {
-            const r = await act('POST', `/api/cases/${c.id}/status`, { status: statusKey, comment: comment.trim() || undefined }, { topics: ['cases'], label: `Status ${st.label}`, queue: true });
+            const r = await act('POST', `/api/cases/${c.id}/status`, { status: statusKey, comment: comment.trim() || undefined }, { closes: true, topics: ['cases'], label: `Status ${st.label}`, queue: true });
             if (r.ok || r.queued) onClose();
           }}
         >
@@ -228,7 +228,7 @@ function EditSheet({ c, onClose }: { c: Case; onClose: () => void }) {
         <Button
           variant="primary"
           onClick={async () => {
-            const r = await act('PATCH', `/api/cases/${c.id}`, { data, assignee, deadline, baseVersion: c.version }, { topics: ['cases'], label: 'Vorgang ändern', ok: 'Gespeichert' });
+            const r = await act('PATCH', `/api/cases/${c.id}`, { data, assignee, deadline, baseVersion: c.version }, { closes: true, topics: ['cases'], label: 'Vorgang ändern', ok: 'Gespeichert' });
             if (r.ok) onClose();
           }}
         >

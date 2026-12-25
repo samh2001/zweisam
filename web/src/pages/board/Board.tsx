@@ -155,13 +155,13 @@ function PinSheet({ pin, onClose }: { pin: Pin | null; onClose: () => void }) {
     if (!d.text.trim() && !d.photo) return;
     setBusy(true);
     let r;
-    if (pin) r = await act('PATCH', `/api/pins/${pin.id}`, { ...d, baseVersion: pin.version }, { topics: ['pins'], label: 'Notiz', queue: true, ok: 'Gespeichert' });
+    if (pin) r = await act('PATCH', `/api/pins/${pin.id}`, { ...d, baseVersion: pin.version }, { closes: true, topics: ['pins'], label: 'Notiz', queue: true, ok: 'Gespeichert' });
     else {
       const id = uuid();
       addToList<Pin>(['pins'], { id, ...d, authorId: acting, createdAt: new Date().toISOString(), version: 0 }, true);
       if (d.forUser) heartRain(14);
       else burst('hearts', null, 9);
-      r = await act('POST', '/api/pins', { id, ...d }, { topics: ['pins'], label: 'Notiz', queue: true });
+      r = await act('POST', '/api/pins', { id, ...d }, { closes: true, topics: ['pins'], label: 'Notiz', queue: true });
       if (r.ok && links.length) {
         await saveLinks('pin', id, links);
         invalidateTopics(['pins', 'links']);
@@ -329,14 +329,14 @@ function CountdownSheet({ cd, onClose }: { cd: Countdown | null; onClose: () => 
   });
   const save = async () => {
     const r = cd
-      ? await act('PUT', `/api/countdowns/${cd.id}`, d, { topics: ['countdowns'], label: 'Countdown', ok: 'Gespeichert' })
-      : await act('POST', '/api/countdowns', { ...d, id: uuid() }, { topics: ['countdowns'], label: 'Countdown', queue: true, ok: 'Countdown angelegt' });
+      ? await act('PUT', `/api/countdowns/${cd.id}`, d, { closes: true, topics: ['countdowns'], label: 'Countdown', ok: 'Gespeichert' })
+      : await act('POST', '/api/countdowns', { ...d, id: uuid() }, { closes: true, topics: ['countdowns'], label: 'Countdown', queue: true, ok: 'Countdown angelegt' });
     if (r.ok || r.queued) onClose();
   };
   const removeCd = async () => {
     if (!cd) return;
     const r = await act('DELETE', `/api/countdowns/${cd.id}`, undefined, {
-      topics: ['countdowns'],
+      closes: true, topics: ['countdowns'],
       label: 'Countdown löschen',
       ok: 'Gelöscht',
       undo: () => void act('POST', `/api/countdowns/${cd.id}/restore`, {}, { topics: ['countdowns'], label: 'Wiederherstellen' }),

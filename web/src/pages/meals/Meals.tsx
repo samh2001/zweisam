@@ -298,7 +298,7 @@ function MealSheet({ meal, dish, slots, onClose }: { meal: Meal; dish?: Dish; sl
   const [view, setView] = useState(false);
   const servingsOut = () => (dish && d.servings !== dish.servings ? d.servings : null);
   const save = async () => {
-    const r = await act('PATCH', `/api/meals/${meal.id}`, { date: d.date, slot: d.slot, title: d.title, note: d.note || null, servings: servingsOut(), baseVersion: meal.version }, { topics: ['meals'], label: 'Essen ändern', queue: true, ok: 'Gespeichert' });
+    const r = await act('PATCH', `/api/meals/${meal.id}`, { date: d.date, slot: d.slot, title: d.title, note: d.note || null, servings: servingsOut(), baseVersion: meal.version }, { closes: true, topics: ['meals'], label: 'Essen ändern', queue: true, ok: 'Gespeichert' });
     if (r.ok || r.queued) onClose();
   };
   const remove = async () => {

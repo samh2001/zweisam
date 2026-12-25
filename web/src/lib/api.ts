@@ -63,14 +63,17 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? (isForm ? 180_000 : 30_000));
   opts.signal?.addEventListener('abort', () => ctrl.abort());
+  const payload = body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body);
   let res: Response;
   try {
     res = await fetch(url, {
       method,
       headers,
       credentials: 'same-origin',
-      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+      body: payload,
       signal: ctrl.signal,
+      // kleine Änderungen gehen auch dann noch raus, wenn die App gleich danach weggewischt wird
+      keepalive: method !== 'GET' && typeof payload === 'string' && payload.length < 8000,
     });
   } catch (e) {
     if (opts.signal?.aborted) throw e;

@@ -135,7 +135,7 @@ export function ReceiptSheet({ receipt, onClose, onLeave }: { receipt: Receipt; 
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Beleg löschen?', ok: 'Löschen', danger: true }))) return;
     const r = await act('DELETE', `/api/finance/receipts/${live.id}`, undefined, {
-      topics: ['finance'],
+      closes: true, topics: ['finance'],
       label: 'Beleg löschen',
       ok: 'Beleg gelöscht',
       undo: () => void act('POST', `/api/finance/receipts/${live.id}/restore`, {}, { topics: ['finance'], label: 'Wiederherstellen' }),

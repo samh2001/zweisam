@@ -352,7 +352,7 @@ export function ShopIngredients({ meals, dishes, onClose, onSent, title, markMea
     const items = lines.filter((l) => sel.has(l.key)).map(({ name, qty, unit, category }: ShopLine) => ({ name, qty, unit, category: category ?? null }));
     const mealIds = markMeals ? meals.map((m) => m.id).filter(Boolean) : [];
     if (!items.length && !mealIds.length) return;
-    const r = await act<{ merged: number }>('POST', '/api/meals/to-shopping', { items, mealIds }, { topics: ['shopping', 'meals'], label: 'Zutaten einkaufen', queue: true });
+    const r = await act<{ merged: number }>('POST', '/api/meals/to-shopping', { items, mealIds }, { closes: true, topics: ['shopping', 'meals'], label: 'Zutaten einkaufen', queue: true });
     if (r.ok || r.queued) {
       toast(items.length ? `${items.length} ${items.length === 1 ? 'Zutat' : 'Zutaten'} auf der Einkaufsliste` : 'Als eingekauft markiert');
       burst('sparkle', null, 8);
@@ -446,8 +446,8 @@ export function RecipeEditor({ dish, onClose, initialName = '' }: { dish: Dish |
       notes: d.notes.trim() || null,
     };
     const r = dish
-      ? await act<Dish>('PATCH', `/api/dishes/${dish.id}`, { ...body, baseVersion: dish.version }, { topics: ['dishes', 'meals'], label: 'Rezept', ok: 'Rezept gespeichert' })
-      : await act<Dish>('POST', '/api/dishes', { ...body, id: uuid() }, { topics: ['dishes'], label: 'Rezept', ok: 'Rezept angelegt' });
+      ? await act<Dish>('PATCH', `/api/dishes/${dish.id}`, { ...body, baseVersion: dish.version }, { closes: true, topics: ['dishes', 'meals'], label: 'Rezept', ok: 'Rezept gespeichert' })
+      : await act<Dish>('POST', '/api/dishes', { ...body, id: uuid() }, { closes: true, topics: ['dishes'], label: 'Rezept', ok: 'Rezept angelegt' });
     setBusy(false);
     if (r.ok) {
       if (!dish) burst('food', null, 10);
@@ -458,7 +458,7 @@ export function RecipeEditor({ dish, onClose, initialName = '' }: { dish: Dish |
     if (!dish) return;
     if (!(await confirmDialog({ title: `„${dish.name}“ löschen?`, ok: 'Löschen', danger: true }))) return;
     const r = await act('DELETE', `/api/dishes/${dish.id}`, undefined, {
-      topics: ['dishes'],
+      closes: true, topics: ['dishes'],
       label: 'Rezept löschen',
       ok: 'Gelöscht',
       undo: () => void act('POST', `/api/dishes/${dish.id}/restore`, {}, { topics: ['dishes'], label: 'Wiederherstellen' }),

@@ -119,8 +119,8 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
     setBusy(true);
     const body = { ...d, note: d.note || null };
     const r = doc
-      ? await act('PATCH', `/api/documents/${doc.id}`, body, { topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' })
-      : await act('POST', '/api/documents', { ...body, id: uuid(), fileId: file.id }, { topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' });
+      ? await act('PATCH', `/api/documents/${doc.id}`, body, { closes: true, topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' })
+      : await act('POST', '/api/documents', { ...body, id: uuid(), fileId: file.id }, { closes: true, topics: ['documents'], label: 'Dokument', ok: 'Gespeichert' });
     setBusy(false);
     if (r.ok) onClose();
   };
@@ -139,7 +139,7 @@ function DocSheet({ doc, onClose }: { doc: DocumentItem | null; onClose: () => v
               onClick={async () => {
                 if (!(await confirmDialog({ title: 'Dokument löschen?', ok: 'Löschen', danger: true }))) return;
                 const r = await act('DELETE', `/api/documents/${doc.id}`, undefined, {
-                  topics: ['documents'],
+                  closes: true, topics: ['documents'],
                   label: 'Dokument löschen',
                   ok: 'Gelöscht',
                   undo: () => void act('POST', `/api/documents/${doc.id}/restore`, {}, { topics: ['documents'], label: 'Wiederherstellen' }),
@@ -228,7 +228,7 @@ function DocWizard({ onClose }: { onClose: () => void }) {
       'POST',
       '/api/documents',
       { id: uuid(), fileId: file.id, title: title.trim(), category: category.trim() || 'Allgemein', visibility: priv ? 'private' : 'shared', note: note.trim() || null, validUntil },
-      { topics: ['documents'], label: 'Dokument', ok: 'Abgelegt' },
+      { closes: true, topics: ['documents'], label: 'Dokument', ok: 'Abgelegt' },
     );
     setBusy(false);
     if (r.ok) onClose();

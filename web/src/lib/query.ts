@@ -44,19 +44,42 @@ const TOPICS: Record<string, string[][]> = {
   location: [['location']],
 };
 
+export function keysFor(topics: string[]): string[][] {
+  const seen = new Map<string, string[]>();
+  for (const t of topics) for (const key of TOPICS[t] ?? [[t]]) seen.set(key.join('/'), key);
+  return [...seen.values()];
+}
+
+/** Gesammelt neu laden: eigene Antwort und Live-Ereignis kommen fast gleichzeitig – einmal laden reicht. */
+const due = new Set<string>();
+let dueTimer = 0;
+/** Sofort gezeigte Änderungen, die der Server noch nicht bestätigt hat: bis dahin nicht mit altem Stand überschreiben */
+let writing = 0;
+
+function reload() {
+  dueTimer = 0;
+  if (writing > 0 || !due.size) return;
+  const topics = [...due];
+  due.clear();
+  if (topics.includes('all')) return void qc.invalidateQueries();
+  for (const queryKey of keysFor(topics)) void qc.invalidateQueries({ queryKey });
+}
 export function invalidateTopics(topics: string[]) {
-  if (topics.includes('all')) {
-    void qc.invalidateQueries();
-    return;
-  }
-  const seen = new Set<string>();
-  for (const t of topics)
-    for (const key of TOPICS[t] ?? [[t]]) {
-      const k = key.join('/');
-      if (seen.has(k)) continue;
-      seen.add(k);
-      void qc.invalidateQueries({ queryKey: key });
-    }
+  topics.forEach((t) => due.add(t));
+  if (!dueTimer) dueTimer = window.setTimeout(reload, 25);
+}
+/** Neuladen kurz zurückhalten; Rückgabe gibt es wieder frei (spätestens nach 5 Sekunden von selbst) */
+export function holdReload(): () => void {
+  writing++;
+  let over = false;
+  const free = () => {
+    if (over) return;
+    over = true;
+    window.clearTimeout(t);
+    if (!--writing && due.size && !dueTimer) dueTimer = window.setTimeout(reload, 25);
+  };
+  const t = window.setTimeout(free, 5000);
+  return free;
 }
 
 /** Sensible Bereiche werden am Wandtablet nicht auf dem Gerät gespeichert. */

@@ -248,7 +248,7 @@ function Vault({ size, cam, setCam }: { size: Size; cam: boolean; setCam: (v: bo
           onClose={() => setEdit(null)}
           onSave={async (d) => {
             const metaBox = await sealMeta(edit.item.id, { ...edit.meta, ...d });
-            const r = await act('PATCH', `/api/spicy/items/${edit.item.id}`, { metaBox }, { topics: ['spicy'], label: 'Titel' });
+            const r = await act('PATCH', `/api/spicy/items/${edit.item.id}`, { metaBox }, { closes: true, topics: ['spicy'], label: 'Titel' });
             if (!r.ok) return;
             setView((v) => v && { ...edit.item, metaBox });
             setEdit(null);
@@ -391,7 +391,7 @@ function WishSheet({ w, onClose }: { w: Wish | null; onClose: () => void }) {
   const save = async () => {
     setBusy(true);
     const bodyBox = await sealJson(`${id}:wunsch`, { title: title.trim(), note: note.trim() } satisfies Body);
-    const r = w ? await patchWish(id, { bodyBox }) : await act('POST', '/api/spicy/wishes', { id, bodyBox }, { topics: ['spicy'], label: 'Wunsch' });
+    const r = w ? await patchWish(id, { bodyBox }) : await act('POST', '/api/spicy/wishes', { id, bodyBox }, { closes: true, topics: ['spicy'], label: 'Wunsch' });
     setBusy(false);
     if (r.ok) onClose();
   };

@@ -88,7 +88,11 @@ describe('Anrufe', () => {
     expect((await h.wall.get('/api/calls/current')).status).toBe(403);
     expect((await h.wall.get(`/api/calls/${c.id}`)).status).toBe(403);
     expect((await h.a.post(`/api/calls/${c.id}/accept`)).status).toBe(403);
-    expect((await h.b.post(`/api/calls/${c.id}/accept`)).status).toBe(200);
+    // Der Anrufer legt sein Angebot schon beim Klingeln ab; heraus gibt es das erst dem Gerät, das annimmt
+    expect((await h.a.post(`/api/calls/${c.id}/signal`, { data: '{"x":0}' })).status).toBe(200);
+    expect((await h.b.get(`/api/calls/${c.id}`)).body).toMatchObject({ call: { state: 'ringing' }, signals: [], next: 0 });
+    expect((await h.b.post(`/api/calls/${c.id}/signal`, { data: '{}' })).status).toBe(409);
+    expect((await h.b.post(`/api/calls/${c.id}/accept`)).body).toMatchObject({ state: 'active', role: 'callee', signals: ['{"x":0}'], next: 1 });
     // zweites Gerät von Ben: hört auf zu klingeln, bekommt nichts und kann nichts senden
     const b2 = new Client(h.app);
     await b2.post('/api/auth/login', { username: 'ben', password: PW_B });
@@ -97,7 +101,7 @@ describe('Anrufe', () => {
     expect((await b2.post(`/api/calls/${c.id}/end`)).status).toBe(409);
     await h.a.post(`/api/calls/${c.id}/signal`, { data: '{"x":1}' });
     await h.a.post(`/api/calls/${c.id}/signal`, { data: '{"x":2}' });
-    expect((await h.b.get(`/api/calls/${c.id}?after=1`)).body).toMatchObject({ signals: ['{"x":2}'], next: 2 });
+    expect((await h.b.get(`/api/calls/${c.id}?after=2`)).body).toMatchObject({ signals: ['{"x":2}'], next: 3 });
     expect((await h.a.get(`/api/calls/${c.id}`)).body.signals).toEqual([]);
     await h.b.post(`/api/calls/${c.id}/end`);
     expect((await h.a.get(`/api/calls/${c.id}`)).body.call).toMatchObject({ state: 'ended', end: 'hangup' });

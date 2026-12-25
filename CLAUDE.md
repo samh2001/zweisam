@@ -27,18 +27,22 @@ Dockerfile (Kontext = Repo-Wurzel)
 ## Befehle (im Repo-Ordner)
 ```bash
 npm run typecheck
-npx vitest run                      # 239 Servertests
+npx vitest run                      # 240 Servertests
 npm run build                       # dist/web + dist/server (index.js, cli.js)
 node e2e/acceptance.mjs             # nach build; startet eigenen Server + Attrappen (Google, WhatsApp, OFF, Wetter)
 E2E_IMAGE=zweisam:test node e2e/acceptance.mjs   # dieselbe Abnahme gegen den Container (docker build -t zweisam:test .)
 ```
-Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 96/96.
+Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, build, Abnahme 97/97.
 
 ## Regeln
 1. **Schreiben + Ereignis:** Routen ändern in `db().transaction`/`tx(...)`, danach `emit([topic])` (SSE, `lib/bus.ts`).
    Client invalidiert per Topic. Idempotenz: Header `Idempotency-Key` (nur 2xx wird gespeichert) – `act()` setzt ihn.
 2. **Client-Schreibzugriffe** nur über `act(method, url, body, { topics, label, queue })` (`lib/actions.ts`):
    Offline-Warteschlange (`outbox`), PIN-Nachfrage am Wandtablet (`askForPin`), Fehler-Toast. Lesen: `useApi(key, url)`.
+   **Nichts wartet auf den Server:** Geht nach dem Speichern ein Blatt zu, `closes: true` mitgeben (Zahl = so viele Blätter) – es ist sofort weg
+   (`lib/away.ts`, bleibt unsichtbar eingebaut) und kommt bei einem Fehler mit allen Eingaben zurück; nicht bei Passwort/PIN/Code. Ändern, Löschen und die
+   Aktionen in `lib/optimistic.ts` (`ACTIONS`) erscheinen sofort in allen Listen. Nachgeladen wird gesammelt nach der Antwort (`holdReload`) – nie
+   selbst `invalidateQueries` direkt nach `act`. Neue Hauptabfragen einer Seite in `lib/warm.ts` eintragen (Vorladen, nie Spicy).
 3. **Zwei Personen, Privatsphäre:** private Termine/Finanzen/Notizen nur für Eigentümer; Partner sieht je nach Freigabe
    Details oder „Beschäftigt“. Am Wandtablet: `acting`-Person (Header), private Aktionen verlangen PIN (`person_required`/`pin_required`).
 4. **Eingaben per zod** (`parse(schema, …)`), Fehler mit `badRequest/forbidden/notFound/unavailable` + Code.
@@ -308,6 +312,9 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
    **Anrufe** (`routes/calls.ts` nur im Speicher, `web/src/lib/call.ts`, `ui/Call.tsx`): WebRTC von Gerät zu Gerät, Server vermittelt nur; Anrufer macht
    immer das Angebot; Sicherheitscode aus beiden DTLS-Zertifikaten. Vermittler = Dienste `turn` (coturn, 3478) und `turn443` (443/UDP, deshalb Caddy ohne HTTP/3; `TURN_ALT_PORT`), Einstellungen schreibt die App nach
    `TURN_CONF_DIR` (`services/turn.ts`), Zugangsdaten kurzlebig. Test nur über den Vermittler: `localStorage['zw.relay']='1'`.
+   Schneller Aufbau: Anrufer legt Angebot + Wege schon beim Klingeln ab (Server gibt sie erst mit `accept` heraus), Angerufener bereitet `ensurePeer` beim
+   Klingeln vor und nimmt an, ohne auf Kamera/Mikrofon zu warten (`attachLocal`). Klingeln: `ringCall` in `sw.js` (Knöpfe Annehmen/Ablehnen, brummt in
+   Schleife) + Server wiederholt den Push alle 5 s (`RING_AGAIN_MS`); „Annehmen“ öffnet `/chat?annehmen=<id>`.
    **Anmeldung:** jeder Passwort-Vergleich zählt **vor** der Prüfung (`checkLogin`, `confirmOwnPassword`) – neue Stellen genauso; Zwei-Faktor (`lib/totp.ts`),
    Notfallcodes nur als Hash, Mitteilung bei neuer Anmeldung. Antworten mit Geheimnissen in `holdsSecret()` (app.ts) eintragen.
    **Sprachnachrichten** gehen als WAV raus (`lib/voice.ts`): WebM ohne Längenangabe spielt das iPhone stumm endlos.
@@ -318,7 +325,7 @@ Bildschirmfotos: `e2e/screenshots/` (ignoriert). Vor Commit: typecheck, vitest, 
 9zzzzz. **Spicy** (`routes/spicy.ts`, `lib/spicy.ts`, `pages/spicy/*`, Migration 19): Ende-zu-Ende verschlüsselter Tresor. Der Server darf **nie**
    Schlüssel, Code, PIN oder Klartext bekommen – jedes Feld `…Box` ist auf dem Handy verschlüsselt (AES-GCM, an ID + Zweck gebunden).
    Code (25 Zeichen) → Tresorschlüssel; auf dem Handy liegt er verpackt mit Geräteschlüssel (IndexedDB, nicht auslesbar) + PIN + `share` vom Server
-   (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
+   (nach 10 falschen PINs vernichtet). Offen nur im Arbeitsspeicher; `Cover` (liegt fertig bereit, wird direkt im Ereignis eingeblendet – iPhone-Umschalter) deckt ab, `useAutoLock` sperrt beim Verlassen, Wegwischen, nach 2 Minuten. Vor
    Dateiauswahl `allowPick()`. Inhalte nur innerhalb von `<SpicyGate>` einbauen. Nie: Wandtablet, KI-Zugang, Export, Aktivitäten, Papierkorb,
    Zwischenspeicher (`shouldPersist`), Wörter wie „Spicy“ in Mitteilungen. Chat-Art `spicy` ist nur ein Verweis, Text dazu wird abgelehnt.
    Dateien ab `meta.seg` in 4-MB-Stücken verschlüsselt (Nummer + „letztes“ im AAD). Aufnahmen landen sofort als verschlüsselter Entwurf in

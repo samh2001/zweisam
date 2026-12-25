@@ -161,7 +161,7 @@ function BreakSheet({ rule, onClose }: { rule: HouseRule; onClose: () => void })
     setBusy(true);
     const id = uuid();
     const r = await act('POST', `/api/rules/${rule.id}/breaks`, { id, userId: who, date, note: note.trim() || null }, {
-      topics: ['rules'],
+      closes: true, topics: ['rules'],
       label: 'Verstoß eintragen',
       ok: 'Eingetragen',
       undo: () => void act('DELETE', `/api/rules/breaks/${id}`, undefined, { topics: ['rules'], label: 'Eintrag entfernen' }),
@@ -209,7 +209,7 @@ function RuleDetail({ rule, breaks, onClose, onEdit, onBroke }: { rule: HouseRul
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Regel löschen?', text: rule.title, ok: 'Löschen', danger: true }))) return;
     const r = await act('DELETE', `/api/rules/${rule.id}`, undefined, {
-      topics: ['rules', 'trash'],
+      closes: true, topics: ['rules', 'trash'],
       label: 'Regel löschen',
       ok: 'Regel gelöscht',
       undo: () => void act('POST', `/api/rules/${rule.id}/restore`, {}, { topics: ['rules', 'trash'], label: 'Wiederherstellen' }),
@@ -325,8 +325,8 @@ function RuleWizard({ rule, onClose }: { rule: HouseRule | null; onClose: () => 
     setBusy(true);
     const body = { title: title.trim(), note: note.trim() || null, who, penalty: penalty.trim() || null, icon, color };
     const r = rule
-      ? await act('PATCH', `/api/rules/${rule.id}`, body, { topics: ['rules'], label: 'Regel', ok: 'Gespeichert' })
-      : await act('POST', '/api/rules', { ...body, id: uuid() }, { topics: ['rules'], label: 'Regel', ok: 'Regel angelegt' });
+      ? await act('PATCH', `/api/rules/${rule.id}`, body, { closes: true, topics: ['rules'], label: 'Regel', ok: 'Gespeichert' })
+      : await act('POST', '/api/rules', { ...body, id: uuid() }, { closes: true, topics: ['rules'], label: 'Regel', ok: 'Regel angelegt' });
     setBusy(false);
     if (r.ok) onClose();
   };

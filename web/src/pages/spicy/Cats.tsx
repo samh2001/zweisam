@@ -57,7 +57,7 @@ export function CatsSheet({ onClose }: { onClose: () => void }) {
           onClick={async () => {
             setBusy(true);
             const list = draft!.list.map((c) => ({ ...c, name: c.name.trim() })).filter((c) => c.name);
-            const r = await act('PUT', '/api/spicy/cats', { box: await sealJson(CTX, list), rev: draft!.rev }, { topics: ['spicy'], label: 'Kategorien', ok: 'Gespeichert' });
+            const r = await act('PUT', '/api/spicy/cats', { box: await sealJson(CTX, list), rev: draft!.rev }, { closes: true, topics: ['spicy'], label: 'Kategorien', ok: 'Gespeichert' });
             setBusy(false);
             if (r.ok) onClose();
             else if (!r.queued && r.error instanceof ApiError && r.error.status === 409) {

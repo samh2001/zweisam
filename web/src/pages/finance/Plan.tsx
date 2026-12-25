@@ -108,15 +108,15 @@ function RecurringSheet({ rec, onClose }: { rec: Recurring | null; onClose: () =
     const body = { name: name.trim(), amount, kind, categoryId, rule, payer, split, active, note: note.trim() || null };
     setBusy(true);
     const r = rec
-      ? await act('PUT', `/api/finance/recurring/${rec.id}`, body, { topics: ['finance'], label: 'Fixkosten', ok: 'Gespeichert' })
-      : await act('POST', '/api/finance/recurring', { ...body, id: uuid() }, { topics: ['finance'], label: 'Fixkosten', ok: 'Fixkosten angelegt' });
+      ? await act('PUT', `/api/finance/recurring/${rec.id}`, body, { closes: true, topics: ['finance'], label: 'Fixkosten', ok: 'Gespeichert' })
+      : await act('POST', '/api/finance/recurring', { ...body, id: uuid() }, { closes: true, topics: ['finance'], label: 'Fixkosten', ok: 'Fixkosten angelegt' });
     setBusy(false);
     if (r.ok) onClose();
   };
   const removeRec = async () => {
     if (!rec) return;
     if (await confirmDialog({ title: 'Fixkosten löschen?', text: 'Bereits gebuchte Beträge bleiben erhalten.', ok: 'Löschen', danger: true }))
-      void act('DELETE', `/api/finance/recurring/${rec.id}`, undefined, { topics: ['finance'], label: 'Fixkosten löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
+      void act('DELETE', `/api/finance/recurring/${rec.id}`, undefined, { closes: true, topics: ['finance'], label: 'Fixkosten löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
   };
   return (
     <Wizard
@@ -266,8 +266,8 @@ function CategorySheet({ cat, onClose }: { cat: FinCategory | null; onClose: () 
   const save = async () => {
     const body = { name: name.trim(), color, icon, kind, budget: budget || null, ...(cat ? { active } : {}) };
     const r = cat
-      ? await act('PATCH', `/api/finance/categories/${cat.id}`, body, { topics: ['finance'], label: 'Kategorie', ok: 'Gespeichert' })
-      : await act('POST', '/api/finance/categories', { ...body, id: uuid() }, { topics: ['finance'], label: 'Kategorie', ok: 'Kategorie angelegt' });
+      ? await act('PATCH', `/api/finance/categories/${cat.id}`, body, { closes: true, topics: ['finance'], label: 'Kategorie', ok: 'Gespeichert' })
+      : await act('POST', '/api/finance/categories', { ...body, id: uuid() }, { closes: true, topics: ['finance'], label: 'Kategorie', ok: 'Kategorie angelegt' });
     if (r.ok) onClose();
   };
   return (
@@ -368,8 +368,8 @@ function GoalSheet({ goal, onClose }: { goal: Goal | null; onClose: () => void }
     if (!name.trim() || !target) return;
     const body = { name: name.trim(), target, color, icon, deadline };
     const r = goal
-      ? await act('PATCH', `/api/finance/goals/${goal.id}`, body, { topics: ['finance'], label: 'Sparziel', ok: 'Gespeichert' })
-      : await act('POST', '/api/finance/goals', { ...body, id: uuid() }, { topics: ['finance'], label: 'Sparziel', ok: 'Sparziel angelegt' });
+      ? await act('PATCH', `/api/finance/goals/${goal.id}`, body, { closes: true, topics: ['finance'], label: 'Sparziel', ok: 'Gespeichert' })
+      : await act('POST', '/api/finance/goals', { ...body, id: uuid() }, { closes: true, topics: ['finance'], label: 'Sparziel', ok: 'Sparziel angelegt' });
     if (r.ok) onClose();
   };
   return (
@@ -451,7 +451,7 @@ function GoalDetail({ goal, onClose, onEdit }: { goal: Goal; onClose: () => void
           <Button
             variant="ghost"
             icon={live.archived ? 'archive-restore' : 'archive'}
-            onClick={() => void act('PATCH', `/api/finance/goals/${goal.id}`, { archived: !live.archived }, { topics: ['finance'], label: 'Sparziel', ok: live.archived ? 'Wieder aktiv' : 'Archiviert' }).then(onClose)}
+            onClick={() => void act('PATCH', `/api/finance/goals/${goal.id}`, { archived: !live.archived }, { closes: true, topics: ['finance'], label: 'Sparziel', ok: live.archived ? 'Wieder aktiv' : 'Archiviert' }).then(onClose)}
           >
             {live.archived ? 'Zurückholen' : 'Archivieren'}
           </Button>
@@ -461,7 +461,7 @@ function GoalDetail({ goal, onClose, onEdit }: { goal: Goal; onClose: () => void
             icon="trash-2"
             onClick={async () => {
               if (await confirmDialog({ title: 'Sparziel löschen?', text: 'Alle Einzahlungen dieses Ziels werden mitgelöscht.', ok: 'Löschen', danger: true }))
-                void act('DELETE', `/api/finance/goals/${goal.id}`, undefined, { topics: ['finance'], label: 'Sparziel löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
+                void act('DELETE', `/api/finance/goals/${goal.id}`, undefined, { closes: true, topics: ['finance'], label: 'Sparziel löschen', ok: 'Gelöscht' }).then((r) => r.ok && onClose());
             }}
           >
             Löschen

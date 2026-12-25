@@ -166,7 +166,7 @@ function ExceptionSheet({ p, type, onClose }: { p: Pick; type?: WasteTypeFull; o
   const [to, setTo] = useState(addDays(p.date, 1));
   const [note, setNote] = useState('');
   const exc = async (kind: 'skip' | 'move') => {
-    const r = await act('POST', '/api/waste/exceptions', { typeId: p.typeId, date: p.original ?? p.date, kind, to: kind === 'move' ? to : null, note: note || null }, { topics: ['waste'], label: 'Ausnahme', ok: kind === 'skip' ? 'Termin entfällt' : 'Termin verlegt' });
+    const r = await act('POST', '/api/waste/exceptions', { typeId: p.typeId, date: p.original ?? p.date, kind, to: kind === 'move' ? to : null, note: note || null }, { closes: true, topics: ['waste'], label: 'Ausnahme', ok: kind === 'skip' ? 'Termin entfällt' : 'Termin verlegt' });
     if (r.ok) onClose();
   };
   return (
@@ -202,7 +202,7 @@ function ExtraSheet({ types, onClose }: { types: WasteTypeFull[]; onClose: () =>
         <Button
           variant="primary"
           onClick={async () => {
-            const r = await act('POST', '/api/waste/exceptions', { typeId, date, kind: 'extra', note: note || null }, { topics: ['waste'], label: 'Sondertermin', ok: 'Eingetragen' });
+            const r = await act('POST', '/api/waste/exceptions', { typeId, date, kind: 'extra', note: note || null }, { closes: true, topics: ['waste'], label: 'Sondertermin', ok: 'Eingetragen' });
             if (r.ok) onClose();
           }}
         >
@@ -324,10 +324,10 @@ function TypeSheet({ type, data, onClose }: { type: WasteTypeFull | null; data: 
       let id = type?.id;
       const body = { ...d, name: d.name.trim() };
       if (type) {
-        const r = await act('PATCH', `/api/waste/types/${type.id}`, body, { topics: ['waste'], label: 'Müllart', silent: false });
+        const r = await act('PATCH', `/api/waste/types/${type.id}`, body, { closes: true, topics: ['waste'], label: 'Müllart' });
         if (!r.ok) return;
       } else {
-        const r = await act<{ id: string }>('POST', '/api/waste/types', body, { topics: ['waste'], label: 'Müllart' });
+        const r = await act<{ id: string }>('POST', '/api/waste/types', body, { closes: true, topics: ['waste'], label: 'Müllart' });
         if (!r.ok) return;
         id = r.data.id;
       }
@@ -358,7 +358,7 @@ function TypeSheet({ type, data, onClose }: { type: WasteTypeFull | null; data: 
               label="Löschen"
               onClick={async () => {
                 if (await confirmDialog({ title: `„${type.name}“ löschen?`, text: 'Alle Termine dieser Müllart werden entfernt.', ok: 'Löschen', danger: true })) {
-                  const r = await act('DELETE', `/api/waste/types/${type.id}`, undefined, { topics: ['waste'], label: 'Müllart löschen', ok: 'Gelöscht' });
+                  const r = await act('DELETE', `/api/waste/types/${type.id}`, undefined, { closes: true, topics: ['waste'], label: 'Müllart löschen', ok: 'Gelöscht' });
                   if (r.ok) onClose();
                 }
               }}

@@ -6,8 +6,11 @@
  */
 import { api, ApiError, OfflineError, uuid, errorText } from './api';
 import { enqueue } from './outbox';
-import { invalidateTopics } from './query';
-import { areaOfTopics, toast, toastError } from './toast';
+import { sendTopAway } from './away';
+import { hold, release } from './hold';
+import { guess } from './optimistic';
+import { holdReload, invalidateTopics } from './query';
+import { areaOfTopics, dismiss, toast, toastError } from './toast';
 
 /** Fragt am Wandtablet nach Person und/oder PIN; true = erneut versuchen */
 type PinAsker = (code: 'pin_required' | 'person_required', reason: string) => Promise<boolean>;
@@ -33,6 +36,8 @@ export interface ActOptions {
   undo?: () => void;
   /** Fehler nicht als Meldung zeigen (Aufrufer kümmert sich) */
   silent?: boolean;
+  /** Danach geht das Blatt zu: gleich wegblenden, im Hintergrund speichern (bei Fehler ist es mit allen Eingaben wieder da); Zahl = so viele Blätter übereinander */
+  closes?: boolean | number;
   /** längeres Zeitlimit für langsame Aufrufe (z. B. Belegerkennung) */
   timeoutMs?: number;
 }
@@ -40,6 +45,34 @@ export interface ActOptions {
 export type ActResult<T> = { ok: true; data: T; queued?: false } | { ok: false; queued: true } | { ok: false; queued?: false; error: unknown };
 
 export async function act<T = unknown>(method: string, url: string, body: unknown, o: ActOptions): Promise<ActResult<T>> {
+  const back = o.closes ? sendTopAway(Number(o.closes)) : null;
+  const undo = guess(method, url, body, o.topics);
+  // Live-Ereignis und Antwort kommen nacheinander an: erst danach (einmal) neu laden
+  const free = holdReload();
+  // nicht mitten im Speichern neu laden (Server-Update)
+  const key = `act:${uuid()}`;
+  hold(key, 60_000);
+  let note = 0;
+  const slow = back && window.setTimeout(() => (note = toast('Wird gespeichert …', { area: areaOfTopics(o.topics) ?? undefined, ms: 60_000 })), 1500);
+  let ok = false;
+  try {
+    const r = await run<T>(method, url, body, o);
+    ok = r.ok || !!r.queued;
+    return r;
+  } finally {
+    if (slow) window.clearTimeout(slow);
+    if (note) dismiss(note);
+    release(key);
+    if (!ok && undo) {
+      undo();
+      invalidateTopics(o.topics);
+    }
+    free();
+    back?.(ok);
+  }
+}
+
+async function run<T>(method: string, url: string, body: unknown, o: ActOptions): Promise<ActResult<T>> {
   const idem = uuid();
   const acting = currentActing();
   for (let attempt = 0; attempt < 3; attempt++) {

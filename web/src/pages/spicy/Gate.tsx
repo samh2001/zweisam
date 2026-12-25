@@ -1,4 +1,5 @@
 /** Vor allem im Spicy-Bereich: einrichten, Handy verbinden oder PIN eingeben. Erst danach wird der Inhalt überhaupt eingebaut. */
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SpicyState } from '@shared/types';
 import { api, ApiError, errorText, get } from '../../lib/api';
@@ -47,27 +48,55 @@ export function SpicyGate({ children, title = 'Spicy' }: { children: ReactNode; 
   return <Unlock uid={uid} title={title} onGone={() => void load()} onForgot={() => setForgot(true)} />;
 }
 
-/** App-Umschalter/Benachrichtigungsleiste: Inhalt abdecken, sobald das Fenster nicht mehr vorne ist */
+/**
+ * App-Umschalter/Benachrichtigungsleiste: Inhalt abdecken, sobald das Fenster nicht mehr vorne ist. Das iPhone macht sein Bild für den
+ * Umschalter sofort beim Verlassen – für ein neues Zeichnen durch React ist es da zu spät. Darum liegt die Abdeckung fertig bereit und
+ * wird direkt im Ereignis eingeblendet.
+ */
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function cover(b: HTMLButtonElement | null, on: boolean) {
+  b?.classList.toggle('on', on);
+  b?.setAttribute('aria-hidden', String(!on));
+}
 function Cover({ children }: { children: ReactNode }) {
-  const [on, setOn] = useState(false);
+  const el = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    const on = () => cover(el.current, true);
+    const off = () => cover(el.current, false);
     // die Freigabe-Abfrage für Kamera/Mikrofon nimmt auch den Fokus weg – dabei nichts abdecken
-    const blur = () => !document.querySelector('.spicy-full .cam') && setOn(true);
-    const focus = () => setOn(false);
-    window.addEventListener('blur', blur);
-    window.addEventListener('focus', focus);
+    const blur = () => !document.querySelector('.spicy-full .cam') && on();
+    const vis = () => (document.visibilityState === 'visible' ? off() : on());
+    // iPhone: Wischen vom unteren Rand nach oben öffnet den Umschalter, noch bevor die App etwas davon erfährt
+    let low = false;
+    const start = (e: TouchEvent) => (low = e.touches[0].clientY > window.innerHeight - 34);
+    const move = (e: TouchEvent) => low && e.touches[0].clientY < window.innerHeight - 40 && on();
+    const cancel = () => low && on();
+    const end = () => {
+      if (low && document.hasFocus()) off();
+      low = false;
+    };
+    // ohne „capture“: sonst käme hier auch jedes Verlassen eines Knopfes oder Feldes an
+    const list: Array<[EventTarget, string, (e: never) => void]> = [
+      [window, 'blur', blur],
+      [window, 'focus', off],
+      [window, 'pagehide', on],
+      [document, 'freeze', on],
+      [document, 'visibilitychange', vis],
+    ];
+    if (IOS) list.push([window, 'touchstart', start], [window, 'touchmove', move], [window, 'touchcancel', cancel], [window, 'touchend', end]);
+    for (const [t, n, f] of list) t.addEventListener(n, f as EventListener, { passive: true });
     return () => {
-      window.removeEventListener('blur', blur);
-      window.removeEventListener('focus', focus);
+      for (const [t, n, f] of list) t.removeEventListener(n, f as EventListener);
     };
   }, []);
   return (
     <>
       {children}
-      {on && (
-        <button type="button" className="spicy-cover" aria-label="Weiter" onClick={() => setOn(false)}>
+      {createPortal(
+        <button ref={el} type="button" className="spicy-cover" aria-label="Weiter" aria-hidden tabIndex={-1} onClick={() => cover(el.current, false)}>
           <Icon name="lock" size={44} />
-        </button>
+        </button>,
+        document.body,
       )}
     </>
   );

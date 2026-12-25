@@ -164,7 +164,7 @@ function GoalDetail({ goal: g, onClose, onEdit }: { goal: LifeGoal; onClose: () 
   const remove = async () => {
     if (!(await confirmDialog({ title: 'Ziel löschen?', text: g.title, ok: 'Löschen', danger: true }))) return;
     const r = await act('DELETE', `/api/goals/${g.id}`, undefined, {
-      topics: ['goals', 'trash'],
+      closes: true, topics: ['goals', 'trash'],
       label: 'Ziel löschen',
       ok: 'Ziel gelöscht',
       undo: () => void act('POST', `/api/goals/${g.id}/restore`, {}, { topics: ['goals', 'trash'], label: 'Wiederherstellen' }),
@@ -274,8 +274,8 @@ function GoalWizard({ goal, onClose }: { goal: LifeGoal | null; onClose: () => v
       color,
     };
     const r = goal
-      ? await act('PATCH', `/api/goals/${goal.id}`, body, { topics: ['goals'], label: 'Ziel', ok: 'Gespeichert' })
-      : await act('POST', '/api/goals', { ...body, id: uuid() }, { topics: ['goals'], label: 'Ziel', ok: 'Ziel angelegt' });
+      ? await act('PATCH', `/api/goals/${goal.id}`, body, { closes: true, topics: ['goals'], label: 'Ziel', ok: 'Gespeichert' })
+      : await act('POST', '/api/goals', { ...body, id: uuid() }, { closes: true, topics: ['goals'], label: 'Ziel', ok: 'Ziel angelegt' });
     setBusy(false);
     if (r.ok) onClose();
   };
